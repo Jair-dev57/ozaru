@@ -869,6 +869,93 @@ class Span:
     @property
     def bbox(self) -> tuple[float, float, float, float]: ...
 
+class TextLine:
+    """A line of text of a PDF, with its font.
+
+    The box is in points from the top left corner of the visible area of the
+    page, as the box of a `Word` is.
+    """
+
+    @property
+    def page(self) -> int: ...
+    @property
+    def block(self) -> int:
+        """The number of its block on the page, starting at 1."""
+    @property
+    def text(self) -> str: ...
+    @property
+    def size(self) -> float:
+        """The size of its largest character, in points."""
+    @property
+    def font(self) -> str | None:
+        """The font of its first piece of text, as the PDF names it."""
+    @property
+    def bold(self) -> bool:
+        """Whether all its text is in a bold font."""
+    @property
+    def italic(self) -> bool: ...
+    @property
+    def x0(self) -> float: ...
+    @property
+    def y0(self) -> float: ...
+    @property
+    def x1(self) -> float: ...
+    @property
+    def y1(self) -> float: ...
+    @property
+    def bbox(self) -> tuple[float, float, float, float]: ...
+
+class Heading:
+    """A heading of a PDF: a short piece of text larger than the body text of
+    the document. The box is measured as the box of a `Word` is."""
+
+    @property
+    def page(self) -> int: ...
+    @property
+    def level(self) -> int:
+        """From 1, the largest."""
+    @property
+    def text(self) -> str: ...
+    @property
+    def size(self) -> float:
+        """The size of its text, in points."""
+    @property
+    def x0(self) -> float: ...
+    @property
+    def y0(self) -> float: ...
+    @property
+    def x1(self) -> float: ...
+    @property
+    def y1(self) -> float: ...
+    @property
+    def bbox(self) -> tuple[float, float, float, float]: ...
+
+class Region:
+    """A part of a page that stands on its own: a heading, a paragraph, a
+    list, a table or an image. The box is measured as the box of a `Word` is."""
+
+    @property
+    def page(self) -> int: ...
+    @property
+    def kind(self) -> Literal["heading", "paragraph", "list", "table", "image"]: ...
+    @property
+    def level(self) -> int | None:
+        """The level of a heading, from 1; `None` for the rest."""
+    @property
+    def text(self) -> str:
+        """A list has an item on each line without its marker, a table is
+        Markdown, and an image has no text."""
+    @property
+    def x0(self) -> float: ...
+    @property
+    def y0(self) -> float: ...
+    @property
+    def x1(self) -> float: ...
+    @property
+    def y1(self) -> float: ...
+    @property
+    def bbox(self) -> tuple[float, float, float, float]: ...
+
 class Match:
     """Where a search found its text."""
 
@@ -984,6 +1071,12 @@ class Page:
     @property
     def spans(self) -> list[Span]: ...
     @property
+    def lines(self) -> list[TextLine]: ...
+    @property
+    def headings(self) -> list[Heading]: ...
+    @property
+    def regions(self) -> list[Region]: ...
+    @property
     def tables(self) -> list[Table]: ...
     @property
     def markdown(self) -> str: ...
@@ -1031,6 +1124,12 @@ class Document:
     def form_fields(self) -> list[FormField]: ...
     @property
     def spans(self) -> list[Span]: ...
+    @property
+    def lines(self) -> list[TextLine]: ...
+    @property
+    def headings(self) -> list[Heading]: ...
+    @property
+    def regions(self) -> list[Region]: ...
     @property
     def tables(self) -> list[Table]: ...
     @property
@@ -1331,6 +1430,22 @@ def add_blank_page(
 ) -> None: ...
 
 def extract_spans(path: PdfSource, *, password: str | None = None) -> list[Span]: ...
+def extract_lines(path: PdfSource, *, password: str | None = None) -> list[TextLine]:
+    """Return every line of text of the PDF, page by page, with its size and font."""
+    ...
+
+def extract_headings(path: PdfSource, *, password: str | None = None) -> list[Heading]:
+    """Return the headings of the PDF with their level: 1 for the largest text.
+
+    A heading is a short piece of text, not a list item, in a size more than 12 %
+    larger than the body text of the whole document; up to six sizes make levels 1 to 6.
+    """
+    ...
+
+def extract_regions(path: PdfSource, *, password: str | None = None) -> list[Region]:
+    """Return the regions of the PDF, page by page and from the top: headings,
+    paragraphs, lists, tables and images, each with its box."""
+    ...
 def annotate(
     path: PdfSource,
     output: str | PathLike[str],

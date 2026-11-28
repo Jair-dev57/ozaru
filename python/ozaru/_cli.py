@@ -64,6 +64,9 @@ def _record(item: object, names: Sequence[str]) -> dict[str, object]:
 WORD = ("page", "block", "line", "text", "x0", "y0", "x1", "y1")
 BLOCK = ("page", "number", "text", "x0", "y0", "x1", "y1")
 IMAGE = ("page", "number", "x0", "y0", "x1", "y1", "width", "height", "format")
+TEXT_LINE = ("page", "block", "font", "size", "bold", "italic", "text", "x0", "y0", "x1", "y1")
+HEADING = ("page", "level", "size", "text", "x0", "y0", "x1", "y1")
+REGION = ("page", "kind", "level", "text", "x0", "y0", "x1", "y1")
 SPAN = ("page", "block", "line", "font", "size", "bold", "italic", "text", "x0", "y0", "x1", "y1")
 ANNOTATION = ("page", "subtype", "rect", "contents", "name", "author", "uri", "target_page")
 FIELD = ("name", "kind", "value", "default_value", "read_only", "required", "page", "rect")
@@ -519,6 +522,9 @@ def _parser() -> argparse.ArgumentParser:
     for name, help, names, getter in (
         ("words", "print every word with its box", WORD, "words"),
         ("blocks", "print every block of text with its box", BLOCK, "blocks"),
+        ("lines", "print every line of text with its font and size", TEXT_LINE, "lines"),
+        ("headings", "print the headings with their level", HEADING, "headings"),
+        ("regions", "print the headings, paragraphs, lists, tables and images", REGION, "regions"),
         ("annotations", "print the annotations", ANNOTATION, "annotations"),
         ("fields", "print the fields of the form", FIELD, "form_fields"),
     ):

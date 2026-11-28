@@ -116,3 +116,40 @@ def test_bytes_and_password():
     assert ozaru.to_markdown(data) == ozaru.to_markdown(REPORT)
     with pytest.raises(ozaru.PasswordError):
         ozaru.search(Path(__file__).parent / "password.pdf", "a")
+
+
+def test_lines_have_font_and_size():
+    lines = ozaru.extract_lines(REPORT)
+    first = lines[0]
+    assert (first.text, first.font, first.size, first.bold, first.italic) == (
+        "Informe Trimestral",
+        "Helvetica-Bold",
+        18.0,
+        True,
+        False,
+    )
+    assert first.page == 1 and first.block == 1
+    assert first.bbox == (first.x0, first.y0, first.x1, first.y1)
+    assert lines == list(ozaru.open(REPORT).lines)
+    assert lines[1].y0 > first.y0  # lines go down the page
+    assert len({*lines}) == len(lines)
+    assert "Informe" in repr(first)
+
+
+def test_headings_have_levels():
+    headings = ozaru.extract_headings(REPORT)
+    assert headings[0].level == 1 and headings[0].text == "Informe Trimestral"
+    assert headings[0].size == 18.0 and headings[0].page == 1
+    assert ozaru.open(REPORT)[0].headings == headings
+
+
+def test_regions_are_in_reading_order():
+    regions = ozaru.extract_regions(REPORT)
+    kinds = [r.kind for r in regions]
+    assert kinds[0] == "heading" and regions[0].level == 1
+    assert "paragraph" in kinds and "table" in kinds
+    table = next(r for r in regions if r.kind == "table")
+    assert table.text.startswith("| Región | Q1 | Q2 | Total |")
+    assert [r.y0 for r in regions if r.page == 1][0] < table.y0
+    assert ozaru.open(REPORT).regions == regions
+    assert ozaru.open(REPORT)[0].regions == regions

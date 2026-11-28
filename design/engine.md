@@ -420,11 +420,11 @@ The checklist, from the user's list of what a PDF library does. Done is what 0.1
 
 | # | Area | For 1.0.0 | State |
 |---|---|---|---|
-| 1 | Reading and extraction | Text in reading order, words, lines, blocks, boxes, fonts, images, metadata | Done, but for a function of lines of its own |
+| 1 | Reading and extraction | Text in reading order, words, lines, blocks, boxes, fonts, images, metadata | Done (0.12.3: `extract_lines` with font and size) |
 | 2 | Manipulating documents | Merge, split, reorder, rotate, delete, crop, insert and replace pages (also from another PDF), watermarks | Missing: insert and replace pages (watermarks done in 0.10.0) |
 | 3 | Generation | Only what the rest needs: drawing text, images and shapes on a page, embedded fonts, images to PDF. **Not** documents with a layout of their own (tables, flowing text, page breaks): that is ReportLab, after 1.0.0 | Done but for images to PDF (block 4): text in standard fonts and fonts of your own, images, shapes, opacity (0.10.x) |
 | 4 | Conversion | PDF to images (PNG; other image formats), images to PDF. HTML to PDF is after 1.0.0; other formats are out of scope | PDF to PNG done |
-| 5 | Analysis | Tables, columns, rows, headings, forms and fields, blocks and regions | Done, but for an API of headings and regions |
+| 5 | Analysis | Tables, columns, rows, headings, forms and fields, blocks and regions | Done (0.12.3: `extract_headings` and `extract_regions`) |
 | 6 | OCR | After 1.0.0 | Not started |
 | 7 | Editing and annotations | Highlight, underline, notes, links, drawing, annotations edited, real redaction, flatten forms, create form fields | Done (0.11.x); what redaction and flattening leave for block 3 is in the review |
 | 8 | Security | Passwords, permissions, AES-256 and AES-128 and RC4 written, digital signatures (read, verify, sign), safety against malicious files | Missing: RC4 and AES-128 written, signatures |
@@ -441,7 +441,8 @@ the numbers follow the rule of the last digit up to 5:
    drawings; real redaction (the content under it is removed, not covered); flattening forms; creating
    form fields.
 3. **Pages and documents**: inserting and replacing pages, also from another PDF; sanitizing (private
-   metadata, scripts, attachments); comparing two PDFs; a function of lines, headings and regions.
+   metadata, scripts, attachments); comparing two PDFs; a function of lines, headings and regions (done: 0.12.0 insert, replace and move pages,
+   0.12.1 sanitize, 0.12.2 compare, 0.12.3 lines, headings and regions).
 4. **Images and conversion**: images to PDF, other image formats for rendering, JPEG 2000 and mesh
    shadings.
 5. **Optimizing and validating**: recompressing, optimizing images, linearized files, validating the
