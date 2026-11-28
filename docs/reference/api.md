@@ -995,6 +995,28 @@ A `Span` has `page`, `block` and `line` (all from 1), `text`, `font` (as the PDF
 `ABCDEF+Arial-BoldMT`), `size` in points, `color` as `(red, green, blue)`, `bold` and `italic` (as
 the name of the font says), and a box (`x0`, `y0`, `x1`, `y1` and `bbox`) as the boxes of words.
 
+## `extract_lines`, `extract_headings` and `extract_regions`
+
+```python
+ozaru.extract_lines(path: PdfSource, *, password: str | None = None) -> list[ozaru.TextLine]
+ozaru.extract_headings(path: PdfSource, *, password: str | None = None) -> list[ozaru.Heading]
+ozaru.extract_regions(path: PdfSource, *, password: str | None = None) -> list[ozaru.Region]
+```
+
+The structure of the pages, page by page and from the top, with boxes measured as those of words.
+
+- **`TextLine`**: `page`, `block` (from 1), `text`, `size` (its largest character, in points), `font` (the
+  first piece of text, as the PDF names it), `bold` and `italic` (all its text is), and a box.
+- **`Heading`**: `page`, `level` (from 1, the largest), `text`, `size` and a box. A heading is a short block, not a
+  list, in a size more than 12 % over the body text of the document (up to six sizes make levels 1 to 6), or a
+  short title in bold at the body size, one level under those (not when most of the text is in bold).
+- **`Region`**: `page`, `kind` (`"heading"`, `"paragraph"`, `"list"`, `"table"` or `"image"`), `level` (of a
+  heading, else `None`), `text` (a list has an item on each line without its marker; a table is Markdown; an
+  image has none) and a box. Text inside a table is not repeated.
+
+`Document` has `lines`, `headings` and `regions`, and each `Page` has those of its page.
+The command line has `lines`, `headings` and `regions`.
+
 ## `extract_tables`
 
 ```python

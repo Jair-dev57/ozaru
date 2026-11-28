@@ -30,6 +30,9 @@ Every command takes `-p PASSWORD` for protected PDFs.
 | `fields FILE [--json]` | the fields of the form with their values |
 | `search FILE TEXT [--case-sensitive] [--pages 1,3] [--json]` | where the text is: page, box and text, separated by tabs; exit 1 if it isn't there |
 | `spans FILE [--json]` | the pieces of text with one font, size and color |
+| `lines FILE [--json]` | every line of text with its font and size |
+| `headings FILE [--json]` | the headings with their level |
+| `regions FILE [--json]` | the headings, paragraphs, lists, tables and images, from the top |
 | `tables FILE [--strategy lines\|text\|both] [--json]` | the tables, as Markdown |
 | `markdown FILE [--page-markers] [--strategy lines\|text\|both]` | the document as Markdown |
 | `bookmarks FILE [--json]` | the bookmarks, indented by level, with their pages |

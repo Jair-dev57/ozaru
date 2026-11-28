@@ -2,13 +2,13 @@
 
 use libfuzzer_sys::fuzz_target;
 use ozaru_engine::text::{
-    TableStrategy, document_blocks_colored, document_markdown, document_tables, page_search,
-    page_spans,
+    TableStrategy, document_blocks_colored, document_markdown, document_structure, document_tables,
+    page_search, page_spans,
 };
 use ozaru_engine::{Document, OpenOptions};
 
-// Opens the input as a PDF and finds the spans, a search, the tables and the
-// Markdown of its first pages. It never panics.
+// Opens the input as a PDF and finds the spans, a search, the tables, the
+// Markdown and the structure of its first pages. It never panics.
 fuzz_target!(|data: &[u8]| {
     let options = OpenOptions {
         password: None,
@@ -27,4 +27,5 @@ fuzz_target!(|data: &[u8]| {
     }
     let _ = document_tables(&mut document, TableStrategy::Both);
     let _ = document_markdown(&mut document, TableStrategy::Both);
+    let _ = document_structure(&mut document, TableStrategy::Both);
 });

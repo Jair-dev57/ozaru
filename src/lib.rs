@@ -32,9 +32,9 @@ mod ozaru {
     use ozaru_engine::images::{ImageFormat, document_images};
     use ozaru_engine::render::{RenderOptions, render_page as draw_page};
     use ozaru_engine::text::{
-        PageProblem, TableStrategy, TextBlock, document_blocks, document_blocks_colored,
-        document_markdown, document_tables, document_text, line_text, page_search, page_spans,
-        table_markdown,
+        PageProblem, RegionKind, TableStrategy, TextBlock, document_blocks,
+        document_blocks_colored, document_markdown, document_structure, document_tables,
+        document_text, line_text, page_search, page_spans, table_markdown,
     };
     use ozaru_engine::writer::{
         AnnotationChanges, AnnotationFilter, AnnotationShape, Canvas, Editor, EmbeddedFont,
@@ -3594,6 +3594,234 @@ def saslprep(text):
         Ok(tables)
     }
 
+    // The Python classes of the structure of a page, which differ in their
+    // fields and their repr; the box, equality and hash are the same.
+    macro_rules! page_item {
+        ($(#[$meta:meta])* $name:ident { $( $(#[$fmeta:meta])* $field:ident: $ty:ty ),* $(,)? } repr($($shown:ident),*)) => {
+            $(#[$meta])*
+            #[pyclass(frozen, module = "ozaru")]
+            #[derive(Debug, PartialEq)]
+            struct $name {
+                $( $(#[$fmeta])* #[pyo3(get)] $field: $ty, )*
+                #[pyo3(get)]
+                x0: f64,
+                #[pyo3(get)]
+                y0: f64,
+                #[pyo3(get)]
+                x1: f64,
+                #[pyo3(get)]
+                y1: f64,
+            }
+
+            #[pymethods]
+            impl $name {
+                /// The box as a tuple: `(x0, y0, x1, y1)`.
+                #[getter]
+                fn bbox(&self) -> (f64, f64, f64, f64) {
+                    (self.x0, self.y0, self.x1, self.y1)
+                }
+
+                fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+                    other.cast::<Self>().is_ok_and(|other| *self == *other.get())
+                }
+
+                fn __hash__(&self, py: Python<'_>) -> PyResult<isize> {
+                    PyString::new(py, &format!("{self:?}")).hash()
+                }
+
+                fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+                    let mut text = format!("{}(page={}", stringify!($name), self.page);
+                    $(
+                        let value = format!("{:?}", self.$shown);
+                        text.push_str(&format!(", {}={}", stringify!($shown), value));
+                    )*
+                    let _ = py;
+                    text.push(')');
+                    Ok(text)
+                }
+            }
+        };
+    }
+
+    page_item! {
+        /// A line of text of a PDF, with its font.
+        ///
+        /// The box is measured as the box of a `Word` is.
+        TextLine {
+            page: usize,
+            /// The number of its block on the page, starting at 1.
+            block: usize,
+            text: String,
+            /// The size of its largest character, in points.
+            size: f64,
+            /// The font of its first piece of text, as the PDF names it.
+            font: Option<String>,
+            /// Whether all its text is in a bold font.
+            bold: bool,
+            /// Whether all its text is in an italic font.
+            italic: bool,
+        } repr(text, size)
+    }
+
+    page_item! {
+        /// A heading of a PDF: a short piece of text larger than the body text
+        /// of the document.
+        ///
+        /// The box is measured as the box of a `Word` is.
+        Heading {
+            page: usize,
+            /// From 1, the largest.
+            level: usize,
+            text: String,
+            /// The size of its text, in points.
+            size: f64,
+        } repr(level, text)
+    }
+
+    page_item! {
+        /// A part of a page that stands on its own: a heading, a paragraph, a
+        /// list, a table or an image.
+        ///
+        /// The box is measured as the box of a `Word` is.
+        Region {
+            page: usize,
+            /// `"heading"`, `"paragraph"`, `"list"`, `"table"` or `"image"`.
+            kind: String,
+            /// The level of a heading, from 1; `None` for the rest.
+            level: Option<usize>,
+            /// Its text: a list has an item on each line without its marker, a
+            /// table is Markdown, and an image has none.
+            text: String,
+        } repr(kind, text)
+    }
+
+    // The lines, headings and regions of every page.
+    fn extract_structure(
+        data: &[u8],
+        password: Option<&[Vec<u8>]>,
+    ) -> PyResult<(Structure, Vec<PageFailure>)> {
+        let mut document = unlocked_document(data, password)?;
+        let visible: Vec<Rectangle> = document.pages().iter().map(Page::crop_box).collect();
+        let (mut lines, mut headings, mut regions, mut failures) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for (index, page) in document_structure(&mut document, TableStrategy::Both)
+            .into_iter()
+            .enumerate()
+        {
+            note_problem(&mut failures, index, page.problem);
+            let area = visible[index];
+            for line in &page.lines {
+                let (x0, y0, x1, y1) = from_top_left(line.bbox, area);
+                lines.push(TextLine {
+                    page: index + 1,
+                    block: line.block + 1,
+                    text: line.text.clone(),
+                    size: line.size,
+                    font: line.font.clone(),
+                    bold: line.bold,
+                    italic: line.italic,
+                    x0,
+                    y0,
+                    x1,
+                    y1,
+                });
+            }
+            for heading in page.headings() {
+                let (x0, y0, x1, y1) = from_top_left(heading.bbox, area);
+                headings.push(Heading {
+                    page: index + 1,
+                    level: heading.level,
+                    text: heading.text,
+                    size: heading.size,
+                    x0,
+                    y0,
+                    x1,
+                    y1,
+                });
+            }
+            for region in page.regions {
+                let (x0, y0, x1, y1) = from_top_left(region.bbox, area);
+                let kind = match region.kind {
+                    RegionKind::Heading => "heading",
+                    RegionKind::Paragraph => "paragraph",
+                    RegionKind::List => "list",
+                    RegionKind::Table => "table",
+                    RegionKind::Image => "image",
+                };
+                regions.push(Region {
+                    page: index + 1,
+                    kind: kind.to_string(),
+                    level: region.level,
+                    text: region.text,
+                    x0,
+                    y0,
+                    x1,
+                    y1,
+                });
+            }
+        }
+        Ok(((lines, headings, regions), failures))
+    }
+
+    type Structure = (Vec<TextLine>, Vec<Heading>, Vec<Region>);
+
+    fn read_structure(
+        py: Python<'_>,
+        path: Source,
+        password: Option<String>,
+    ) -> PyResult<Structure> {
+        let password = password_candidates(py, password)?;
+        let (structure, failures) = py.detach(|| {
+            let data = path.load()?;
+            in_new_thread(move || extract_structure(&data, password.as_deref()))
+                .unwrap_or_else(|_| Err(damaged()))
+        })?;
+        for failure in &failures {
+            warn(py, failure, "text")?;
+        }
+        Ok(structure)
+    }
+
+    /// Return every line of text of the PDF, page by page, with its size and
+    /// font.
+    #[pyfunction]
+    #[pyo3(signature = (path, *, password = None))]
+    fn extract_lines(
+        py: Python<'_>,
+        path: Source,
+        password: Option<String>,
+    ) -> PyResult<Vec<TextLine>> {
+        Ok(read_structure(py, path, password)?.0)
+    }
+
+    /// Return the headings of the PDF, page by page, with their level: 1 for
+    /// the largest text.
+    ///
+    /// A heading is a short piece of text, not a list item, in a size more
+    /// than 12 % larger than the body text of the whole document. Up to six
+    /// sizes make levels 1 to 6.
+    #[pyfunction]
+    #[pyo3(signature = (path, *, password = None))]
+    fn extract_headings(
+        py: Python<'_>,
+        path: Source,
+        password: Option<String>,
+    ) -> PyResult<Vec<Heading>> {
+        Ok(read_structure(py, path, password)?.1)
+    }
+
+    /// Return the regions of the PDF, page by page and from the top: headings,
+    /// paragraphs, lists, tables and images, each with its box.
+    #[pyfunction]
+    #[pyo3(signature = (path, *, password = None))]
+    fn extract_regions(
+        py: Python<'_>,
+        path: Source,
+        password: Option<String>,
+    ) -> PyResult<Vec<Region>> {
+        Ok(read_structure(py, path, password)?.2)
+    }
+
     /// Return the PDF as Markdown: headings by the size of their text, bold
     /// and italic by the font, lists and tables. With `page_markers`, each page
     /// starts with a comment, `<!-- page 2 -->`. `strategy` is as in
@@ -5274,6 +5502,9 @@ def saslprep(text):
         spans: OnceLock<Vec<Py<PyList>>>,
         tables: OnceLock<Vec<Py<PyList>>>,
         markdowns: OnceLock<Vec<String>>,
+        lines: OnceLock<Vec<Py<PyList>>>,
+        headings: OnceLock<Vec<Py<PyList>>>,
+        regions: OnceLock<Vec<Py<PyList>>>,
     }
 
     // The bookmarks, labels, destinations and attachments of a `Document`.
@@ -5411,6 +5642,27 @@ def saslprep(text):
             })
         }
 
+        fn line_lists(&self, py: Python<'_>) -> PyResult<&Vec<Py<PyList>>> {
+            self.page_lists(py, &self.lines, |py| {
+                let lines = extract_lines(py, self.source(), self.password.clone())?;
+                per_page(py, lines, self.count, |line| Some(line.page))
+            })
+        }
+
+        fn heading_lists(&self, py: Python<'_>) -> PyResult<&Vec<Py<PyList>>> {
+            self.page_lists(py, &self.headings, |py| {
+                let headings = extract_headings(py, self.source(), self.password.clone())?;
+                per_page(py, headings, self.count, |heading| Some(heading.page))
+            })
+        }
+
+        fn region_lists(&self, py: Python<'_>) -> PyResult<&Vec<Py<PyList>>> {
+            self.page_lists(py, &self.regions, |py| {
+                let regions = extract_regions(py, self.source(), self.password.clone())?;
+                per_page(py, regions, self.count, |region| Some(region.page))
+            })
+        }
+
         fn table_lists(&self, py: Python<'_>) -> PyResult<&Vec<Py<PyList>>> {
             self.page_lists(py, &self.tables, |py| {
                 let tables = extract_tables(py, self.source(), "both", self.password.clone())?;
@@ -5489,6 +5741,9 @@ def saslprep(text):
                 spans: OnceLock::new(),
                 tables: OnceLock::new(),
                 markdowns: OnceLock::new(),
+                lines: OnceLock::new(),
+                headings: OnceLock::new(),
+                regions: OnceLock::new(),
             })
         }
 
@@ -5611,6 +5866,24 @@ def saslprep(text):
         #[getter]
         fn spans<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
             joined(py, self.span_lists(py)?)
+        }
+
+        /// Every line of text, page by page, with its size and font.
+        #[getter]
+        fn lines<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+            joined(py, self.line_lists(py)?)
+        }
+
+        /// The headings, with their levels.
+        #[getter]
+        fn headings<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+            joined(py, self.heading_lists(py)?)
+        }
+
+        /// The regions: headings, paragraphs, lists, tables and images.
+        #[getter]
+        fn regions<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+            joined(py, self.region_lists(py)?)
         }
 
         /// The tables, found from their lines and from their text.
@@ -6308,6 +6581,25 @@ def saslprep(text):
         #[getter]
         fn spans<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
             self.list(py, self.document.get().span_lists(py))
+        }
+
+        /// The lines of text of the page, with their size and font.
+        #[getter]
+        fn lines<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+            self.list(py, self.document.get().line_lists(py))
+        }
+
+        /// The headings of the page, with their levels.
+        #[getter]
+        fn headings<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+            self.list(py, self.document.get().heading_lists(py))
+        }
+
+        /// The regions of the page: headings, paragraphs, lists, tables and
+        /// images.
+        #[getter]
+        fn regions<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+            self.list(py, self.document.get().region_lists(py))
         }
 
         /// The tables of the page.
