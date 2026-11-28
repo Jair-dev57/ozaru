@@ -536,6 +536,27 @@ Known gaps, for later (most go to block 3, sanitizing):
 - **Updating an annotation doesn't redraw it**: a color is changed by deleting it and adding another.
 - **The orientation tag of a JPEG isn't applied**, and 16-bit PNGs are drawn with 8 bits.
 
+### Review of block 3 (0.12.0 to 0.12.3)
+
+Block 3, pages and documents, checked against its aim: change the pages and what a PDF carries around them, and
+read the shape of a page, without changing what is not touched.
+
+| Criterion | Result |
+|---|---|
+| Inserted, replaced and moved pages open and look the same | Met: MuPDF and pypdf read the results, the pages drawn are those of the source, and the bookmarks and links of the document that stays are kept (`tests/writer_page_moves.rs`, `test_page_moves.py`). |
+| Sanitizing leaves the pages as they were | Met: on 45 files (corpus and real ones) MuPDF draws the pages identically and finds no metadata, XMP or attachments left. |
+| Compare finds what changed and nothing else | Met: added and removed pages don't shift the rest, identical pages aren't drawn, and a mark on one page of a 41 page file is found in 4 seconds. |
+| Headings, lines and regions match what a person sees | Partly: the same rule as `to_markdown` for size, plus titles in bold at the body size; on a guide with 13 bold titles it finds all 13 (by size alone, none). Small labels of designed pages are taken for headings (`Constructor.pdf` gives 36). |
+| It doesn't crash or hang on damaged files | Met: fuzz targets `page_moves`, `sanitize` and `compare` run in CI, and `text_analysis` reads the structure; the fuzzing found a JBIG2 image that took half a minute, now refused at once (0.12.2). |
+
+Known gaps, for later:
+
+- **Structure from the look of the page, not from its tags** (those are block 7, with PDF/UA).
+- **Pages of pictures only** are compared by position, not content.
+- **Bookmarks of inserted pages** aren't brought, and `extract_pages`, `split` and `merge` still leave out bookmarks
+  and forms.
+- **Small headings of designed pages** are over-found; a better rule needs the layout of the page.
+
 ## Progress
 
 | Phase | State | Notes |

@@ -1,19 +1,23 @@
 # Limitations
 
 ozaru is in early development, so its API may change between releases. These are
-the current limitations:
+the current limitations (checked again at 0.12.4):
 
 | Limitation | What to do for now |
 |------------|--------------------|
 | No OCR, so scanned documents may return little or no text. | Run an OCR tool first. |
-| Only files on disk can be read, not bytes in memory. | Save the data to a file first. |
 | `extract_images` doesn't give yet JBIG2 scans that use halftones coded with MMR, or symbols refined in Huffman coded dictionaries, both rare: they come with their box and size, without `data`. CMYK colors are turned into RGB without a color profile, and JPEG 2000 images come without their transparency mask. JPEG images with arithmetic coding or 12-bit samples, which are very rare, are given as they are, even if they have a mask. | Coming in later versions. |
 | `render_page` doesn't draw mesh gradients (shading types 4 to 7), or images in JPEG 2000. Fonts that aren't embedded are drawn with a font of similar shape. | Coming in later versions. |
 | `fill_form` draws text in the field's own font only with Western European characters (others show as `?`), doesn't format numbers or dates by their scripts, doesn't sign, and doesn't recalculate fields. | Coming in later versions. |
-| `extract_pages`, `split` and `merge` leave out the bookmarks, forms, named links, page labels and accessibility tags of the document. | Coming in later versions. |
+| `extract_pages`, `split` and `merge` leave out the bookmarks, forms, named links, page labels and accessibility tags of the document. `insert_pages`, `replace_pages` and `move_pages` keep the document and its bookmarks, but the bookmarks of inserted pages aren't brought. | Coming in later versions. |
 | `rotate`, `extract_pages`, `split` and `merge` save a protected PDF without its password, and write the whole file again, which breaks digital signatures and the fast web view of a PDF. | For `rotate`, pass `incremental=True` to keep the original bytes. Use `encrypt` to protect the result again. |
 | `incremental=True` doesn't work on protected or damaged PDFs. | Save a whole new file with `incremental=False`, or protect the PDF with `encrypt` as the last step. |
 | `encrypt` only writes AES-256 (PDF 2.0, revision 6), which very old readers don't open. | Coming with other methods in a later version. |
+| `redact` removes text and images from the pages, not what is outside them: bookmarks, form values, tags, metadata and attachments, or the glyphs of Type 3 fonts and what tiling patterns paint. | Run `sanitize(..., everything=True)` on the result. |
+| `redact` removes a JPEG 2000 or stencil image under an area whole, and writes a blanked image as 8-bit gray or RGB. | Coming in later versions. |
+| Text you draw has no kerning, ligatures or shaping of complex scripts (Arabic, Indic), and form fields and text boxes use Helvetica. | Use a font of your own for text; fields in other alphabets come later. |
+| `extract_headings` and `extract_regions` read the look of the page, not its tags: a title made like the text is a paragraph, and text in images isn't read. | Use the bookmarks, or `to_markdown`, which finds the same headings. |
+| `compare` pairs pages by their words, so pages of pictures only are paired by position, and the visual comparison draws both files with ozaru's renderer. | Use `visual=True` and read the report. |
 | Columns are read one after the other when the PDF paints them one after the other or row by row, but not in other orders. | Most documents paint their columns one after another, so their text keeps its order. |
 
 Is one of these blocking you? Tell us in the
