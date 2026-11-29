@@ -8,6 +8,7 @@ mod extract;
 mod glyph;
 mod line;
 mod markdown;
+mod structure;
 mod tables;
 mod word;
 
@@ -22,5 +23,9 @@ pub use extract::{
 pub use glyph::{TextChar, characters};
 pub use line::{TextLine, lines};
 pub use markdown::{MarkdownStyle, page_markdown, table_markdown};
+pub use structure::{
+    Heading, PageLine, PageStructure, Region, RegionKind, document_structure, page_lines,
+    page_structure,
+};
 pub use tables::{Table, TableCell, TableStrategy, page_tables};
 pub use word::{TextWord, line_text, line_words, needs_space};

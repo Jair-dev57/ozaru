@@ -203,3 +203,13 @@ def test_add_image(tmp_path):
     assert image.bbox[2] - image.bbox[0] == pytest.approx(80, abs=0.5)
     bad = run("add-image", PDF, "1", "0", "0", PDF, "-o", out, check=False)
     assert bad.returncode == 1 and b"isn't a JPEG or PNG" in bad.stderr
+
+
+def test_structure_commands():
+    report = FILES.parent / "crates/engine/tests/corpus/text-structure.pdf"
+    lines = run("lines", report).stdout.decode().splitlines()
+    assert lines[0].split("\t")[2] == "Helvetica-Bold" and lines[0].split("\t")[6] == "Informe Trimestral"
+    headings = json.loads(run("headings", report, "--json").stdout)
+    assert headings[0]["level"] == 1 and headings[0]["text"] == "Informe Trimestral"
+    regions = json.loads(run("regions", report, "--json").stdout)
+    assert [r["kind"] for r in regions][0] == "heading" and "table" in [r["kind"] for r in regions]

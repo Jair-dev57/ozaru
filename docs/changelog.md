@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.12.3
+
+- Lines, headings and regions of the pages. `ozaru.extract_lines` gives each line with its font, size, bold and
+  italic; `ozaru.extract_headings` gives the headings with their level (the size of text over the body text, up to
+  six levels, and titles in bold at the size of the text, one level under); `ozaru.extract_regions` cuts each page
+  into headings, paragraphs, lists, tables and images with their boxes, the text of a table not repeated. `Document`
+  and `Page` have `lines`, `headings` and `regions`, and the command line has `lines`, `headings` and `regions`.
+  On a guide whose titles are in bold at the size of its text, it finds its 13 titles (by size alone it found none).
+
+### OZARU ENGINE
+
+- `text::{document_structure, page_structure, page_lines}` with `PageLine`, `Region`, `RegionKind`, `Heading` and
+  `PageStructure`; the `text_analysis` fuzz target reads the structure too.
+
 ## 0.12.2
 
 - Compare two PDFs: `ozaru.compare` pairs their pages by what they say (an added or removed page doesn't change the

@@ -23,7 +23,7 @@ fn bucket(size: f64) -> i64 {
     (size * 2.0).round() as i64
 }
 
-fn block_size(block: &TextBlock) -> f64 {
+pub(super) fn block_size(block: &TextBlock) -> f64 {
     block
         .lines
         .iter()
@@ -45,7 +45,7 @@ fn block_chars(block: &TextBlock) -> usize {
 }
 
 // Whether a block could be a heading: short, and not a list.
-fn is_short(block: &TextBlock) -> bool {
+pub(super) fn is_short(block: &TextBlock) -> bool {
     let first: String = block
         .lines
         .first()
@@ -91,7 +91,7 @@ impl MarkdownStyle {
     }
 
     // The level of a heading of `size`, from 1, or `None` for body text.
-    fn level(&self, size: f64) -> Option<usize> {
+    pub(super) fn level(&self, size: f64) -> Option<usize> {
         let size = bucket(size) as f64 / 2.0;
         self.headings
             .iter()
@@ -140,7 +140,7 @@ fn contains(area: &Rectangle, (x, y): (f64, f64)) -> bool {
 const BULLETS: [char; 11] = ['•', '◦', '▪', '●', '‣', '·', '–', '—', '-', '*', '○'];
 
 // The text a line has after a list marker, and the marker as Markdown.
-fn list_item(text: &str) -> Option<(String, &str)> {
+pub(super) fn list_item(text: &str) -> Option<(String, &str)> {
     let mut chars = text.chars();
     let first = chars.next()?;
     let rest = chars.as_str();
@@ -201,7 +201,7 @@ fn escape(text: &str) -> String {
 // Joins the text of the next line to the line so far. A hyphen that ends a
 // line before a lowercase letter is a word cut in two and goes; before a
 // capital or a number it stays, with no space after it.
-fn join(previous: &mut String, next: &str) {
+pub(super) fn join(previous: &mut String, next: &str) {
     let hyphenated = previous.ends_with('-')
         && previous
             .chars()

@@ -372,7 +372,7 @@ fn each_page<T>(
 
 // As `each_page`, with the interpreter that runs the pages: one that paints
 // also keeps the paths.
-fn each_page_with<T>(
+pub(super) fn each_page_with<T>(
     document: &mut Document<'_>,
     mut interpreter: Interpreter,
     read: impl Fn(&PageContent, &Rectangle) -> T,
