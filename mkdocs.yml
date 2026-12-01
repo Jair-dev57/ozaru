@@ -84,6 +84,7 @@ nav:
       - Sanitize a PDF: tutorial/sanitize.md
       - Compare two PDFs: tutorial/compare-pdfs.md
       - Create fields and flatten forms: tutorial/create-and-flatten-forms.md
+      - Make a PDF from pictures: tutorial/images-to-pdf.md
       - Lines, headings and regions: tutorial/headings-and-regions.md
       - Read page by page: tutorial/read-page-by-page.md
       - Handle errors: tutorial/handle-errors.md

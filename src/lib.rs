@@ -38,9 +38,10 @@ mod ozaru {
     };
     use ozaru_engine::writer::{
         AnnotationChanges, AnnotationFilter, AnnotationShape, Canvas, Editor, EmbeddedFont,
-        EmbeddedImage, Encryption, GraphicsMode, ImageMode, LineCap, LineJoin, LinkTarget,
-        MarkupKind, NewAnnotation, NewAttachment, NewButton, NewField, NewFieldKind, PageLabel,
-        RANDOM_BYTES, RedactArea, RedactOptions, SanitizeOptions, fill_field, text_width,
+        EmbeddedImage, Encryption, GraphicsMode, ImageMode, ImagesToPdf, LineCap, LineJoin,
+        LinkTarget, MarkupKind, NewAnnotation, NewAttachment, NewButton, NewField, NewFieldKind,
+        Orientation, PageLabel, PageSize, RANDOM_BYTES, RedactArea, RedactOptions, SanitizeOptions,
+        fill_field, images_to_pdf as engine_images_to_pdf, text_width,
     };
     use ozaru_engine::xref::Resolver;
     use ozaru_engine::{Document, OpenOptions};
@@ -3163,6 +3164,140 @@ def saslprep(text):
                     .map_err(save_error)
             },
         )
+    }
+
+    // The size in points of a named paper, from its short side to its long.
+    fn paper(name: &str) -> Option<(f64, f64)> {
+        Some(match name.to_ascii_lowercase().as_str() {
+            "a0" => (2384.0, 3370.0),
+            "a1" => (1684.0, 2384.0),
+            "a2" => (1191.0, 1684.0),
+            "a3" => (842.0, 1191.0),
+            "a4" => (595.0, 842.0),
+            "a5" => (420.0, 595.0),
+            "a6" => (298.0, 420.0),
+            "letter" => (612.0, 792.0),
+            "legal" => (612.0, 1008.0),
+            "tabloid" | "ledger" => (792.0, 1224.0),
+            _ => return None,
+        })
+    }
+
+    /// Make a PDF with a page for each picture (JPEG or PNG files, or their
+    /// bytes), in order.
+    ///
+    /// `page_size` is `"image"` (the default: each page is as big as its
+    /// picture at `dpi` pixels per inch, 72 being a point for each pixel), the
+    /// name of a paper (`"a4"`, `"letter"`, `"legal"`, `"a3"`...) or a
+    /// `(width, height)` in points. On a paper the picture is scaled to fit
+    /// inside `margin` points and centered, and the page is turned to the shape
+    /// of the picture unless `orientation` is `"portrait"` or `"landscape"`.
+    /// A JPEG that says it is turned (a photo taken with the phone on its side)
+    /// is drawn upright.
+    #[pyfunction]
+    #[pyo3(signature = (images, output, *, page_size = None, margin = 0.0, dpi = 72.0, orientation = "auto"))]
+    fn images_to_pdf(
+        py: Python<'_>,
+        images: Vec<Source>,
+        output: PathBuf,
+        page_size: Option<&Bound<'_, PyAny>>,
+        margin: f64,
+        dpi: f64,
+        orientation: &str,
+    ) -> PyResult<()> {
+        if images.is_empty() {
+            return Err(PyValueError::new_err(
+                "There are no pictures to put in the PDF",
+            ));
+        }
+        let size = match page_size {
+            None => PageSize::Image { dpi },
+            Some(value) if value.is_none() => PageSize::Image { dpi },
+            Some(value) => {
+                if let Ok(name) = value.extract::<String>() {
+                    if name.eq_ignore_ascii_case("image") {
+                        PageSize::Image { dpi }
+                    } else {
+                        let (width, height) = paper(&name).ok_or_else(|| {
+                            PyValueError::new_err(format!(
+                                "There is no paper size {name:?}: use \"image\", \"a4\", \"letter\", \
+                                 \"legal\", \"a3\", \"a5\"... or a (width, height) in points"
+                            ))
+                        })?;
+                        PageSize::Fixed { width, height }
+                    }
+                } else {
+                    let (width, height): (f64, f64) = value.extract().map_err(|_| {
+                        PyValueError::new_err(
+                            "page_size is \"image\", the name of a paper or (width, height) in points",
+                        )
+                    })?;
+                    if !(width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0) {
+                        return Err(PyValueError::new_err("The page size must be positive"));
+                    }
+                    PageSize::Fixed { width, height }
+                }
+            }
+        };
+        let orientation = match orientation {
+            "auto" => Orientation::Auto,
+            "portrait" => Orientation::Portrait,
+            "landscape" => Orientation::Landscape,
+            other => {
+                return Err(PyValueError::new_err(format!(
+                    "orientation is \"auto\", \"portrait\" or \"landscape\", not {other:?}"
+                )));
+            }
+        };
+        if !(dpi.is_finite() && dpi > 0.0) {
+            return Err(PyValueError::new_err("dpi must be positive"));
+        }
+        if !(margin.is_finite() && margin >= 0.0) {
+            return Err(PyValueError::new_err("margin can't be negative"));
+        }
+        let options = ImagesToPdf {
+            size,
+            margin,
+            orientation,
+        };
+        py.detach(|| {
+            let loaded: Vec<Arc<Vec<u8>>> =
+                images.iter().map(Source::load).collect::<PyResult<_>>()?;
+            let labels: Vec<String> = images
+                .iter()
+                .enumerate()
+                .map(|(at, image)| match image.name() {
+                    Some(path) => path.display().to_string(),
+                    None => format!("Picture {}", at + 1),
+                })
+                .collect();
+            let saved = in_new_thread(move || {
+                let files: Vec<&[u8]> = loaded.iter().map(|data| data.as_slice()).collect();
+                engine_images_to_pdf(&files, &options).map_err(|error| {
+                    // Which picture it was: the first that can't be read.
+                    let which = files
+                        .iter()
+                        .position(|data| EmbeddedImage::parse(data).is_err());
+                    match which {
+                        Some(at) => {
+                            let what = &labels[at];
+                            match error.kind() {
+                                EngineError::UnsupportedImage => PyValueError::new_err(format!(
+                                    "{what} isn't a JPEG or PNG file: other formats (GIF, WebP, \
+                                     TIFF...) aren't supported yet"
+                                )),
+                                _ => PyValueError::new_err(format!(
+                                    "{what} is damaged and can't be used: {error}"
+                                )),
+                            }
+                        }
+                        None => save_error(error),
+                    }
+                })
+            })
+            .unwrap_or_else(|_| Err(damaged()))?;
+            write_file(&output, &saved)
+        })
     }
 
     // `True` or `False`, as Python writes them.

@@ -422,8 +422,8 @@ The checklist, from the user's list of what a PDF library does. Done is what 0.1
 |---|---|---|---|
 | 1 | Reading and extraction | Text in reading order, words, lines, blocks, boxes, fonts, images, metadata | Done (0.12.3: `extract_lines` with font and size) |
 | 2 | Manipulating documents | Merge, split, reorder, rotate, delete, crop, insert and replace pages (also from another PDF), watermarks | Missing: insert and replace pages (watermarks done in 0.10.0) |
-| 3 | Generation | Only what the rest needs: drawing text, images and shapes on a page, embedded fonts, images to PDF. **Not** documents with a layout of their own (tables, flowing text, page breaks): that is ReportLab, after 1.0.0 | Done but for images to PDF (block 4): text in standard fonts and fonts of your own, images, shapes, opacity (0.10.x) |
-| 4 | Conversion | PDF to images (PNG; other image formats), images to PDF. HTML to PDF is after 1.0.0; other formats are out of scope | PDF to PNG done |
+| 3 | Generation | Only what the rest needs: drawing text, images and shapes on a page, embedded fonts, images to PDF. **Not** documents with a layout of their own (tables, flowing text, page breaks): that is ReportLab, after 1.0.0 | Done, images to PDF in 0.13.0: text in standard fonts and fonts of your own, images, shapes, opacity (0.10.x) |
+| 4 | Conversion | PDF to images (PNG; other image formats), images to PDF. HTML to PDF is after 1.0.0; other formats are out of scope | PDF to PNG done; images (JPEG, PNG) to PDF done in 0.13.0 |
 | 5 | Analysis | Tables, columns, rows, headings, forms and fields, blocks and regions | Done (0.12.3: `extract_headings` and `extract_regions`) |
 | 6 | OCR | After 1.0.0 | Not started |
 | 7 | Editing and annotations | Highlight, underline, notes, links, drawing, annotations edited, real redaction, flatten forms, create form fields | Done (0.11.x); what redaction and flattening leave for block 3 is in the review |
@@ -443,8 +443,14 @@ the numbers follow the rule of the last digit up to 5:
 3. **Pages and documents**: inserting and replacing pages, also from another PDF; sanitizing (private
    metadata, scripts, attachments); comparing two PDFs; a function of lines, headings and regions (done: 0.12.0 insert, replace and move pages,
    0.12.1 sanitize, 0.12.2 compare, 0.12.3 lines, headings and regions).
-4. **Images and conversion**: images to PDF, other image formats for rendering, JPEG 2000 and mesh
-   shadings.
+4. **Images and conversion** (0.13.x): 0.13.0 images (JPEG, PNG) to PDF with paper sizes, margins and the Exif
+   turn (done); 0.13.1 more input formats: BMP, GIF and multi-page TIFF; 0.13.2 pages to other image formats
+   (JPEG with an own encoder, and others) and to many pages at once; 0.13.3 JPEG 2000 (the decoder, for rendering
+   and `extract_images`); 0.13.4 mesh shadings (types 4 to 7); 0.13.5 review.
+
+The version of each block: 0.12.x pages and documents, 0.13.x images, 0.14.x optimizing, 0.15.x security,
+0.16.x standards, 0.17.x closing, then 1.0.0. The aim of the whole road is that nobody needs PyMuPDF or pypdf
+next to ozaru: each block's review lists what they do that ozaru doesn't, and what ozaru does that they don't.
 5. **Optimizing and validating**: recompressing, optimizing images, linearized files, validating the
    integrity of a file with a report.
 6. **Security**: RC4 and AES-128 written; reading, validating and then making digital signatures (own
