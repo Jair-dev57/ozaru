@@ -445,20 +445,35 @@ the numbers follow the rule of the last digit up to 5:
    0.12.1 sanitize, 0.12.2 compare, 0.12.3 lines, headings and regions).
 4. **Images and conversion** (0.13.x): 0.13.0 images (JPEG, PNG) to PDF with paper sizes, margins and the Exif
    turn (done); 0.13.1 more input formats: BMP, GIF and multi-page TIFF; 0.13.2 pages to other image formats
-   (JPEG with an own encoder, and others) and to many pages at once; 0.13.3 JPEG 2000 (the decoder, for rendering
-   and `extract_images`); 0.13.4 mesh shadings (types 4 to 7); 0.13.5 review.
+   (JPEG with an own encoder, and others), regions of a page, gray and CMYK, many pages at once; 0.13.3 JPEG 2000
+   (the decoder, for rendering and `extract_images`); 0.13.4 mesh shadings (types 4 to 7); 0.13.5 review.
+5. **Optimizing and validating** (0.14.x): recompressing, optimizing images, subsetting fonts, cleaning content
+   streams, linearized files, the save options PyMuPDF has (`garbage`, `clean`, `deflate`, `linear`), and
+   validating the integrity of a file with a report.
+6. **Security** (0.15.x): RC4 and AES-128 written; reading, validating and then making digital signatures (own
+   ASN.1, RSA, ECDSA and X.509: the biggest piece).
+7. **Standards and structure** (0.16.x): reading and writing the structure tree and tags, PDF/UA and PDF/A checks
+   and what they need to be met, and optional content (layers).
+8. **Extraction parity** (0.17.x), what PyMuPDF gives that ozaru doesn't: the vector graphics of a page
+   (`get_drawings`), the text as structured data (dict, JSON, HTML, XML) with the characters, quads and the text
+   trace, the placement of every image, the fonts of a file and their extraction, and the text under a selection.
+9. **Writing text and drawing** (0.18.x): text in a box with wrapping and alignment, text in a rectangle that fits,
+   a `Shape` builder of paths, the built-in fonts of Asian scripts, kerning and ligatures, replacing text in place
+   and redaction that writes a replacement, and rich text.
+10. **Low level and the rest of the document** (0.19.x): reading and changing objects by number, the boxes of a
+    page (media, crop, trim, art, bleed) and scaling and transforming pages, copying pages with their bookmarks
+    and forms (the gaps of `merge` and `split`), page transitions and the remaining document functions of PyMuPDF
+    and pypdf.
+11. **Closing** (0.20.x or later, as many as it takes): a function-by-function gap analysis against PyMuPDF and
+    pypdf with the missing ones built, the API reviewed and frozen, the documentation complete, the speed tables
+    updated, and the review of every phase; then 1.0.0.
 
 The version of each block: 0.12.x pages and documents, 0.13.x images, 0.14.x optimizing, 0.15.x security,
-0.16.x standards, 0.17.x closing, then 1.0.0. The aim of the whole road is that nobody needs PyMuPDF or pypdf
-next to ozaru: each block's review lists what they do that ozaru doesn't, and what ozaru does that they don't.
-5. **Optimizing and validating**: recompressing, optimizing images, linearized files, validating the
-   integrity of a file with a report.
-6. **Security**: RC4 and AES-128 written; reading, validating and then making digital signatures (own
-   ASN.1, RSA, ECDSA and X.509: the biggest piece).
-7. **Standards**: reading and writing the structure tree and tags, PDF/UA and PDF/A checks, and what
-   they need to be met.
-8. **Closing**: the API reviewed and frozen, the documentation complete, the speed tables updated,
-   and the review of every phase; then 1.0.0.
+0.16.x standards, 0.17.x extraction, 0.18.x writing text, 0.19.x low level, 0.20.x closing, then 1.0.0. The aim of
+the whole road is that nobody needs PyMuPDF or pypdf next to ozaru, and that ozaru does things they don't: each
+block's review lists what they do that ozaru doesn't, what ozaru does that they don't, and the new blocks are added
+as that list shows them (agreed 2026-12-01: the road is not closed at 0.17.x, and blocks are included little by
+little until ozaru matches and passes PyMuPDF).
 
 If one piece turns out to be too big for 1.0.0 (signatures and PDF/A are the candidates), Claude says
 so and the user decides whether it goes to 1.x.
