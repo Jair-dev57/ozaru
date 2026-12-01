@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.4
+
+- Review of block 3 (pages and documents): the limitations page was checked against the code. It no longer says
+  that only files on disk can be read (bytes in memory have worked for a long time), and it lists what is left in
+  redaction, drawn text, headings and regions, and compare. `design/engine.md` has the review of 0.12.0 to 0.12.3
+  with what was checked and the gaps for later.
+
 ## 0.12.3
 
 - Lines, headings and regions of the pages. `ozaru.extract_lines` gives each line with its font, size, bold and
