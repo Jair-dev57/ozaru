@@ -4,9 +4,11 @@ mod dwt;
 mod t1;
 mod t2;
 
-use self::dwt::{Band, synthesize_53, synthesize_97, synthesize_level};
+use self::dwt::{Band, synthesize_level};
 use self::t1::{Style, decode_block};
-use self::t2::{CodingStyle, Quantization, Resolution, read_packet, tile_component};
+use self::t2::{
+    CodeBlock, CodingStyle, Quantization, Resolution, Subband, read_packet, tile_component,
+};
 use crate::base::{Error, ErrorKind, Limit, Limits, Result};
 
 /// The most code-blocks a picture may have.
@@ -518,17 +520,29 @@ pub fn decode_jpx(data: &[u8], limits: Limits) -> Result<JpxImage> {
             (tx0, ty0, tx1, ty1),
         );
         // Tier 1 and the wavelets, component by component.
-        let mut samples: Vec<Vec<f32>> = Vec::with_capacity(count);
-        for (c, (bounds, resolutions)) in tile_components.iter().enumerate() {
-            let coding = &style.coding[c];
-            samples.push(reconstruct(
-                bounds,
-                resolutions,
-                coding,
-                style.roi[c],
-                max_bits,
-            ));
-        }
+        // The components at once: they don't depend on each other.
+        let style_ref = &style;
+        let mut samples: Vec<Vec<f32>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = tile_components
+                .iter()
+                .enumerate()
+                .map(|(c, (bounds, resolutions))| {
+                    scope.spawn(move || {
+                        reconstruct(
+                            bounds,
+                            resolutions,
+                            &style_ref.coding[c],
+                            style_ref.roi[c],
+                            max_bits,
+                        )
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().unwrap_or_default())
+                .collect()
+        });
         // The inverse component transform.
         if style.mct
             && count >= 3
@@ -713,6 +727,61 @@ fn positions(
     found
 }
 
+// The coefficients of a code-block, row by row: tier 1 and the
+// dequantization.
+fn block_values(
+    block: &CodeBlock,
+    band: &Subband,
+    coding: &CodingStyle,
+    roi: u32,
+    max_bits: u64,
+) -> Vec<f32> {
+    let (bw, bh) = (block.x1 - block.x0, block.y1 - block.y0);
+    let top = band.planes - 1 - block.zero_planes;
+    let decoded = decode_block(
+        bw,
+        bh,
+        &block.segments,
+        top,
+        band.orientation,
+        coding.style,
+        max_bits,
+    );
+    let mut values = vec![0.0f32; bw * bh];
+    for y in 0..bh {
+        for x in 0..bw {
+            let m = decoded.magnitude[y * bw + x];
+            if m == 0 {
+                continue;
+            }
+            // Halfway into the planes not decoded for this sample; exact when a
+            // reversible one is decoded to plane 0.
+            let known = u32::from(decoded.known[y * bw + x]);
+            let whole = f64::from(m >> 1);
+            let mut magnitude = if coding.reversible && known == 0 {
+                whole
+            } else if coding.reversible {
+                whole + f64::from(1u32 << (known - 1))
+            } else {
+                whole + f64::from(1u32 << known) / 2.0
+            };
+            if roi > 0 && magnitude >= f64::from(1u32 << roi.min(30)) {
+                magnitude /= f64::from(1u32 << roi.min(30));
+            }
+            let mut value = if coding.reversible {
+                magnitude
+            } else {
+                magnitude * f64::from(band.step)
+            };
+            if decoded.negative(x, y) {
+                value = -value;
+            }
+            values[y * bw + x] = value as f32;
+        }
+    }
+    values
+}
+
 // The samples of a tile-component from its code-blocks: tier 1, the
 // dequantization, and the inverse wavelet transform.
 fn reconstruct(
@@ -722,107 +791,79 @@ fn reconstruct(
     roi: u32,
     max_bits: u64,
 ) -> Vec<f32> {
-    let mut bands: Vec<Vec<Band<f32>>> = Vec::with_capacity(resolutions.len());
-    let mut bits_left = max_bits;
-    for resolution in resolutions {
-        let mut level_bands = Vec::new();
-        for band in &resolution.subbands {
-            let (w, h) = (band.x1 - band.x0, band.y1 - band.y0);
-            let mut values = vec![0.0f32; w * h];
+    // Every code-block with data, decoded on as many threads as there are
+    // cores: they don't depend on each other.
+    let mut jobs: Vec<(usize, usize, &CodeBlock, &Subband)> = Vec::new();
+    for (r, resolution) in resolutions.iter().enumerate() {
+        for (b, band) in resolution.subbands.iter().enumerate() {
             for block in &band.blocks {
-                if block.segments.is_empty() || band.planes <= block.zero_planes {
-                    continue;
-                }
-                let (bw, bh) = (block.x1 - block.x0, block.y1 - block.y0);
-                if bw == 0 || bh == 0 {
-                    continue;
-                }
-                let top = band.planes - 1 - block.zero_planes;
-                if top > 30 {
-                    continue;
-                }
-                let decoded = decode_block(
-                    bw,
-                    bh,
-                    &block.segments,
-                    top,
-                    band.orientation,
-                    coding.style,
-                    bits_left,
-                );
-                bits_left = bits_left.saturating_sub((bw * bh) as u64 * u64::from(block.passes));
-                for y in 0..bh {
-                    for x in 0..bw {
-                        let m = decoded.magnitude[y * bw + x];
-                        if m == 0 {
-                            continue;
-                        }
-                        // Halfway into the planes not decoded for this sample;
-                        // exact when a reversible one is decoded to plane 0.
-                        let known = u32::from(decoded.known[y * bw + x]);
-                        let whole = f64::from(m >> 1);
-                        let magnitude = if coding.reversible && known == 0 {
-                            whole
-                        } else if coding.reversible {
-                            whole + f64::from(1u32 << (known - 1))
-                        } else {
-                            whole + f64::from(1u32 << known) / 2.0
-                        };
-                        let mut magnitude = magnitude;
-                        if roi > 0 && magnitude >= f64::from(1u32 << roi.min(30)) {
-                            magnitude /= f64::from(1u32 << roi.min(30));
-                        }
-                        let mut value = if coding.reversible {
-                            magnitude
-                        } else {
-                            magnitude * f64::from(band.step)
-                        };
-                        if decoded.negative(x, y) {
-                            value = -value;
-                        }
-                        let (vx, vy) = (block.x0 - band.x0 + x, block.y0 - band.y0 + y);
-                        values[vy * w + vx] = value as f32;
-                    }
+                let usable = !block.segments.is_empty()
+                    && band.planes > block.zero_planes
+                    && band.planes - 1 - block.zero_planes <= 30
+                    && block.x1 > block.x0
+                    && block.y1 > block.y0;
+                if usable {
+                    jobs.push((r, b, block, band));
                 }
             }
-            level_bands.push(Band {
-                width: w,
-                height: h,
-                data: values,
-            });
         }
-        bands.push(level_bands);
+    }
+    let decode = |(_, _, block, band): &(usize, usize, &CodeBlock, &Subband)| {
+        block_values(block, band, coding, roi, max_bits)
+    };
+    let threads = std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min(jobs.len() / 4)
+        .max(1);
+    let values: Vec<Vec<f32>> = if threads == 1 {
+        jobs.iter().map(decode).collect()
+    } else {
+        let chunk = jobs.len().div_ceil(threads);
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = jobs
+                .chunks(chunk)
+                .map(|part| scope.spawn(move || part.iter().map(decode).collect::<Vec<_>>()))
+                .collect();
+            handles
+                .into_iter()
+                .flat_map(|handle| handle.join().unwrap_or_default())
+                .collect()
+        })
+    };
+    let mut bands: Vec<Vec<Band<f32>>> = resolutions
+        .iter()
+        .map(|resolution| {
+            resolution
+                .subbands
+                .iter()
+                .map(|band| {
+                    let (w, h) = (band.x1 - band.x0, band.y1 - band.y0);
+                    Band {
+                        width: w,
+                        height: h,
+                        data: vec![0.0f32; w * h],
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    for ((r, b, block, band), block_values) in jobs.iter().zip(values) {
+        let target = &mut bands[*r][*b];
+        let bw = block.x1 - block.x0;
+        if block_values.len() != bw * (block.y1 - block.y0) {
+            continue;
+        }
+        for (y, row) in block_values.chunks(bw).enumerate() {
+            let start = (block.y0 - band.y0 + y) * target.width + block.x0 - band.x0;
+            target.data[start..start + bw].copy_from_slice(row);
+        }
     }
     // The wavelets, from the lowest resolution up.
     let mut image = bands[0][0].clone();
     for (r, resolution) in resolutions.iter().enumerate().skip(1) {
         let [hl, lh, hh] = [&bands[r][0], &bands[r][1], &bands[r][2]];
         let (x0, y0, x1, y1) = (resolution.x0, resolution.y0, resolution.x1, resolution.y1);
-        image = if coding.reversible {
-            let to_int = |band: &Band<f32>| Band {
-                width: band.width,
-                height: band.height,
-                data: band.data.iter().map(|&v| v.round() as i32).collect(),
-            };
-            let result = synthesize_level(
-                &to_int(&image),
-                &to_int(hl),
-                &to_int(lh),
-                &to_int(hh),
-                x0,
-                y0,
-                x1,
-                y1,
-                synthesize_53,
-            );
-            Band {
-                width: result.width,
-                height: result.height,
-                data: result.data.into_iter().map(|v| v as f32).collect(),
-            }
-        } else {
-            synthesize_level(&image, hl, lh, hh, x0, y0, x1, y1, synthesize_97)
-        };
+        image = synthesize_level(&image, hl, lh, hh, x0, y0, x1, y1, coding.reversible);
     }
     let (x0, y0, x1, y1) = *bounds;
     let mut data = image.data;
@@ -854,14 +895,17 @@ fn assemble(
             } else {
                 (1u64 << (component.precision - 1)) as f32
             };
+            let to_whole = |value: f32| (value + shift).round().clamp(0.0, max as f32) as u32;
+            // A component of the picture's size is read straight.
+            if component.dx == 1 && component.dy == 1 && planes[c].len() == width * height {
+                return planes[c].iter().map(|&v| to_whole(v)).collect();
+            }
+            let columns: Vec<usize> = (0..width).map(|x| (xo + x) / component.dx - px0).collect();
             let mut out = Vec::with_capacity(width * height);
             for y in 0..height {
-                let sy = (yo + y) / component.dy - py0;
-                for x in 0..width {
-                    let sx = (xo + x) / component.dx - px0;
-                    let value =
-                        planes[c].get(sy * plane_width + sx).copied().unwrap_or(0.0) + shift;
-                    out.push(value.round().clamp(0.0, max as f32) as u32);
+                let row = ((yo + y) / component.dy - py0) * plane_width;
+                for &sx in &columns {
+                    out.push(to_whole(planes[c].get(row + sx).copied().unwrap_or(0.0)));
                 }
             }
             out

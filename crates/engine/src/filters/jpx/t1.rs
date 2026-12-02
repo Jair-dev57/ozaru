@@ -101,8 +101,10 @@ pub struct Block {
     /// The last plane each significant sample was decoded at: its value is
     /// known to that plane, and is reconstructed halfway into the rest.
     pub known: Vec<u8>,
-    orientation: Orientation,
     style: Style,
+    // The significance context for each count of horizontal (0 to 2),
+    // vertical (0 to 2) and diagonal (0 to 4) neighbors.
+    contexts: [u8; 45],
 }
 
 impl Block {
@@ -138,41 +140,32 @@ impl Block {
         ]
     }
 
-    // The context of significance coding of `(x, y)` (Table D.1).
+    // The significance of the neighbors of `(x, y)`: horizontal, vertical
+    // and diagonal counts, those in the stripe below left out in the
+    // vertically causal mode.
+    #[inline]
+    fn counts(&self, x: usize, y: usize) -> (usize, usize, usize) {
+        let s = self.stride();
+        let i = self.at(x, y);
+        let f = &self.flags;
+        let sig = |k: usize| usize::from(f[k] & SIGNIFICANT);
+        let below = !(self.style.vertically_causal && y % 4 == 3);
+        let h = sig(i - 1) + sig(i + 1);
+        let mut v = sig(i - s);
+        let mut d = sig(i - s - 1) + sig(i - s + 1);
+        if below {
+            v += sig(i + s);
+            d += sig(i + s - 1) + sig(i + s + 1);
+        }
+        (h, v, d)
+    }
+
+    // The context of significance coding of `(x, y)` (Table D.1), from a
+    // table made for the block's orientation.
+    #[inline]
     fn zero_context(&self, x: usize, y: usize) -> usize {
-        let n = self.neighbors(x, y).map(|f| u32::from(f & SIGNIFICANT));
-        let h = n[3] + n[4];
-        let v = n[1] + n[6];
-        let d = n[0] + n[2] + n[5] + n[7];
-        let (h, v) = match self.orientation {
-            Orientation::Hl => (v, h),
-            _ => (h, v),
-        };
-        if self.orientation == Orientation::Hh {
-            let hv = h + v;
-            return match d {
-                3.. => 8,
-                2 if hv >= 1 => 7,
-                2 => 6,
-                1 if hv >= 2 => 5,
-                1 if hv == 1 => 4,
-                1 => 3,
-                _ if hv >= 2 => 2,
-                _ if hv == 1 => 1,
-                _ => 0,
-            };
-        }
-        match (h, v, d) {
-            (2, _, _) => 8,
-            (1, 1.., _) => 7,
-            (1, 0, 1..) => 6,
-            (1, 0, 0) => 5,
-            (0, 2, _) => 4,
-            (0, 1, _) => 3,
-            (0, 0, 2..) => 2,
-            (0, 0, 1) => 1,
-            _ => 0,
-        }
+        let (h, v, d) = self.counts(x, y);
+        usize::from(self.contexts[h * 15 + v * 5 + d])
     }
 
     // The context of the sign of `(x, y)` and the bit it is flipped with
@@ -331,6 +324,43 @@ impl Block {
     }
 }
 
+// The significance contexts of Table D.1 for `orientation`, by the counts of
+// horizontal, vertical and diagonal significant neighbors.
+fn zero_contexts(orientation: Orientation) -> [u8; 45] {
+    std::array::from_fn(|i| {
+        let (h, v, d) = (i / 15, i / 5 % 3, i % 5);
+        let (h, v) = match orientation {
+            Orientation::Hl => (v, h),
+            _ => (h, v),
+        };
+        if orientation == Orientation::Hh {
+            let hv = h + v;
+            return match d {
+                3.. => 8,
+                2 if hv >= 1 => 7,
+                2 => 6,
+                1 if hv >= 2 => 5,
+                1 if hv == 1 => 4,
+                1 => 3,
+                _ if hv >= 2 => 2,
+                _ if hv == 1 => 1,
+                _ => 0,
+            };
+        }
+        match (h, v, d) {
+            (2, _, _) => 8,
+            (1, 1.., _) => 7,
+            (1, 0, 1..) => 6,
+            (1, 0, 0) => 5,
+            (0, 2, _) => 4,
+            (0, 1, _) => 3,
+            (0, 0, 2..) => 2,
+            (0, 0, 1) => 1,
+            _ => 0,
+        }
+    })
+}
+
 /// Decodes a code-block of `width` by `height` samples from its `segments`,
 /// whose first pass is the cleanup of plane `top` (counted from 0).
 /// Decoding stops at plane 0, or when the passes end, or after `max_bits`
@@ -350,8 +380,8 @@ pub fn decode_block(
         flags: vec![0; (width + 2) * (height + 2)],
         magnitude: vec![0; width * height],
         known: vec![0; width * height],
-        orientation,
         style,
+        contexts: zero_contexts(orientation),
     };
     let mut contexts = Contexts::new(19);
     reset(&mut contexts);
