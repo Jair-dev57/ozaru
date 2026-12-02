@@ -1,12 +1,16 @@
-# GitHub sometimes cancels a job of CI or Engine that waits for a macOS arm64 runner, and
-# that stops the release of a tag. This runs the cancelled jobs again, up to two
-# more times; a job that failed on its own (a test that fails) is not retried.
+# GitHub sometimes cancels a job of CI or Engine that waits for a macOS arm64
+# runner, and that stops the release of a tag. This runs the cancelled jobs
+# again, up to two more times; a job that failed on its own (a test that
+# fails) is not retried. It runs when a workflow ends, and every 15 minutes
+# too, since GitHub doesn't send that event for the runs of a tag.
 name: Retry cancelled jobs
 
 on:
   workflow_run:
     workflows: [CI, Engine, Engine quality]
     types: [completed]
+  schedule:
+    - cron: "*/15 * * * *"
 
 permissions:
   actions: write
@@ -14,22 +18,35 @@ permissions:
 jobs:
   retry:
     if: >-
-      github.event.workflow_run.conclusion != 'success' &&
-      github.event.workflow_run.run_attempt < 3
+      github.event_name == 'schedule' ||
+      (github.event.workflow_run.conclusion != 'success' &&
+       github.event.workflow_run.run_attempt < 3)
     runs-on: ubuntu-latest
     steps:
       - name: Run the cancelled jobs again
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN: ${{ github.event.workflow_run.id }}
           REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
         run: |
-          jobs=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" --jq '.jobs[].conclusion')
-          if echo "$jobs" | grep -qx failure; then
-            echo "A job failed on its own: nothing is retried"
+          retry() {
+            jobs=$(gh api "repos/$REPO/actions/runs/$1/jobs?per_page=100" --jq '.jobs[].conclusion')
+            if echo "$jobs" | grep -qx failure; then
+              echo "Run $1: a job failed on its own, nothing is retried"
+            elif echo "$jobs" | grep -qx cancelled; then
+              echo "Run $1: running the cancelled jobs again"
+              gh run rerun "$1" --repo "$REPO" --failed || true
+            fi
+          }
+          if [ -n "$RUN" ]; then
+            retry "$RUN"
             exit 0
           fi
-          if echo "$jobs" | grep -qx cancelled; then
-            echo "Cancelled jobs: running them again"
-            gh run rerun "$RUN" --repo "$REPO" --failed
-          fi
+          # On the schedule: the runs of the last six hours that ended
+          # without success and have attempts left.
+          since=$(date -u -d '6 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          gh api "repos/$REPO/actions/runs?created=>$since&per_page=50" \
+            --jq '.workflow_runs[] | select(.status == "completed" and .conclusion != "success" and .conclusion != "skipped" and .run_attempt < 3 and (.name == "CI" or .name == "Engine" or .name == "Engine quality")) | .id' |
+          while read -r run; do
+            retry "$run"
+          done
