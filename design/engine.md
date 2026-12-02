@@ -446,7 +446,8 @@ the numbers follow the rule of the last digit up to 5:
 4. **Images and conversion** (0.13.x): 0.13.0 images (JPEG, PNG) to PDF with paper sizes, margins and the Exif
    turn (done); 0.13.1 more input formats: BMP, GIF and multi-page TIFF (done); 0.13.2 pages to other image formats
    (JPEG with an own encoder, BMP, PNM, TIFF), regions of a page, gray, transparency, many pages at once (done); 0.13.3 JPEG 2000
-   (the decoder, for rendering and `extract_images`) (done); 0.13.4 mesh shadings (types 4 to 7); 0.13.5 review.
+   (the decoder, for rendering and `extract_images`) (done); 0.13.4 mesh shadings (types 4 to 7) (done); 0.13.5 review, with the speed of the image decoders (JPEG 2000 in parallel, a faster EBCOT and wavelet) measured
+   against OpenJPEG, Pillow and PyMuPDF.
 5. **Optimizing and validating** (0.14.x): recompressing, optimizing images, subsetting fonts, cleaning content
    streams, linearized files, the save options PyMuPDF has (`garbage`, `clean`, `deflate`, `linear`), and
    validating the integrity of a file with a report.

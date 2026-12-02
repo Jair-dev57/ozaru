@@ -6,6 +6,7 @@ mod blend;
 mod canvas;
 mod glyphs;
 mod image;
+mod mesh;
 mod page;
 mod path;
 mod raster;
