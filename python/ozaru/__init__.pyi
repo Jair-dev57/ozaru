@@ -112,7 +112,7 @@ class Polygon:
 
 @dataclass(frozen=True)
 class Picture:
-    """A JPEG or PNG picture with its top left corner at `(x, y)`, from the top
+    """A JPEG, PNG, BMP, GIF or TIFF picture with its top left corner at `(x, y)`, from the top
     left of the page. `source` is a path or the bytes of the file; give `width`,
     `height` or both in points (one keeps the shape of the picture; none is a
     point for each pixel)."""
@@ -1438,7 +1438,8 @@ def images_to_pdf(
     dpi: float = 72.0,
     orientation: Literal["auto", "portrait", "landscape"] = "auto",
 ) -> None:
-    """Make a PDF with a page for each picture (JPEG or PNG files, or their bytes).
+    """Make a PDF with a page for each picture (JPEG, PNG, BMP, GIF or TIFF files, or their
+    bytes); a TIFF of several pages gives a page for each.
 
     `page_size` is `"image"` (the default: each page as big as its picture at `dpi`
     pixels per inch), the name of a paper (`"a4"`, `"letter"`, `"legal"`, `"a3"`...) or

@@ -423,7 +423,7 @@ The checklist, from the user's list of what a PDF library does. Done is what 0.1
 | 1 | Reading and extraction | Text in reading order, words, lines, blocks, boxes, fonts, images, metadata | Done (0.12.3: `extract_lines` with font and size) |
 | 2 | Manipulating documents | Merge, split, reorder, rotate, delete, crop, insert and replace pages (also from another PDF), watermarks | Missing: insert and replace pages (watermarks done in 0.10.0) |
 | 3 | Generation | Only what the rest needs: drawing text, images and shapes on a page, embedded fonts, images to PDF. **Not** documents with a layout of their own (tables, flowing text, page breaks): that is ReportLab, after 1.0.0 | Done, images to PDF in 0.13.0: text in standard fonts and fonts of your own, images, shapes, opacity (0.10.x) |
-| 4 | Conversion | PDF to images (PNG; other image formats), images to PDF. HTML to PDF is after 1.0.0; other formats are out of scope | PDF to PNG done; images (JPEG, PNG) to PDF done in 0.13.0 |
+| 4 | Conversion | PDF to images (PNG; other image formats), images to PDF. HTML to PDF is after 1.0.0; other formats are out of scope | PDF to PNG done; images (JPEG, PNG) to PDF done in 0.13.0, BMP, GIF and TIFF in 0.13.1 |
 | 5 | Analysis | Tables, columns, rows, headings, forms and fields, blocks and regions | Done (0.12.3: `extract_headings` and `extract_regions`) |
 | 6 | OCR | After 1.0.0 | Not started |
 | 7 | Editing and annotations | Highlight, underline, notes, links, drawing, annotations edited, real redaction, flatten forms, create form fields | Done (0.11.x); what redaction and flattening leave for block 3 is in the review |
@@ -444,13 +444,17 @@ the numbers follow the rule of the last digit up to 5:
    metadata, scripts, attachments); comparing two PDFs; a function of lines, headings and regions (done: 0.12.0 insert, replace and move pages,
    0.12.1 sanitize, 0.12.2 compare, 0.12.3 lines, headings and regions).
 4. **Images and conversion** (0.13.x): 0.13.0 images (JPEG, PNG) to PDF with paper sizes, margins and the Exif
-   turn (done); 0.13.1 more input formats: BMP, GIF and multi-page TIFF; 0.13.2 pages to other image formats
+   turn (done); 0.13.1 more input formats: BMP, GIF and multi-page TIFF (done); 0.13.2 pages to other image formats
    (JPEG with an own encoder, and others), regions of a page, gray and CMYK, many pages at once; 0.13.3 JPEG 2000
    (the decoder, for rendering and `extract_images`); 0.13.4 mesh shadings (types 4 to 7); 0.13.5 review.
 5. **Optimizing and validating** (0.14.x): recompressing, optimizing images, subsetting fonts, cleaning content
    streams, linearized files, the save options PyMuPDF has (`garbage`, `clean`, `deflate`, `linear`), and
    validating the integrity of a file with a report.
-6. **Security** (0.15.x): RC4 and AES-128 written; reading, validating and then making digital signatures (own
+6. **Security** (0.15.x): 0.15.0 first, an audit of the whole API against hostile input: strings are paths only and
+   downloading takes an explicit call (no fetching of URLs a user typed: SSRF), memory reserved from what a file claims
+   checked in every reader, a budget of decoded bytes per document, limits of time and memory that a server can set
+   (the base of a mode for untrusted files), outputs never placed by names inside a PDF, longer fuzzing, and a
+   `SECURITY.md` that says what is protected; then RC4 and AES-128 written; reading, validating and then making digital signatures (own
    ASN.1, RSA, ECDSA and X.509: the biggest piece).
 7. **Standards and structure** (0.16.x): reading and writing the structure tree and tags, PDF/UA and PDF/A checks
    and what they need to be met, and optional content (layers).

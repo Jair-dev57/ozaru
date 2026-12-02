@@ -247,3 +247,36 @@ fn no_pictures_is_an_error_and_odd_numbers_are_made_sane() {
         [(32.0, 16.0)]
     );
 }
+
+fn engine_file(folder: &str, name: &str) -> Vec<u8> {
+    fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/files")
+            .join(folder)
+            .join(name),
+    )
+    .unwrap()
+}
+
+#[test]
+fn bmp_gif_and_tiff_are_pages_and_each_page_of_a_tiff_is_one() {
+    let bmp = engine_file("bmp", "rgb24.bmp");
+    let gif = engine_file("gif", "transparent.gif");
+    let tiff = engine_file("tiff", "pages.tif");
+    let fax = engine_file("tiff", "bilevel-g4.tif");
+    let data = images_to_pdf(&[&bmp, &gif, &tiff, &fax], &ImagesToPdf::default()).unwrap();
+    assert_eq!(
+        sizes(&data),
+        [
+            (37.0, 23.0),
+            (61.0, 47.0),
+            (45.0, 33.0),
+            (33.0, 45.0),
+            (45.0, 33.0),
+            (90.0, 40.0)
+        ]
+    );
+    // The pages of the TIFF are different pictures.
+    let document = Document::open(&data).unwrap();
+    assert_eq!(document.page_count(), 6);
+}

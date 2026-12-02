@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.13.1
+
+- `ozaru.images_to_pdf` and `ozaru.Picture` read BMP, GIF and TIFF besides JPEG and PNG, with readers written for
+  ozaru. A TIFF of several pages (a scan, a fax) gives a page for each: fax compression (CCITT modified Huffman,
+  Group 3 and Group 4), LZW, Deflate, PackBits and JPEG, strips and tiles, samples of 1 to 16 bits in either byte
+  order, the predictor, palette, CMYK and alpha. GIF keeps its transparency and interlacing (the first picture of an
+  animation), and BMP reads every header (OS/2 and Windows), 1 to 32 bits, bit masks and RLE. 13 BMP, 10 GIF and
+  25 TIFF files of every kind, made with Pillow and ImageMagick, read as Pillow reads them.
+
+### OZARU ENGINE
+
+- `images::{read_bmp, read_gif, read_tiff}`; `EmbeddedImage::parse_all` for every page of a file; the
+  `image_formats` fuzz target.
+
 ## 0.13.0
 
 - `ozaru.images_to_pdf` makes a PDF with a page for each JPEG or PNG, from paths, bytes or URLs. The page is as big
