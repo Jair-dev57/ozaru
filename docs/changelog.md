@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.13.5
+
+- JPEG 2000 decodes about eight times faster than in 0.13.3, and faster than Pillow and PyMuPDF: a page scanned at
+  300 dots per inch in 81 ms with loss and 93 without (Pillow 144 and 152, PyMuPDF 140 and 150), with the same
+  pixels. The code-blocks of every tile are shared by every core, the contexts of each sample are kept as it goes,
+  and the wavelet works on whole rows.
+- Review of block 4 (images and conversion) in `design/engine.md`, with what PyMuPDF and pypdf still do here that
+  ozaru doesn't.
+
+### OZARU ENGINE
+
+- `filters::jpx`: one queue of code-blocks for all cores, flags with the significance and signs of the neighbors,
+  the 5/3 and 9/7 wavelets lifted a step at a time over whole rows; the `jpx` example measures the decoder.
+
 ## 0.13.4
 
 - `render_page` draws mesh gradients, the shading types 4 to 7: free-form and lattice triangle meshes, and Coons
