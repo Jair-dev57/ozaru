@@ -69,3 +69,15 @@ fn files_that_are_not_tiff_or_are_damaged_are_errors() {
         .unwrap();
     assert!(read_tiff(&data[..6]).is_err());
 }
+
+#[test]
+fn an_entry_that_points_past_the_file_is_not_a_panic() {
+    // Found by fuzzing: an entry whose values are at an offset past the end of
+    // the file made the reader add to the largest number and panic.
+    let data = fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/files/images/tiff-entry-past-the-end.tif"),
+    )
+    .unwrap();
+    let _ = read_tiff(&data);
+}
