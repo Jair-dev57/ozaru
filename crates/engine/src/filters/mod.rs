@@ -11,6 +11,7 @@ mod deflate;
 mod flate;
 mod jbig2;
 mod jpeg;
+mod jpx;
 mod lzw;
 mod predictor;
 mod run_length;
@@ -22,6 +23,7 @@ pub use deflate::{InflateStatus, adler32, deflate, deflate_zlib, inflate};
 pub use flate::decode_flate;
 pub use jbig2::{Jbig2Page, decode_jbig2};
 pub use jpeg::{JpegImage, decode_jpeg, decode_jpeg_scaled};
+pub use jpx::{JpxColor, JpxImage, decode_jpx};
 pub use lzw::decode_lzw;
 pub use run_length::decode_run_length;
 

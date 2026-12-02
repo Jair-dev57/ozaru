@@ -54,17 +54,23 @@ const STATES: [(u32, u8, u8, bool); 47] = [
 /// The adaptive contexts of a decoding procedure: for each, its state in the
 /// table and the value of its more probable symbol.
 #[derive(Debug, Clone)]
-pub(super) struct Contexts(Vec<u8>);
+pub(crate) struct Contexts(Vec<u8>);
 
 impl Contexts {
     pub fn new(count: usize) -> Self {
         Self(vec![0; count])
     }
+
+    /// Puts context `index` in `state` of the table, with 0 as its more
+    /// probable symbol, as JPEG 2000 starts some of its contexts.
+    pub fn set(&mut self, index: usize, state: u8) {
+        self.0[index] = state << 1;
+    }
 }
 
 /// The MQ arithmetic decoder (ITU-T T.88, Annex E.3), reading from `data`.
 /// Past its end, it reads 0xFF bytes, as the standard says.
-pub(super) struct Decoder<'a> {
+pub(crate) struct Decoder<'a> {
     data: &'a [u8],
     position: usize,
     c: u32,

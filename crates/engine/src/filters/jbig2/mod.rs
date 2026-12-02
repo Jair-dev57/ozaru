@@ -7,7 +7,7 @@
 //! dictionaries and text regions with the arithmetic coder or Huffman tables,
 //! and halftones with their pattern dictionaries.
 
-mod arithmetic;
+pub(crate) mod arithmetic;
 mod bitmap;
 mod generic;
 mod halftone;
