@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.13.3
+
+- JPEG 2000 is read by a decoder written for ozaru: `render_page` draws the JPEG 2000 images of a page (common in
+  scans of banks, archives and government documents), `extract_images` gives one with a mask or with its own
+  transparency (`/SMaskInData`) as a PNG with it, and `images_to_pdf` and `Picture` take `.jp2` and `.j2k` files.
+  Every part of the standard's first part is read but progression order changes, packed packet headers and
+  regions of interest other than the usual one: tiles, precincts, layers, the five progression orders, the
+  reversible and irreversible wavelets, every mode of the code-blocks, palettes and alpha. 30 files made with
+  OpenJPEG of every kind decode to its pixels: the lossless ones exactly, the lossy ones within 1 of 255.
+
+### OZARU ENGINE
+
+- `filters::{decode_jpx, JpxImage, JpxColor}` with tier 1 (EBCOT, the MQ decoder shared with JBIG2), tier 2 and the
+  wavelets in `filters/jpx/`; `ErrorKind::InvalidJpxData`; the `jpx` fuzz target.
+
 ## 0.13.2
 
 - Pages as pictures in other formats: `render_page(..., format=)` gives PNG, JPEG (with `quality`, from an encoder

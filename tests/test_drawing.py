@@ -343,7 +343,7 @@ def test_image_errors(tmp_path):
     out = tmp_path / "out.pdf"
     junk = tmp_path / "x.webp"
     junk.write_bytes(b"RIFF....WEBPVP8 ")
-    with pytest.raises(ValueError, match="isn't a JPEG, PNG, BMP, GIF or TIFF"):
+    with pytest.raises(ValueError, match="isn't a JPEG, PNG, BMP, GIF, TIFF or JPEG 2000"):
         ozaru.draw(PDF, out, [ozaru.Picture(1, 0, 0, junk)])
     damaged = tmp_path / "x.gif"
     damaged.write_bytes(b"GIF89a....")

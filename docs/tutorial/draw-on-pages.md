@@ -37,7 +37,7 @@ The text is centered on each page, turned 45 degrees, and as wide as most of the
 
 ## Pictures
 
-`ozaru.Picture` puts a JPEG, PNG, BMP, GIF or TIFF file (its first page) on a page, with its top left corner at `(x, y)`:
+`ozaru.Picture` puts a JPEG, PNG, BMP, GIF, TIFF or JPEG 2000 file (its first page) on a page, with its top left corner at `(x, y)`:
 
 ```python
 ozaru.draw("report.pdf", "report-logo.pdf", [

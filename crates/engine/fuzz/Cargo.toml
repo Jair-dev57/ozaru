@@ -329,3 +329,10 @@ path = "fuzz_targets/image_formats.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "jpx"
+path = "fuzz_targets/jpx.rs"
+test = false
+doc = false
+bench = false

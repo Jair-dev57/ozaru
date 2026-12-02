@@ -2,8 +2,8 @@ use super::color::{ColorSpace, color_key_opacity, pixels, read_color_space, resa
 use crate::base::{Diagnostics, Error, ErrorKind, Limits, Result};
 use crate::content::ImageSource;
 use crate::filters::{
-    CcittParameters, ImageEncoding, ImageFilter, JpegImage, decode_ccitt, decode_image_data,
-    decode_jbig2, decode_jpeg,
+    CcittParameters, ImageEncoding, ImageFilter, JpegImage, JpxColor, decode_ccitt,
+    decode_image_data, decode_jbig2, decode_jpeg, decode_jpx,
 };
 use crate::syntax::{Dictionary, Name, Object};
 use crate::xref::Resolver;
@@ -152,8 +152,31 @@ fn read(
         decoded.data = pixels.data;
         encoding = None;
     }
+    // A JPEG 2000 image that has a mask, is one, or carries its own alpha is
+    // decoded into pixels too.
+    let mut colors = colors;
+    let mut description = description;
+    let mut own_alpha = None;
+    let in_data = smask_in_data(&dictionary);
+    let masked = dictionary.contains_key("SMask") || dictionary.contains_key("Mask");
+    if encoding
+        .as_ref()
+        .is_some_and(|e| e.filter == ImageFilter::Jpx)
+        && (!masks || masked || in_data)
+        && let Some((pixels, space, alpha)) =
+            decode_jpx_image(&decoded.data, &description, colors.as_ref(), limits)
+    {
+        decoded.data = pixels;
+        description.bits_per_component = 8;
+        description.decode = None;
+        colors = Some(space);
+        own_alpha = alpha.filter(|_| in_data);
+        encoding = None;
+    }
     // A JPEG or JPEG 2000 image left is given as it is, without its mask.
-    let opacity = if masks && encoding.is_none() {
+    let opacity = if own_alpha.is_some() {
+        own_alpha
+    } else if masks && encoding.is_none() {
         mask_opacity(
             resolver,
             &dictionary,
@@ -174,6 +197,42 @@ fn read(
         data: decoded.data,
         diagnostics: decoded.diagnostics,
     })
+}
+
+// Whether `/SMaskInData` asks for the alpha of the JPEG 2000 data.
+fn smask_in_data(dictionary: &Dictionary) -> bool {
+    !dictionary.contains_key("SMask")
+        && dictionary
+            .get("SMaskInData")
+            .and_then(Object::as_integer)
+            .is_some_and(|v| v != 0)
+}
+
+/// The pixels of a JPEG 2000 image, 8 bits for each component, with the color
+/// space they are in (the image's, or the one its data says when the image
+/// has none) and the alpha channel of the data, if it has one. `None` if the
+/// data can't be decoded, or isn't the size and colors the image says.
+pub(crate) fn decode_jpx_image(
+    data: &[u8],
+    description: &ImageDescription,
+    colors: Option<&ColorSpace>,
+    limits: Limits,
+) -> Option<(Vec<u8>, ColorSpace, Option<Vec<u8>>)> {
+    let image = decode_jpx(data, limits).ok()?;
+    if (image.width, image.height) != (description.width as usize, description.height as usize) {
+        return None;
+    }
+    let space = match colors {
+        Some(space) if space.components() == image.components => space.clone(),
+        Some(_) => return None,
+        None => match (image.color, image.components) {
+            (JpxColor::Gray, 1) | (JpxColor::Unknown, 1) => ColorSpace::Gray,
+            (JpxColor::Rgb, 3) | (JpxColor::Unknown, 3) => ColorSpace::Rgb,
+            (JpxColor::Cmyk, 4) | (JpxColor::Unknown, 4) => ColorSpace::Cmyk,
+            _ => return None,
+        },
+    };
+    Some((image.data, space, image.alpha))
 }
 
 // The pixels of a JPEG image that needs them: it has a mask, it is a mask
