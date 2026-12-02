@@ -341,10 +341,14 @@ def test_the_same_picture_twice_is_one_image_in_the_file(tmp_path):
 
 def test_image_errors(tmp_path):
     out = tmp_path / "out.pdf"
-    junk = tmp_path / "x.gif"
-    junk.write_bytes(b"GIF89a....")
-    with pytest.raises(ValueError, match="isn't a JPEG or PNG"):
+    junk = tmp_path / "x.webp"
+    junk.write_bytes(b"RIFF....WEBPVP8 ")
+    with pytest.raises(ValueError, match="isn't a JPEG, PNG, BMP, GIF or TIFF"):
         ozaru.draw(PDF, out, [ozaru.Picture(1, 0, 0, junk)])
+    damaged = tmp_path / "x.gif"
+    damaged.write_bytes(b"GIF89a....")
+    with pytest.raises(ValueError, match="damaged"):
+        ozaru.draw(PDF, out, [ozaru.Picture(1, 0, 0, damaged)])
     with pytest.raises(FileNotFoundError, match="no picture"):
         ozaru.draw(PDF, out, [ozaru.Picture(1, 0, 0, tmp_path / "missing.png")])
     with pytest.raises(ValueError, match="width must be"):

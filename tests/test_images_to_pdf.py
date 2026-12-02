@@ -58,7 +58,7 @@ def test_rendered_page_shows_the_picture(tmp_path):
 
 def test_errors_say_which_picture(tmp_path):
     out = tmp_path / "out.pdf"
-    with pytest.raises(ValueError, match="Picture 2 isn't a JPEG or PNG"):
+    with pytest.raises(ValueError, match="Picture 2 isn.t a JPEG, PNG, BMP, GIF or TIFF"):
         ozaru.images_to_pdf([PNG, b"not a picture"], out)
     with pytest.raises(ValueError, match="damaged"):
         ozaru.images_to_pdf([PNG.read_bytes()[:30]], out)
@@ -89,3 +89,39 @@ def test_command(tmp_path):
     assert run.stdout.strip() == str(out)
     assert ozaru.page_count(out) == 2
     assert sizes(out) == [(792.0, 612.0)] * 2
+
+
+ENGINE_FILES = Path(__file__).parent.parent / "crates/engine/tests/files"
+
+
+def test_bmp_gif_and_tiff(tmp_path):
+    out = tmp_path / "out.pdf"
+    ozaru.images_to_pdf(
+        [ENGINE_FILES / "bmp/palette8.bmp", ENGINE_FILES / "gif/interlaced.gif", ENGINE_FILES / "tiff/pages.tif"], out
+    )
+    # The TIFF has three pages.
+    assert ozaru.page_count(out) == 5
+    assert sizes(out)[:2] == [(37.0, 23.0), (61.0, 47.0)]
+
+
+def test_a_fax_tiff_on_letter_paper(tmp_path):
+    out = tmp_path / "fax.pdf"
+    ozaru.images_to_pdf([ENGINE_FILES / "tiff/bilevel-g4.tif"], out, page_size="letter", orientation="portrait")
+    assert sizes(out) == [(612.0, 792.0)]
+    assert ozaru.render_page(out, 1).startswith(b"\x89PNG")
+
+
+def test_pictures_on_a_page_can_be_bmp_gif_or_tiff(tmp_path):
+    base = tmp_path / "base.pdf"
+    ozaru.images_to_pdf([PNG], base, page_size="a4")
+    out = tmp_path / "out.pdf"
+    ozaru.draw(
+        base,
+        out,
+        [
+            ozaru.Picture(1, 10, 10, ENGINE_FILES / "bmp/rgb565.bmp", width=50),
+            ozaru.Picture(1, 100, 10, ENGINE_FILES / "gif/transparent.gif", width=50),
+            ozaru.Picture(1, 200, 10, ENGINE_FILES / "tiff/cmyk.tif", width=50),
+        ],
+    )
+    assert len(ozaru.extract_images(out)) == 4
