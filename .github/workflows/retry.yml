@@ -1,11 +1,11 @@
-# GitHub sometimes cancels a job of CI that waits for a macOS arm64 runner, and
+# GitHub sometimes cancels a job of CI or Engine that waits for a macOS arm64 runner, and
 # that stops the release of a tag. This runs the cancelled jobs again, up to two
 # more times; a job that failed on its own (a test that fails) is not retried.
 name: Retry cancelled jobs
 
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, Engine, Engine quality]
     types: [completed]
 
 permissions:
