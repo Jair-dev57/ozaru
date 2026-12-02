@@ -1,0 +1,35 @@
+# GitHub sometimes cancels a job of CI that waits for a macOS arm64 runner, and
+# that stops the release of a tag. This runs the cancelled jobs again, up to two
+# more times; a job that failed on its own (a test that fails) is not retried.
+name: Retry cancelled jobs
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run the cancelled jobs again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          REPO: ${{ github.repository }}
+        run: |
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" --jq '.jobs[].conclusion')
+          if echo "$jobs" | grep -qx failure; then
+            echo "A job failed on its own: nothing is retried"
+            exit 0
+          fi
+          if echo "$jobs" | grep -qx cancelled; then
+            echo "Cancelled jobs: running them again"
+            gh run rerun "$RUN" --repo "$REPO" --failed
+          fi
