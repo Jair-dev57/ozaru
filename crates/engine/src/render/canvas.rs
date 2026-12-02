@@ -2,7 +2,9 @@ use std::sync::Arc;
 
 use super::blend::BlendMode;
 use super::raster::{IRect, Mask};
-use crate::images::{PngColor, write_png_level};
+use crate::images::{
+    PngColor, with_dpi, write_bmp, write_jpeg, write_png_level, write_pnm, write_tiff,
+};
 
 /// An image being drawn: 8 bits for red, green, blue and alpha, with the
 /// colors multiplied by the alpha, rows from the top.
@@ -225,6 +227,125 @@ impl Pixmap {
             &rgb,
             level,
         )
+    }
+}
+
+/// A kind of picture file a pixmap can be saved as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PictureFormat {
+    Png,
+    /// With its quality, from 1 to 100.
+    Jpeg(u8),
+    Bmp,
+    /// PGM for gray, PPM for color.
+    Pnm,
+    Tiff,
+}
+
+/// How a pixmap is saved as a picture file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PictureOptions {
+    pub format: PictureFormat,
+    /// Shades of gray instead of colors.
+    pub gray: bool,
+    /// Keep the transparency, in PNG and TIFF; the rest are painted over
+    /// `background`.
+    pub alpha: bool,
+    pub background: [u8; 3],
+    /// The dots per inch written in the file, where it has room for them.
+    pub dpi: Option<u16>,
+}
+
+impl Default for PictureOptions {
+    fn default() -> Self {
+        Self {
+            format: PictureFormat::Png,
+            gray: false,
+            alpha: false,
+            background: [255, 255, 255],
+            dpi: None,
+        }
+    }
+}
+
+impl Pixmap {
+    /// The pixmap as a picture file. `None` only for a JPEG of more than
+    /// 65,535 pixels on a side.
+    pub fn encode(&self, options: &PictureOptions) -> Option<Vec<u8>> {
+        let alpha =
+            options.alpha && matches!(options.format, PictureFormat::Png | PictureFormat::Tiff);
+        let count = self.width * self.height;
+        let mut colors = Vec::with_capacity(count * if options.gray { 1 } else { 3 });
+        let mut opacity = Vec::with_capacity(if alpha { count } else { 0 });
+        for pixel in self.data.as_chunks::<4>().0 {
+            let a = u32::from(pixel[3]);
+            let rgb: [u8; 3] = if alpha {
+                // Divided by the alpha again, for files that keep it apart.
+                std::array::from_fn(|c| {
+                    (u32::from(pixel[c]) * 255 + a / 2)
+                        .checked_div(a)
+                        .map_or(0, |v| v.min(255) as u8)
+                })
+            } else {
+                let inverse = 255 - a;
+                std::array::from_fn(|c| {
+                    (u32::from(pixel[c]) + (u32::from(options.background[c]) * inverse + 127) / 255)
+                        .min(255) as u8
+                })
+            };
+            if options.gray {
+                let [r, g, b] = rgb.map(u32::from);
+                colors.push(((299 * r + 587 * g + 114 * b + 500) / 1000) as u8);
+            } else {
+                colors.extend_from_slice(&rgb);
+            }
+            if alpha {
+                opacity.push(pixel[3]);
+            }
+        }
+        let (w, h) = (self.width as u32, self.height as u32);
+        Some(match options.format {
+            PictureFormat::Png => {
+                let (color, data) = match (options.gray, alpha) {
+                    (false, false) => (PngColor::Rgb, colors),
+                    (true, false) => (PngColor::Gray, colors),
+                    (gray, true) => {
+                        let step = if gray { 1 } else { 3 };
+                        let data = colors
+                            .chunks(step)
+                            .zip(&opacity)
+                            .flat_map(|(c, &a)| c.iter().copied().chain(std::iter::once(a)))
+                            .collect();
+                        (
+                            if gray {
+                                PngColor::GrayAlpha
+                            } else {
+                                PngColor::Rgba
+                            },
+                            data,
+                        )
+                    }
+                };
+                let png = write_png_level(w, h, color, &data, 1);
+                match options.dpi {
+                    Some(dpi) => with_dpi(png, dpi),
+                    None => png,
+                }
+            }
+            PictureFormat::Jpeg(quality) => {
+                write_jpeg(w, h, options.gray, &colors, quality, options.dpi)?
+            }
+            PictureFormat::Bmp => write_bmp(w, h, options.gray, &colors, options.dpi),
+            PictureFormat::Pnm => write_pnm(w, h, options.gray, &colors),
+            PictureFormat::Tiff => write_tiff(
+                w,
+                h,
+                options.gray,
+                &colors,
+                alpha.then_some(&opacity[..]),
+                options.dpi,
+            ),
+        })
     }
 }
 

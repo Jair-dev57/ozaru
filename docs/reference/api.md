@@ -449,10 +449,10 @@ and they can be used in sets and as dictionary keys.
 ## `render_page`
 
 ```python
-ozaru.render_page(path: PdfSource, page: int, *, scale: float = 1.0, annotations: bool = True, password: str | None = None) -> bytes
+ozaru.render_page(path: PdfSource, page: int, *, scale=1.0, dpi=None, format="png", quality=85, gray=False, alpha=False, clip=None, annotations=True, password=None) -> bytes
 ```
 
-Draws a page of the PDF as a PNG image. See
+Draws a page of the PDF as a picture. See
 [Draw a page as an image](../tutorial/render-pages.md).
 
 **Parameters**
@@ -462,13 +462,21 @@ Draws a page of the PDF as a PNG image. See
 | `path`     | `PdfSource` | The PDF: a path, bytes, a binary file or a URL |
 | `page`     | `int`                       | The number of the page, starting at 1 |
 | `scale`    | `float`                     | Pixels for each point of the page, as a keyword argument: 1, the default, is 72 dots per inch. It must be a positive number. |
+| `dpi`      | `float` or `None`           | Dots per inch instead of `scale` (`dpi / 72`). Written into the file. |
+| `format`   | `str`                       | `"png"` (default), `"jpeg"` or `"jpg"`, `"bmp"`, `"pnm"` (PPM, or PGM in gray) or `"tiff"`. |
+| `quality`  | `int`                       | Of a JPEG, from 1 to 100; 85 by default. |
+| `gray`     | `bool`                      | Shades of gray instead of colors. |
+| `alpha`    | `bool`                      | Transparent paper, in PNG and TIFF. |
+| `clip`     | `(x0, y0, x1, y1)` or `None` | Only this box, in points from the top left of the page; the picture is its size. |
 | `annotations` | `bool`                   | Whether annotations and the widgets of form fields are drawn, as a keyword argument. `True` by default. |
 | `password` | `str` or `None`             | The user or owner password of a protected PDF, as a keyword argument. Ignored if the PDF isn't protected. |
 
 **Returns**
 
-`bytes`: the PNG file. The page as a viewer shows it, its crop box turned by
-its rotation, on white.
+`bytes`: the picture file. The page as a viewer shows it, its crop box turned by
+its rotation, on white (or transparent with `alpha`).
+
+`Document.render(page, ...)` and `Page.render(...)` take the same arguments.
 
 **Warns**
 
@@ -482,6 +490,17 @@ its rotation, on white.
 - `ozaru.PasswordError` (a `ValueError`) if the PDF is protected and the password
   is missing or wrong.
 - `OSError` subclasses if the file can't be read.
+
+## `render_pages`
+
+```python
+ozaru.render_pages(path: PdfSource, folder, *, pages=None, scale=1.0, dpi=None, format="png", quality=85, gray=False, alpha=False, annotations=True, prefix="page", password=None) -> list[Path]
+```
+
+Draws pages of the PDF (all, or `pages`, counted from 1) as files `page-1.png`, `page-2.png`... in `folder` (made if
+it isn't there), several at once, one for each core, and returns their paths in the order of the pages. The names
+start with `prefix`, and their extension is that of the format (`.jpg`, `.tif`, `.pgm`...). The other arguments are
+those of `render_page`. `Document.render_pages(folder, ...)` does the same.
 
 ## `annotations`
 

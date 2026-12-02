@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.13.2
+
+- Pages as pictures in other formats: `render_page(..., format=)` gives PNG, JPEG (with `quality`, from an encoder
+  written for ozaru), BMP, PNM (PPM and PGM) and TIFF, with `dpi=` instead of `scale` (written into the file), `gray=`
+  for shades of gray, `alpha=` for transparent paper, and `clip=(x0, y0, x1, y1)` to draw only a box of the page,
+  measured as boxes of words are. All of them open in Pillow, and are within 0.6 of 255 of what MuPDF draws.
+- `ozaru.render_pages` (and `Document.render_pages`) draws many pages to files in a folder, several at once: the 34
+  pages of a catalog at 100 dots per inch in JPEG in 0.11 seconds on 12 cores, against 0.7 for PyMuPDF one by one.
+  The commands `render` (the format from the extension, `--dpi`, `--gray`, `--clip`...) and `render-pages`.
+
+### OZARU ENGINE
+
+- `RenderOptions::{clip, transparent}`; `Pixmap::encode` with `PictureOptions` and `PictureFormat`;
+  `images::{write_jpeg, write_bmp, write_pnm, write_tiff, with_dpi}`; the `render_page` fuzz target saves in every
+  format and draws a part of the page.
+
 ## 0.13.1
 
 - `ozaru.images_to_pdf` and `ozaru.Picture` read BMP, GIF and TIFF besides JPEG and PNG, with readers written for

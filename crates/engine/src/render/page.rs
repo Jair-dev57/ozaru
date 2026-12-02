@@ -1,3 +1,4 @@
+use crate::document::Rectangle;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -29,6 +30,11 @@ pub struct RenderOptions {
     /// Whether annotations, and the widgets of form fields, are drawn with
     /// their appearance.
     pub annotations: bool,
+    /// Only this part of the page, in its default user space: the pixmap is
+    /// the size of the part, and the rest isn't drawn.
+    pub clip: Option<Rectangle>,
+    /// The paper is left transparent, and `background` isn't painted.
+    pub transparent: bool,
 }
 
 impl Default for RenderOptions {
@@ -37,6 +43,8 @@ impl Default for RenderOptions {
             scale: 1.0,
             background: [255, 255, 255],
             annotations: true,
+            clip: None,
+            transparent: false,
         }
     }
 }
@@ -89,10 +97,51 @@ pub fn render_page(
     if !options.scale.is_finite() || options.scale <= 0.0 {
         return Err(Error::new(ErrorKind::InvalidScale, 0));
     }
-    let (page_to_device, width, height) = page_matrix(page, options.scale);
+    let (mut page_to_device, mut width, mut height) = page_matrix(page, options.scale);
+    if let Some(clip) = options.clip {
+        // The pixels the part covers, and the page moved so it starts at 0.
+        let corners = [
+            page_to_device.apply(clip.left, clip.bottom),
+            page_to_device.apply(clip.right, clip.bottom),
+            page_to_device.apply(clip.left, clip.top),
+            page_to_device.apply(clip.right, clip.top),
+        ];
+        let x0 = corners
+            .iter()
+            .map(|c| c.0)
+            .fold(f64::INFINITY, f64::min)
+            .floor()
+            .max(0.0);
+        let y0 = corners
+            .iter()
+            .map(|c| c.1)
+            .fold(f64::INFINITY, f64::min)
+            .floor()
+            .max(0.0);
+        let x1 = corners
+            .iter()
+            .map(|c| c.0)
+            .fold(f64::NEG_INFINITY, f64::max)
+            .ceil()
+            .min(width as f64);
+        let y1 = corners
+            .iter()
+            .map(|c| c.1)
+            .fold(f64::NEG_INFINITY, f64::max)
+            .ceil()
+            .min(height as f64);
+        if !(x1 > x0 && y1 > y0) {
+            return Err(Error::new(ErrorKind::InvalidBox, 0));
+        }
+        page_to_device = page_to_device.then(&Matrix::new(1.0, 0.0, 0.0, 1.0, -x0, -y0));
+        width = (x1 - x0) as usize;
+        height = (y1 - y0) as usize;
+    }
     let mut pixmap = Pixmap::new(width, height, limits.max_decoded_length)
         .ok_or_else(|| Error::new(ErrorKind::LimitExceeded(Limit::DecodedLength), 0))?;
-    pixmap.clear(options.background);
+    if !options.transparent {
+        pixmap.clear(options.background);
+    }
     if page.is_damaged() {
         return Ok(pixmap);
     }
