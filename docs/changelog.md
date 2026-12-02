@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.13.0
+
+- `ozaru.images_to_pdf` makes a PDF with a page for each JPEG or PNG, from paths, bytes or URLs. The page is as big
+  as the picture (at the `dpi` you give) or a paper (`"a4"`, `"letter"`, a size in points) with a margin, the picture
+  fitted and centered, and the page turned to the shape of the picture. A JPEG goes into the file as it is, without
+  decoding it, and one that its Exif tag says is turned (a phone photo) is drawn upright: the eight tags give the
+  same pixels as Pillow, and 35 pictures of a system are drawn within 3 of 255 per sample of Pillow's. MuPDF and
+  pypdf read the results. The command `images-to-pdf`.
+
+### OZARU ENGINE
+
+- `writer::images_to_pdf` with `ImagesToPdf`, `PageSize`, `Orientation` and `exif_orientation`; the `images_pdf`
+  fuzz target.
+
 ## 0.12.4
 
 - Review of block 3 (pages and documents): the limitations page was checked against the code. It no longer says

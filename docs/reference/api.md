@@ -995,6 +995,25 @@ A `Span` has `page`, `block` and `line` (all from 1), `text`, `font` (as the PDF
 `ABCDEF+Arial-BoldMT`), `size` in points, `color` as `(red, green, blue)`, `bold` and `italic` (as
 the name of the font says), and a box (`x0`, `y0`, `x1`, `y1` and `bbox`) as the boxes of words.
 
+## `images_to_pdf`
+
+```python
+ozaru.images_to_pdf(images: Sequence[PdfSource], output, *, page_size=None, margin=0.0, dpi=72.0, orientation="auto") -> None
+```
+
+Makes a PDF with a page for each picture, JPEG or PNG, given as paths, bytes or URLs, in order.
+
+| Argument | Meaning |
+|---|---|
+| `page_size` | `"image"` or `None` (default): each page is as big as its picture at `dpi`, plus the margin. The name of a paper (`"a0"` to `"a6"`, `"letter"`, `"legal"`, `"tabloid"`) or `(width, height)` in points: every page is that size and the picture is scaled to fit inside the margin and centered. |
+| `margin` | Points around the picture. |
+| `dpi` | Pixels per inch when the page is as big as the picture; 72 draws a point for each pixel. |
+| `orientation` | For a paper: `"auto"` turns the page to the shape of the picture, or `"portrait"` / `"landscape"`. |
+
+A JPEG is written as it is, without decoding it; a PNG keeps its colors and transparency. A JPEG whose Exif tag
+says it is turned (1 to 8) is drawn upright, with the page the shape it looks. A picture that isn't a JPEG or PNG,
+or is damaged, raises `ValueError` that says which one (`Picture 2`, or its path), and nothing is written.
+
 ## `extract_lines`, `extract_headings` and `extract_regions`
 
 ```python
