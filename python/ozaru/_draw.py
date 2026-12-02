@@ -260,7 +260,7 @@ class Polygon:
 
 @dataclass(frozen=True)
 class Picture:
-    """A JPEG, PNG, BMP, GIF or TIFF picture, with its top left corner at `(x, y)` (from the top
+    """A JPEG, PNG, BMP, GIF, TIFF or JPEG 2000 picture, with its top left corner at `(x, y)` (from the top
     left of the page, as everything else). `source` is the path of the file, or
     its bytes.
 

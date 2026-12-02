@@ -6,8 +6,10 @@
 //! with the transparency as a soft mask.
 
 use super::Editor;
+use crate::base::Limits;
 use crate::base::{Error, ErrorKind, Result};
 use crate::filters::deflate_zlib;
+use crate::filters::{JpxColor, decode_jpx};
 use crate::images::{DecodedPng, PngColor, read_bmp, read_gif, read_png, read_tiff};
 use crate::syntax::{Dictionary, Name, Object, ObjectId};
 
@@ -33,7 +35,7 @@ enum Source {
     },
 }
 
-/// A picture read from a JPEG, PNG, BMP, GIF or TIFF file.
+/// A picture read from a JPEG, PNG, BMP, GIF, TIFF or JPEG 2000 file.
 #[derive(Clone)]
 pub struct EmbeddedImage {
     width: u32,
@@ -66,13 +68,48 @@ fn fingerprint(data: &[u8]) -> u64 {
     hash
 }
 
+// A JPEG 2000 picture as gray or RGB pixels, with its alpha.
+fn jpeg_2000(data: &[u8]) -> Result<DecodedPng> {
+    let image =
+        decode_jpx(data, Limits::default()).map_err(|_| Error::new(ErrorKind::InvalidImage, 0))?;
+    let count = image.width * image.height;
+    let (color, pixels) = match (image.color, image.components) {
+        (_, 1) => (PngColor::Gray, image.data),
+        (JpxColor::Cmyk, 4) => (
+            PngColor::Rgb,
+            image
+                .data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|[c, m, y, k]| {
+                    [c, m, y].map(|v| (255 - (u32::from(*v) + u32::from(*k)).min(255)) as u8)
+                })
+                .collect(),
+        ),
+        (_, 3) => (PngColor::Rgb, image.data),
+        _ => return Err(Error::new(ErrorKind::UnsupportedImage, 0)),
+    };
+    if pixels.len() != count * if color == PngColor::Gray { 1 } else { 3 } {
+        return Err(Error::new(ErrorKind::InvalidImage, 0));
+    }
+    Ok(DecodedPng {
+        width: image.width as u32,
+        height: image.height as u32,
+        color,
+        pixels,
+        alpha: image.alpha,
+    })
+}
+
 fn unsupported() -> Error {
     Error::new(ErrorKind::UnsupportedImage, 0)
 }
 
 impl EmbeddedImage {
-    /// Reads a JPEG, PNG, BMP, GIF or TIFF file, told apart by its first
-    /// bytes; of a TIFF of several pages, the first.
+    /// Reads a JPEG, PNG, BMP, GIF, TIFF or JPEG 2000 file, told apart by its
+    /// first bytes; of a TIFF of several pages, the first. JPEG 2000 pictures
+    /// are decoded, in gray or RGB.
     ///
     /// It is an `UnsupportedImage` error if it is none of them, and an
     /// `InvalidImage` one if it is damaged before its pixels. The pixels of a
@@ -107,6 +144,10 @@ impl EmbeddedImage {
             vec![read_gif(data)?]
         } else if data.starts_with(b"II*\0") || data.starts_with(b"MM\0*") {
             read_tiff(data)?
+        } else if data.starts_with(&[0, 0, 0, 0x0C, b'j', b'P', b' ', b' '])
+            || data.starts_with(&[0xFF, 0x4F, 0xFF, 0x51])
+        {
+            vec![jpeg_2000(data)?]
         } else {
             return Err(unsupported());
         };

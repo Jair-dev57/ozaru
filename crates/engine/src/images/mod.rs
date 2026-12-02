@@ -15,6 +15,7 @@ mod tiff;
 
 pub use bmp::read_bmp;
 pub use color::{ColorSpace, color_key_opacity, pixels, read_color_space, resampled};
+pub(crate) use description::decode_jpx_image;
 pub use description::{ImageData, ImageDescription, read_image};
 pub use document::{PageImage, PageImages, document_images};
 pub use encode::{write_bmp, write_pnm, write_tiff};

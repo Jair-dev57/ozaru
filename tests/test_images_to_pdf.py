@@ -58,7 +58,7 @@ def test_rendered_page_shows_the_picture(tmp_path):
 
 def test_errors_say_which_picture(tmp_path):
     out = tmp_path / "out.pdf"
-    with pytest.raises(ValueError, match="Picture 2 isn.t a JPEG, PNG, BMP, GIF or TIFF"):
+    with pytest.raises(ValueError, match="Picture 2 isn.t a JPEG, PNG, BMP, GIF, TIFF or JPEG 2000"):
         ozaru.images_to_pdf([PNG, b"not a picture"], out)
     with pytest.raises(ValueError, match="damaged"):
         ozaru.images_to_pdf([PNG.read_bytes()[:30]], out)
@@ -125,3 +125,12 @@ def test_pictures_on_a_page_can_be_bmp_gif_or_tiff(tmp_path):
         ],
     )
     assert len(ozaru.extract_images(out)) == 4
+
+
+def test_jpeg_2000_pictures(tmp_path):
+    out = tmp_path / "out.pdf"
+    ozaru.images_to_pdf([ENGINE_FILES / "jpx/rgb-lossless.jp2", ENGINE_FILES / "jpx/gray-lossy.jp2"], out)
+    assert sizes(out) == [(83.0, 61.0)] * 2
+    # The page is drawn with the picture in it.
+    png = ozaru.render_page(out, 1)
+    assert png.startswith(b"\x89PNG")

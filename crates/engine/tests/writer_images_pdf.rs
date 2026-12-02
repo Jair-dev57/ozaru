@@ -280,3 +280,11 @@ fn bmp_gif_and_tiff_are_pages_and_each_page_of_a_tiff_is_one() {
     let document = Document::open(&data).unwrap();
     assert_eq!(document.page_count(), 6);
 }
+
+#[test]
+fn a_jpeg_2000_picture_is_a_page() {
+    let jp2 = engine_file("jpx", "rgba-lossless.jp2");
+    let j2k = engine_file("jpx", "rgb-lossless-j2k.j2k");
+    let data = images_to_pdf(&[&jp2, &j2k], &ImagesToPdf::default()).unwrap();
+    assert_eq!(sizes(&data), [(83.0, 61.0), (83.0, 61.0)]);
+}

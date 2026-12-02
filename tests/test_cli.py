@@ -202,7 +202,7 @@ def test_add_image(tmp_path):
     (image,) = [i for i in ozaru.extract_images(out) if i.page == 1]
     assert image.bbox[2] - image.bbox[0] == pytest.approx(80, abs=0.5)
     bad = run("add-image", PDF, "1", "0", "0", PDF, "-o", out, check=False)
-    assert bad.returncode == 1 and b"isn't a JPEG, PNG, BMP, GIF or TIFF" in bad.stderr
+    assert bad.returncode == 1 and b"isn't a JPEG, PNG, BMP, GIF, TIFF or JPEG 2000" in bad.stderr
 
 
 def test_structure_commands():
