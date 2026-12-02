@@ -10,6 +10,9 @@
   reversible and irreversible wavelets, every mode of the code-blocks, palettes and alpha. 30 files made with
   OpenJPEG of every kind decode to its pixels: the lossless ones exactly, the lossy ones within 1 of 255.
 
+- Fixed a TIFF whose entries point past the end of the file: reading it was an error that said the file was
+  damaged, from a panic of the engine; now the values that aren't there are left out. Found by fuzzing.
+
 ### OZARU ENGINE
 
 - `filters::{decode_jpx, JpxImage, JpxColor}` with tier 1 (EBCOT, the MQ decoder shared with JBIG2), tier 2 and the
