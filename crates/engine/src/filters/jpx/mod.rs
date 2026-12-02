@@ -481,6 +481,8 @@ pub fn decode_jpx(data: &[u8], limits: Limits) -> Result<JpxImage> {
         .collect();
     let mut blocks_left = MAX_BLOCKS;
     let max_bits = (limits.max_decoded_length as u64).saturating_mul(64);
+    // The tiles with their packets read.
+    let mut read: Vec<(TileStyle, Vec<TileComponent>)> = Vec::new();
     for (index, tile) in tiles.into_iter().enumerate() {
         let Some((style, data)) = tile else { continue };
         let (p, q) = (index % tiles_x, index / tiles_x);
@@ -519,30 +521,38 @@ pub fn decode_jpx(data: &[u8], limits: Limits) -> Result<JpxImage> {
             &mut tile_components,
             (tx0, ty0, tx1, ty1),
         );
-        // Tier 1 and the wavelets, component by component.
-        // The components at once: they don't depend on each other.
-        let style_ref = &style;
-        let mut samples: Vec<Vec<f32>> = std::thread::scope(|scope| {
-            let handles: Vec<_> = tile_components
-                .iter()
-                .enumerate()
-                .map(|(c, (bounds, resolutions))| {
-                    scope.spawn(move || {
-                        reconstruct(
-                            bounds,
-                            resolutions,
-                            &style_ref.coding[c],
-                            style_ref.roi[c],
-                            max_bits,
-                        )
-                    })
-                })
-                .collect();
-            handles
+        read.push((style, tile_components));
+    }
+    // Tier 1 for every code-block of every tile at once, then the wavelets
+    // of each component of each tile, each on the next core free.
+    let decoded = decode_blocks(&read, max_bits);
+    let tasks: Vec<(usize, usize, Vec<Decoded<'_>>)> = decoded
+        .into_iter()
+        .enumerate()
+        .flat_map(|(t, by_component)| {
+            by_component
                 .into_iter()
-                .map(|handle| handle.join().unwrap_or_default())
-                .collect()
-        });
+                .enumerate()
+                .map(move |(c, blocks)| (t, c, blocks))
+        })
+        .collect();
+    let results = in_parallel(tasks, |(t, c, blocks)| {
+        let (style, tile_components) = &read[t];
+        let (bounds, resolutions) = &tile_components[c];
+        (
+            t,
+            c,
+            reconstruct(bounds, resolutions, &style.coding[c], blocks),
+        )
+    });
+    let mut samples: Vec<Vec<Vec<f32>>> = read
+        .iter()
+        .map(|(_, comps)| vec![Vec::new(); comps.len()])
+        .collect();
+    for (t, c, values) in results {
+        samples[t][c] = values;
+    }
+    for ((style, tile_components), mut samples) in read.iter().zip(samples) {
         // The inverse component transform.
         if style.mct
             && count >= 3
@@ -572,11 +582,13 @@ pub fn decode_jpx(data: &[u8], limits: Limits) -> Result<JpxImage> {
             let plane_width = px1 - px0;
             let (x0, y0, x1, y1) = *bounds;
             let w = x1 - x0;
+            if tile_samples.len() != w * (y1 - y0) {
+                continue;
+            }
             for y in y0..y1 {
                 let row = (y - py0) * plane_width;
-                for x in x0..x1 {
-                    planes[c][row + x - px0] = tile_samples[(y - y0) * w + (x - x0)];
-                }
+                planes[c][row + x0 - px0..row + x1 - px0]
+                    .copy_from_slice(&tile_samples[(y - y0) * w..(y - y0 + 1) * w]);
             }
         }
     }
@@ -782,54 +794,96 @@ fn block_values(
     values
 }
 
-// The samples of a tile-component from its code-blocks: tier 1, the
-// dequantization, and the inverse wavelet transform.
-fn reconstruct(
-    bounds: &(usize, usize, usize, usize),
-    resolutions: &[Resolution],
-    coding: &CodingStyle,
-    roi: u32,
+// A code-block decoded: its resolution, its subband, where it is, and its
+// coefficients.
+type Decoded<'t> = (usize, usize, &'t CodeBlock, &'t Subband, Vec<f32>);
+
+// Runs `work` on each of `items` on every core, each taking the next item
+// left, and gives the results in no particular order.
+fn in_parallel<T: Send, R: Send>(items: Vec<T>, work: impl Fn(T) -> R + Sync) -> Vec<R> {
+    let threads = std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min(items.len())
+        .max(1);
+    if threads == 1 {
+        return items.into_iter().map(work).collect();
+    }
+    let queue = std::sync::Mutex::new(items.into_iter());
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..threads)
+            .map(|_| {
+                let (queue, work) = (&queue, &work);
+                scope.spawn(move || {
+                    let mut mine = Vec::new();
+                    loop {
+                        let next = queue.lock().ok().and_then(|mut q| q.next());
+                        let Some(item) = next else { break };
+                        mine.push(work(item));
+                    }
+                    mine
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .filter_map(|h| h.join().ok())
+            .flatten()
+            .collect()
+    })
+}
+
+// The code-blocks of every component of every tile, decoded on every core:
+// they don't depend on each other. Grouped by tile, then by component.
+fn decode_blocks<'t>(
+    tiles: &'t [(TileStyle, Vec<TileComponent>)],
     max_bits: u64,
-) -> Vec<f32> {
-    // Every code-block with data, decoded on as many threads as there are
-    // cores: they don't depend on each other.
-    let mut jobs: Vec<(usize, usize, &CodeBlock, &Subband)> = Vec::new();
-    for (r, resolution) in resolutions.iter().enumerate() {
-        for (b, band) in resolution.subbands.iter().enumerate() {
-            for block in &band.blocks {
-                let usable = !block.segments.is_empty()
-                    && band.planes > block.zero_planes
-                    && band.planes - 1 - block.zero_planes <= 30
-                    && block.x1 > block.x0
-                    && block.y1 > block.y0;
-                if usable {
-                    jobs.push((r, b, block, band));
+) -> Vec<Vec<Vec<Decoded<'t>>>> {
+    let mut jobs: Vec<(usize, usize, usize, usize, &CodeBlock, &Subband)> = Vec::new();
+    for (t, (_, tile)) in tiles.iter().enumerate() {
+        for (c, (_, resolutions)) in tile.iter().enumerate() {
+            for (r, resolution) in resolutions.iter().enumerate() {
+                for (b, band) in resolution.subbands.iter().enumerate() {
+                    for block in &band.blocks {
+                        let usable = !block.segments.is_empty()
+                            && band.planes > block.zero_planes
+                            && band.planes - 1 - block.zero_planes <= 30
+                            && block.x1 > block.x0
+                            && block.y1 > block.y0;
+                        if usable {
+                            jobs.push((t, c, r, b, block, band));
+                        }
+                    }
                 }
             }
         }
     }
-    let decode = |(_, _, block, band): &(usize, usize, &CodeBlock, &Subband)| {
-        block_values(block, band, coding, roi, max_bits)
-    };
-    let threads = std::thread::available_parallelism()
-        .map_or(1, |n| n.get())
-        .min(jobs.len() / 4)
-        .max(1);
-    let values: Vec<Vec<f32>> = if threads == 1 {
-        jobs.iter().map(decode).collect()
-    } else {
-        let chunk = jobs.len().div_ceil(threads);
-        std::thread::scope(|scope| {
-            let handles: Vec<_> = jobs
-                .chunks(chunk)
-                .map(|part| scope.spawn(move || part.iter().map(decode).collect::<Vec<_>>()))
-                .collect();
-            handles
-                .into_iter()
-                .flat_map(|handle| handle.join().unwrap_or_default())
-                .collect()
-        })
-    };
+    // Large blocks first, so the last ones to finish are small.
+    jobs.sort_by_key(|&(.., block, _)| {
+        std::cmp::Reverse((block.x1 - block.x0) * (block.y1 - block.y0))
+    });
+    let done = in_parallel(jobs, |(t, c, r, b, block, band)| {
+        let style = &tiles[t].0;
+        let values = block_values(block, band, &style.coding[c], style.roi[c], max_bits);
+        (t, c, (r, b, block, band, values))
+    });
+    let mut grouped: Vec<Vec<Vec<Decoded<'t>>>> = tiles
+        .iter()
+        .map(|(_, tile)| (0..tile.len()).map(|_| Vec::new()).collect())
+        .collect();
+    for (t, c, item) in done {
+        grouped[t][c].push(item);
+    }
+    grouped
+}
+
+// The samples of a tile-component from its decoded code-blocks: placed in
+// their subbands, then the inverse wavelet transform.
+fn reconstruct(
+    bounds: &(usize, usize, usize, usize),
+    resolutions: &[Resolution],
+    coding: &CodingStyle,
+    decoded: Vec<Decoded<'_>>,
+) -> Vec<f32> {
     let mut bands: Vec<Vec<Band<f32>>> = resolutions
         .iter()
         .map(|resolution| {
@@ -847,8 +901,8 @@ fn reconstruct(
                 .collect()
         })
         .collect();
-    for ((r, b, block, band), block_values) in jobs.iter().zip(values) {
-        let target = &mut bands[*r][*b];
+    for (r, b, block, band, block_values) in decoded {
+        let target = &mut bands[r][b];
         let bw = block.x1 - block.x0;
         if block_values.len() != bw * (block.y1 - block.y0) {
             continue;
@@ -882,6 +936,55 @@ fn assemble(
     image: (usize, usize, usize, usize),
 ) -> JpxImage {
     let (xo, yo, width, height) = image;
+    // The usual picture, of 8-bit components at its size without a palette or
+    // alpha, straight to its pixels, a band of rows on each core.
+    let plain = header.palette.is_none()
+        && header.definitions.is_empty()
+        && !header.ycc
+        && !components.is_empty()
+        && components.iter().enumerate().all(|(c, component)| {
+            component.dx == 1
+                && component.dy == 1
+                && component.precision == 8
+                && planes[c].len() == width * height
+        });
+    if plain {
+        let count = components.len();
+        let mut data = vec![0u8; width * height * count];
+        let threads = std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .min(height)
+            .max(1);
+        let rows = height.div_ceil(threads);
+        std::thread::scope(|scope| {
+            for (band, out) in data.chunks_mut(rows * width * count).enumerate() {
+                scope.spawn(move || {
+                    let start = band * rows * width;
+                    for (i, pixel) in out.chunks_mut(count).enumerate() {
+                        for (c, sample) in pixel.iter_mut().enumerate() {
+                            let shift = if components[c].signed { 0.0 } else { 128.0 };
+                            *sample =
+                                (planes[c][start + i] + shift).round().clamp(0.0, 255.0) as u8;
+                        }
+                    }
+                });
+            }
+        });
+        let color = header.color.unwrap_or(match count {
+            1 => JpxColor::Gray,
+            3 => JpxColor::Rgb,
+            4 => JpxColor::Cmyk,
+            _ => JpxColor::Unknown,
+        });
+        return JpxImage {
+            width,
+            height,
+            components: count,
+            data,
+            alpha: None,
+            color,
+        };
+    }
     // Each component at the size of the picture, as whole numbers.
     let full: Vec<Vec<u32>> = components
         .iter()

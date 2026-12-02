@@ -49,11 +49,27 @@ pub struct Segment {
 const RUN_LENGTH: usize = 17;
 const UNIFORM: usize = 18;
 
-// Flags of each sample.
-const SIGNIFICANT: u8 = 1;
-const VISITED: u8 = 2;
-const REFINED: u8 = 4;
-const NEGATIVE: u8 = 8;
+// Flags of each sample: which of its neighbors are significant (west, east,
+// north, south, then the corners), the signs of the four beside it, and its
+// own state. Kept up to date as samples become significant, so a context is
+// one look in a table.
+const SIG_W: u32 = 1;
+const SIG_E: u32 = 2;
+const SIG_N: u32 = 4;
+const SIG_S: u32 = 8;
+const SIG_NW: u32 = 16;
+const SIG_NE: u32 = 32;
+const SIG_SW: u32 = 64;
+const SIG_SE: u32 = 128;
+const NEG_W: u32 = 256;
+const NEG_E: u32 = 512;
+const NEG_N: u32 = 1024;
+const NEG_S: u32 = 2048;
+const SIGNIFICANT: u32 = 4096;
+const VISITED: u32 = 8192;
+const REFINED: u32 = 16384;
+const NEGATIVE: u32 = 32768;
+const NEIGHBORS: u32 = 0xFF;
 
 fn reset(contexts: &mut Contexts) {
     *contexts = Contexts::new(19);
@@ -95,94 +111,34 @@ pub struct Block {
     width: usize,
     height: usize,
     // With a border of one sample on each side, so neighbors are always there.
-    flags: Vec<u8>,
+    flags: Vec<u32>,
     /// The magnitude of each sample, the bit of plane `p` at `p + 1`.
     pub magnitude: Vec<u32>,
     /// The last plane each significant sample was decoded at: its value is
     /// known to that plane, and is reconstructed halfway into the rest.
     pub known: Vec<u8>,
     style: Style,
-    // The significance context for each count of horizontal (0 to 2),
-    // vertical (0 to 2) and diagonal (0 to 4) neighbors.
-    contexts: [u8; 45],
+    // The significance context of each set of significant neighbors.
+    zero: [u8; 256],
 }
 
-impl Block {
-    fn stride(&self) -> usize {
-        self.width + 2
-    }
-
-    fn at(&self, x: usize, y: usize) -> usize {
-        (y + 1) * self.stride() + x + 1
-    }
-
-    /// Whether sample `(x, y)` is negative.
-    pub fn negative(&self, x: usize, y: usize) -> bool {
-        self.flags[self.at(x, y)] & NEGATIVE != 0
-    }
-
-    // The flags of the neighbors of `(x, y)`, those in the stripe below left
-    // out in the vertically causal mode.
-    fn neighbors(&self, x: usize, y: usize) -> [u8; 8] {
-        let s = self.stride();
-        let i = self.at(x, y);
-        let below_hidden = self.style.vertically_causal && y % 4 == 3;
-        let below = |f: u8| if below_hidden { 0 } else { f };
-        [
-            self.flags[i - s - 1],
-            self.flags[i - s],
-            self.flags[i - s + 1],
-            self.flags[i - 1],
-            self.flags[i + 1],
-            below(self.flags[i + s - 1]),
-            below(self.flags[i + s]),
-            below(self.flags[i + s + 1]),
-        ]
-    }
-
-    // The significance of the neighbors of `(x, y)`: horizontal, vertical
-    // and diagonal counts, those in the stripe below left out in the
-    // vertically causal mode.
-    #[inline]
-    fn counts(&self, x: usize, y: usize) -> (usize, usize, usize) {
-        let s = self.stride();
-        let i = self.at(x, y);
-        let f = &self.flags;
-        let sig = |k: usize| usize::from(f[k] & SIGNIFICANT);
-        let below = !(self.style.vertically_causal && y % 4 == 3);
-        let h = sig(i - 1) + sig(i + 1);
-        let mut v = sig(i - s);
-        let mut d = sig(i - s - 1) + sig(i - s + 1);
-        if below {
-            v += sig(i + s);
-            d += sig(i + s - 1) + sig(i + s + 1);
-        }
-        (h, v, d)
-    }
-
-    // The context of significance coding of `(x, y)` (Table D.1), from a
-    // table made for the block's orientation.
-    #[inline]
-    fn zero_context(&self, x: usize, y: usize) -> usize {
-        let (h, v, d) = self.counts(x, y);
-        usize::from(self.contexts[h * 15 + v * 5 + d])
-    }
-
-    // The context of the sign of `(x, y)` and the bit it is flipped with
-    // (Table D.3).
-    fn sign_context(&self, x: usize, y: usize) -> (usize, u32) {
-        let n = self.neighbors(x, y);
-        let contribution = |f: u8| -> i32 {
-            if f & SIGNIFICANT == 0 {
+// The sign context and the bit it is flipped with (Table D.3), for each set
+// of significant neighbors beside a sample and their signs: bits 0 to 3 as
+// the flags, bits 4 to 7 as their signs.
+fn sign_contexts() -> [(u8, u8); 256] {
+    std::array::from_fn(|i| {
+        let i = i as u32;
+        let contribution = |sig: u32, neg: u32| -> i32 {
+            if i & sig == 0 {
                 0
-            } else if f & NEGATIVE != 0 {
+            } else if i & (neg << 4) != 0 {
                 -1
             } else {
                 1
             }
         };
-        let h = (contribution(n[3]) + contribution(n[4])).clamp(-1, 1);
-        let v = (contribution(n[1]) + contribution(n[6])).clamp(-1, 1);
+        let h = (contribution(1, 1) + contribution(2, 2)).clamp(-1, 1);
+        let v = (contribution(4, 4) + contribution(8, 8)).clamp(-1, 1);
         match (h, v) {
             (1, 1) => (13, 0),
             (1, 0) => (12, 0),
@@ -194,8 +150,57 @@ impl Block {
             (-1, 0) => (12, 1),
             _ => (13, 1),
         }
+    })
+}
+
+thread_local! {
+    static SIGN: [(u8, u8); 256] = sign_contexts();
+}
+
+impl Block {
+    #[inline]
+    fn stride(&self) -> usize {
+        self.width + 2
     }
 
+    #[inline]
+    fn at(&self, x: usize, y: usize) -> usize {
+        (y + 1) * self.stride() + x + 1
+    }
+
+    /// Whether sample `(x, y)` is negative.
+    pub fn negative(&self, x: usize, y: usize) -> bool {
+        self.flags[self.at(x, y)] & NEGATIVE != 0
+    }
+
+    // The context of significance coding of the sample at `i` (Table D.1).
+    #[inline]
+    fn zero_context(&self, i: usize) -> usize {
+        usize::from(self.zero[(self.flags[i] & NEIGHBORS) as usize])
+    }
+
+    // Marks the sample at `(x, y)` significant, and tells its neighbors. In the
+    // vertically causal mode a sample at the top of a stripe isn't seen by the
+    // row above it.
+    #[inline]
+    fn set_significant(&mut self, x: usize, y: usize, negative: bool) {
+        let s = self.stride();
+        let i = self.at(x, y);
+        let n = u32::from(negative);
+        self.flags[i] |= SIGNIFICANT | (n * NEGATIVE);
+        self.flags[i - 1] |= SIG_E | (n * NEG_E);
+        self.flags[i + 1] |= SIG_W | (n * NEG_W);
+        self.flags[i + s] |= SIG_N | (n * NEG_N);
+        self.flags[i + s - 1] |= SIG_NE;
+        self.flags[i + s + 1] |= SIG_NW;
+        if !(self.style.vertically_causal && y.is_multiple_of(4)) {
+            self.flags[i - s] |= SIG_S | (n * NEG_S);
+            self.flags[i - s - 1] |= SIG_SE;
+            self.flags[i - s + 1] |= SIG_SW;
+        }
+    }
+
+    #[inline]
     fn decode_bit(coder: &mut Coder<'_, '_>, contexts: &mut Contexts, context: usize) -> u32 {
         match coder {
             Coder::Mq(decoder) => decoder.decode(contexts, context),
@@ -203,6 +208,7 @@ impl Block {
         }
     }
 
+    #[inline]
     fn decode_sign(
         &mut self,
         coder: &mut Coder<'_, '_>,
@@ -213,12 +219,13 @@ impl Block {
         let negative = match coder {
             Coder::Raw(reader) => reader.bit(),
             Coder::Mq(decoder) => {
-                let (context, flip) = self.sign_context(x, y);
-                decoder.decode(contexts, context) ^ flip
+                let f = self.flags[self.at(x, y)];
+                let index = (f & 0xF) | ((f >> 8) & 0xF) << 4;
+                let (context, flip) = SIGN.with(|table| table[index as usize]);
+                decoder.decode(contexts, usize::from(context)) ^ u32::from(flip)
             }
         };
-        let i = self.at(x, y);
-        self.flags[i] |= SIGNIFICANT | if negative == 1 { NEGATIVE } else { 0 };
+        self.set_significant(x, y, negative == 1);
     }
 
     fn significance_pass(
@@ -231,10 +238,13 @@ impl Block {
             for x in 0..self.width {
                 for y in top..(top + 4).min(self.height) {
                     let i = self.at(x, y);
-                    if self.flags[i] & SIGNIFICANT != 0 {
+                    let f = self.flags[i];
+                    // Only samples not yet significant with a significant
+                    // neighbor.
+                    if f & SIGNIFICANT != 0 || f & NEIGHBORS == 0 {
                         continue;
                     }
-                    let context = self.zero_context(x, y);
+                    let context = self.zero_context(i);
                     if context == 0 {
                         continue;
                     }
@@ -260,7 +270,7 @@ impl Block {
                     }
                     let context = if flags & REFINED != 0 {
                         16
-                    } else if self.neighbors(x, y).iter().any(|f| f & SIGNIFICANT != 0) {
+                    } else if flags & NEIGHBORS != 0 {
                         15
                     } else {
                         14
@@ -277,32 +287,36 @@ impl Block {
 
     fn cleanup_pass(&mut self, decoder: &mut Decoder<'_>, contexts: &mut Contexts, plane: u32) {
         let mut coder = Coder::Mq(decoder);
+        let s = self.stride();
         for top in (0..self.height).step_by(4) {
             for x in 0..self.width {
                 let mut y = top;
                 let end = (top + 4).min(self.height);
                 // A whole column of four with nothing around takes a run.
-                if end - top == 4
-                    && (top..end).all(|y| {
-                        self.flags[self.at(x, y)] & (SIGNIFICANT | VISITED) == 0
-                            && self.zero_context(x, y) == 0
-                    })
-                {
-                    if Self::decode_bit(&mut coder, contexts, RUN_LENGTH) == 0 {
-                        continue;
+                if end - top == 4 {
+                    let i = self.at(x, top);
+                    let quiet = |f: u32| f & (SIGNIFICANT | VISITED | NEIGHBORS) == 0;
+                    if quiet(self.flags[i])
+                        && quiet(self.flags[i + s])
+                        && quiet(self.flags[i + 2 * s])
+                        && quiet(self.flags[i + 3 * s])
+                    {
+                        if Self::decode_bit(&mut coder, contexts, RUN_LENGTH) == 0 {
+                            continue;
+                        }
+                        let first = Self::decode_bit(&mut coder, contexts, UNIFORM) << 1
+                            | Self::decode_bit(&mut coder, contexts, UNIFORM);
+                        y = top + first as usize;
+                        self.magnitude[y * self.width + x] |= 2 << plane;
+                        self.known[y * self.width + x] = plane as u8;
+                        self.decode_sign(&mut coder, contexts, x, y);
+                        y += 1;
                     }
-                    let first = Self::decode_bit(&mut coder, contexts, UNIFORM) << 1
-                        | Self::decode_bit(&mut coder, contexts, UNIFORM);
-                    y = top + first as usize;
-                    self.magnitude[y * self.width + x] |= 2 << plane;
-                    self.known[y * self.width + x] = plane as u8;
-                    self.decode_sign(&mut coder, contexts, x, y);
-                    y += 1;
                 }
                 while y < end {
                     let i = self.at(x, y);
                     if self.flags[i] & (SIGNIFICANT | VISITED) == 0 {
-                        let context = self.zero_context(x, y);
+                        let context = self.zero_context(i);
                         if Self::decode_bit(&mut coder, contexts, context) == 1 {
                             self.magnitude[y * self.width + x] |= 2 << plane;
                             self.known[y * self.width + x] = plane as u8;
@@ -324,11 +338,15 @@ impl Block {
     }
 }
 
-// The significance contexts of Table D.1 for `orientation`, by the counts of
-// horizontal, vertical and diagonal significant neighbors.
-fn zero_contexts(orientation: Orientation) -> [u8; 45] {
+// The significance contexts of Table D.1 for `orientation`, for each set of
+// significant neighbors (the bits of `SIG_W` to `SIG_SE`).
+fn zero_contexts(orientation: Orientation) -> [u8; 256] {
     std::array::from_fn(|i| {
-        let (h, v, d) = (i / 15, i / 5 % 3, i % 5);
+        let i = i as u32;
+        let bit = |b: u32| usize::from(i & b != 0);
+        let h = bit(SIG_W) + bit(SIG_E);
+        let v = bit(SIG_N) + bit(SIG_S);
+        let d = bit(SIG_NW) + bit(SIG_NE) + bit(SIG_SW) + bit(SIG_SE);
         let (h, v) = match orientation {
             Orientation::Hl => (v, h),
             _ => (h, v),
@@ -381,7 +399,7 @@ pub fn decode_block(
         magnitude: vec![0; width * height],
         known: vec![0; width * height],
         style,
-        contexts: zero_contexts(orientation),
+        zero: zero_contexts(orientation),
     };
     let mut contexts = Contexts::new(19);
     reset(&mut contexts);
