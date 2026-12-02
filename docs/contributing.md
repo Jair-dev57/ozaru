@@ -69,9 +69,9 @@ Work is done on branches, named by what they are for:
 | `release/X.Y.Z` | Preparing a version, from `develop`. |
 | `hotfix/<name>` | An urgent fix of what is published, from `main`. |
 
-A branch is merged with `git merge --no-ff` once its CI passes and the tests pass, and it is kept on GitHub after
-that, as a record of what was done. Branches of the form `engine/phase-N` are the history of the phases the
-engine was built in; new work doesn't use them.
+A branch is merged with `git merge --no-ff` once its CI passes and the tests pass, and then it is deleted, here and
+on GitHub: the merge commit keeps the record of what it did, and every version keeps its tag. So only `main`,
+`develop` and the work in progress are listed.
 
 ## Every change updates the docs
 
