@@ -5,7 +5,7 @@ use super::raster::{FillRule, Mask, fill_contours, rect_mask};
 use crate::base::Limits;
 use crate::content::Matrix;
 use crate::filters::{ImageFilter, decode_jpeg_scaled};
-use crate::images::{ImageData, PngColor, pixels};
+use crate::images::{ImageData, PngColor, decode_jpx_image, pixels};
 
 /// An image ready to draw: its pixels as RGB and its opacity, each pixel of
 /// the rows from the top.
@@ -38,7 +38,7 @@ pub fn jpeg_scale(width: usize, height: usize, target: (f64, f64)) -> usize {
 }
 
 /// The pixels of `image` ready to draw, `None` if they can't be read:
-/// JPEG 2000 and color spaces ozaru can't read. A JPEG image without a mask
+/// color spaces ozaru can't read. JPEG 2000 images are decoded whole. A JPEG image without a mask
 /// is decoded at `scale` eighths of its size (see [`jpeg_scale`]), which is
 /// much faster for one drawn small; any other image comes whole.
 pub fn prepare(image: &ImageData, limits: Limits, scale: usize) -> Option<Bitmap> {
@@ -46,7 +46,27 @@ pub fn prepare(image: &ImageData, limits: Limits, scale: usize) -> Option<Bitmap
     let (mut width, mut height) = (description.width as usize, description.height as usize);
     let mut samples = image.data.clone();
     let mut description = description.clone();
-    if let Some(encoding) = &image.encoding {
+    let mut colors = image.colors.clone();
+    let mut own_alpha = None;
+    if image
+        .encoding
+        .as_ref()
+        .is_some_and(|e| e.filter == ImageFilter::Jpx)
+    {
+        let (pixels, space, alpha) =
+            decode_jpx_image(&image.data, &description, colors.as_ref(), limits)?;
+        samples = pixels;
+        description.bits_per_component = 8;
+        description.decode = None;
+        colors = Some(space);
+        let in_data = !image.dictionary.contains_key("SMask")
+            && image
+                .dictionary
+                .get("SMaskInData")
+                .and_then(|v| v.as_integer())
+                .is_some_and(|v| v != 0);
+        own_alpha = alpha.filter(|_| in_data);
+    } else if let Some(encoding) = &image.encoding {
         if encoding.filter != ImageFilter::Dct {
             return None;
         }
@@ -73,9 +93,13 @@ pub fn prepare(image: &ImageData, limits: Limits, scale: usize) -> Option<Bitmap
         width = jpeg.width;
         height = jpeg.height;
     }
-    let (color, data) = pixels(&description, image.colors.as_ref(), &samples)?;
+    let (color, data) = pixels(&description, colors.as_ref(), &samples)?;
     let count = width.checked_mul(height)?;
-    let mut alpha = image.opacity.clone().filter(|a| a.len() == count);
+    let mut alpha = image
+        .opacity
+        .clone()
+        .or(own_alpha)
+        .filter(|a| a.len() == count);
     let rgb = match color {
         PngColor::Gray if description.image_mask => {
             // Black where it paints: the painted pixels are opaque.

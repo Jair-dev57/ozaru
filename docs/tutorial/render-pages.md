@@ -85,7 +85,7 @@ fonts, simple and composite. A font that isn't embedded, such as Helvetica, is
 drawn with a font of similar shape and the same measures.
 
 A few things are left out for now, and listed in [Limitations](../reference/limitations.md):
-mesh gradients and JPEG 2000 images.
+mesh gradients.
 
 ## Protected and damaged PDFs
 

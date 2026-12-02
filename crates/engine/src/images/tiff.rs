@@ -36,7 +36,7 @@ struct File<'a> {
 
 impl File<'_> {
     fn u16(&self, at: usize) -> Option<u16> {
-        let bytes: [u8; 2] = self.data.get(at..at + 2)?.try_into().ok()?;
+        let bytes: [u8; 2] = self.data.get(at..at.checked_add(2)?)?.try_into().ok()?;
         Some(if self.big {
             u16::from_be_bytes(bytes)
         } else {
@@ -45,7 +45,7 @@ impl File<'_> {
     }
 
     fn u32(&self, at: usize) -> Option<u32> {
-        let bytes: [u8; 4] = self.data.get(at..at + 4)?.try_into().ok()?;
+        let bytes: [u8; 4] = self.data.get(at..at.checked_add(4)?)?.try_into().ok()?;
         Some(if self.big {
             u32::from_be_bytes(bytes)
         } else {
@@ -87,7 +87,8 @@ impl Directory<'_, '_> {
         let file = self.file;
         (0..entry.count.min(1 << 20))
             .map(|i| {
-                let at = entry.at + i * size;
+                // An entry may point past the file: its values are missing.
+                let at = entry.at.checked_add(i * size)?;
                 match size {
                     1 => file.data.get(at).map(|&b| u64::from(b)),
                     2 => file.u16(at).map(u64::from),
@@ -103,7 +104,9 @@ impl Directory<'_, '_> {
 
     fn bytes(&self, tag: u16) -> Option<&[u8]> {
         let entry = self.entry(tag)?;
-        self.file.data.get(entry.at..entry.at + entry.count)
+        self.file
+            .data
+            .get(entry.at..entry.at.checked_add(entry.count)?)
     }
 }
 

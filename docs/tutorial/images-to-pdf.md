@@ -1,6 +1,6 @@
 # Make a PDF from pictures
 
-`ozaru.images_to_pdf` puts pictures into a PDF (JPEG, PNG, BMP, GIF and TIFF), one page each, in the order you give them. It is what
+`ozaru.images_to_pdf` puts pictures into a PDF (JPEG, PNG, BMP, GIF, TIFF and JPEG 2000), one page each, in the order you give them. It is what
 you want to turn photos of a document, screenshots or scans into one file.
 
 ```python
@@ -44,6 +44,7 @@ transparent background shows what is under it on the page). From memory or from 
   palette, RGB and CMYK, are read.
 - **GIF**: its transparency is kept; of an animated GIF, the first picture.
 - **BMP**: every kind, from 1 to 32 bits, with palettes or compressed with RLE.
+- **JPEG 2000** (`.jp2` and `.j2k`): decoded by ozaru, with its transparency.
 
 ```python
 ozaru.images_to_pdf(["scan.tif"], "scan.pdf")  # a page for each page of the scan

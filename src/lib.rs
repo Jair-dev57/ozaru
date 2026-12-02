@@ -3416,7 +3416,7 @@ def saslprep(text):
         })
     }
 
-    /// Make a PDF with a page for each picture (JPEG, PNG, BMP, GIF or TIFF
+    /// Make a PDF with a page for each picture (JPEG, PNG, BMP, GIF, TIFF or JPEG 2000
     /// files, or their bytes), in order; a TIFF of several pages gives a page
     /// for each.
     ///
@@ -3517,7 +3517,7 @@ def saslprep(text):
                             let what = &labels[at];
                             match error.kind() {
                                 EngineError::UnsupportedImage => PyValueError::new_err(format!(
-                                    "{what} isn't a JPEG, PNG, BMP, GIF or TIFF file: \
+                                    "{what} isn't a JPEG, PNG, BMP, GIF, TIFF or JPEG 2000 file: \
                                      other formats (WebP...) aren't supported yet"
                                 )),
                                 _ => PyValueError::new_err(format!(
@@ -4462,7 +4462,7 @@ def saslprep(text):
         };
         let image = EmbeddedImage::parse(&bytes).map_err(|e| match e.kind() {
             EngineError::UnsupportedImage => PyValueError::new_err(format!(
-                "{what} isn't a JPEG, PNG, BMP, GIF or TIFF file: other formats (WebP...) aren't supported yet"
+                "{what} isn't a JPEG, PNG, BMP, GIF, TIFF or JPEG 2000 file: other formats (WebP...) aren't supported yet"
             )),
             _ => PyValueError::new_err(format!("{what} is damaged and can't be used: {e}")),
         })?;
