@@ -1001,7 +1001,8 @@ the name of the font says), and a box (`x0`, `y0`, `x1`, `y1` and `bbox`) as the
 ozaru.images_to_pdf(images: Sequence[PdfSource], output, *, page_size=None, margin=0.0, dpi=72.0, orientation="auto") -> None
 ```
 
-Makes a PDF with a page for each picture, JPEG or PNG, given as paths, bytes or URLs, in order.
+Makes a PDF with a page for each picture, JPEG, PNG, BMP, GIF or TIFF, given as paths, bytes or URLs, in order;
+a TIFF of several pages (a scan or a fax) gives a page for each, and of an animated GIF the first picture is used.
 
 | Argument | Meaning |
 |---|---|
@@ -1011,7 +1012,7 @@ Makes a PDF with a page for each picture, JPEG or PNG, given as paths, bytes or 
 | `orientation` | For a paper: `"auto"` turns the page to the shape of the picture, or `"portrait"` / `"landscape"`. |
 
 A JPEG is written as it is, without decoding it; a PNG keeps its colors and transparency. A JPEG whose Exif tag
-says it is turned (1 to 8) is drawn upright, with the page the shape it looks. A picture that isn't a JPEG or PNG,
+says it is turned (1 to 8) is drawn upright, with the page the shape it looks. A picture that isn't one of those,
 or is damaged, raises `ValueError` that says which one (`Picture 2`, or its path), and nothing is written.
 
 ## `extract_lines`, `extract_headings` and `extract_regions`
@@ -1093,7 +1094,7 @@ left corner of the visible area of the page**, as the boxes of words are: `y` gr
 | Item | Draws | Arguments after `page` |
 |---|---|---|
 | `Text` | text in a standard font or a TrueType file | `x, y, text, *, font="Helvetica", size=12, color, opacity=1, rotation=0, align="left", valign="baseline"` |
-| `Picture` | a JPEG or PNG file | `x, y, source, *, width=None, height=None, opacity=1, rotation=0` |
+| `Picture` | a JPEG, PNG, BMP, GIF or TIFF file (its first page) | `x, y, source, *, width=None, height=None, opacity=1, rotation=0` |
 | `Line` | a straight line | `x0, y0, x1, y1, *, color, width=1, dash=(), opacity=1, round_ends=False` |
 | `Rect` | a rectangle | `x0, y0, x1, y1, *, fill=None, stroke=black, width=1, dash=(), opacity=1` |
 | `Ellipse` | an ellipse inside that box | the same as `Rect` |

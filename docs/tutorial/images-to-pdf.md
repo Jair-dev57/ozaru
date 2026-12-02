@@ -1,6 +1,6 @@
 # Make a PDF from pictures
 
-`ozaru.images_to_pdf` puts JPEG and PNG pictures into a PDF, one page each, in the order you give them. It is what
+`ozaru.images_to_pdf` puts pictures into a PDF (JPEG, PNG, BMP, GIF and TIFF), one page each, in the order you give them. It is what
 you want to turn photos of a document, screenshots or scans into one file.
 
 ```python
@@ -39,7 +39,14 @@ A JPEG is written **as it is**, without decoding it or compressing it again, so 
 the PDF is a little bigger than the pictures. A PNG keeps its colors and its transparency (a PNG with a
 transparent background shows what is under it on the page). From memory or from a URL too:
 
+- **TIFF**: every page of the file is a page of the PDF, so a scanned document or a fax of several pages becomes one
+  PDF. Fax compression (Group 3 and 4), LZW, Deflate, PackBits and JPEG, in strips or tiles, black and white, gray,
+  palette, RGB and CMYK, are read.
+- **GIF**: its transparency is kept; of an animated GIF, the first picture.
+- **BMP**: every kind, from 1 to 32 bits, with palettes or compressed with RLE.
+
 ```python
+ozaru.images_to_pdf(["scan.tif"], "scan.pdf")  # a page for each page of the scan
 ozaru.images_to_pdf([photo_bytes, "https://example.com/logo.png"], "out.pdf")
 ```
 
@@ -51,7 +58,7 @@ $ uvx ozaru images-to-pdf *.jpg -o album.pdf --page-size a4 --margin 20
 
 ## Errors
 
-If a picture can't be used, the message says which one and nothing is written: `Picture 2 isn't a JPEG or PNG
-file`, or `photo.jpg is damaged`. GIF, TIFF, BMP and WebP aren't supported yet.
+If a picture can't be used, the message says which one and nothing is written: `Picture 2 isn't a JPEG, PNG, BMP,
+GIF or TIFF file`, or `photo.jpg is damaged`. WebP isn't supported yet.
 
 Next: [lines, headings and regions](headings-and-regions.md).

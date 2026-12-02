@@ -322,3 +322,10 @@ path = "fuzz_targets/images_pdf.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "image_formats"
+path = "fuzz_targets/image_formats.rs"
+test = false
+doc = false
+bench = false

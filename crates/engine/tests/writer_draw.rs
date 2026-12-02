@@ -751,11 +751,21 @@ fn jpeg_files_of_every_kind_are_read() {
 }
 
 #[test]
-fn pictures_that_are_not_jpeg_or_png_are_refused() {
-    for data in [&b""[..], b"GIF89a....", b"hello", &[0xFF, 0xD8, 0xFF]] {
+fn pictures_of_other_kinds_or_damaged_are_refused() {
+    for data in [
+        &b""[..],
+        b"GIF89a....",
+        b"hello",
+        &[0xFF, 0xD8, 0xFF],
+        b"BM",
+        b"II*\0",
+    ] {
         assert!(EmbeddedImage::parse(data).is_err());
     }
+    // A damaged GIF is an invalid picture; a WebP isn't one ozaru reads.
     let error = EmbeddedImage::parse(b"GIF89a").unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidImage);
+    let error = EmbeddedImage::parse(b"RIFF....WEBPVP8 ").unwrap_err();
     assert_eq!(error.kind(), ErrorKind::UnsupportedImage);
 }
 

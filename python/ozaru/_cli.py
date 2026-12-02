@@ -585,8 +585,8 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("-o", "--output", required=True)
     sub = commands.add_parser(
         "images-to-pdf",
-        help="make a PDF with a page for each picture (JPEG or PNG)",
-        description="make a PDF with a page for each picture (JPEG or PNG)",
+        help="make a PDF with a page for each picture (JPEG, PNG, BMP, GIF, TIFF)",
+        description="make a PDF with a page for each picture (JPEG, PNG, BMP, GIF, TIFF)",
     )
     sub.add_argument("files", nargs="+", metavar="IMAGE")
     sub.add_argument("-o", "--output", required=True)
@@ -702,7 +702,7 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("--subtype", action="append", help="such as Highlight or Link (repeat for several)")
     sub.add_argument("--author")
     sub.add_argument("--contains", help="text the comment has")
-    sub = command("add-image", "put a JPEG or PNG picture on a page, its top left corner at a position", _add_image)
+    sub = command("add-image", "put a picture (JPEG, PNG, BMP, GIF, TIFF) on a page, its top left corner at a position", _add_image)
     sub.add_argument("page", type=int, help="page number, from 1")
     sub.add_argument("x", type=float)
     sub.add_argument("y", type=float)

@@ -8,7 +8,7 @@
 use super::Editor;
 use crate::base::{Error, ErrorKind, Result};
 use crate::filters::deflate_zlib;
-use crate::images::{PngColor, read_png};
+use crate::images::{DecodedPng, PngColor, read_bmp, read_gif, read_png, read_tiff};
 use crate::syntax::{Dictionary, Name, Object, ObjectId};
 
 /// The name an image has in the resources of the page it is drawn on, which
@@ -33,7 +33,7 @@ enum Source {
     },
 }
 
-/// A picture read from a JPEG or PNG file.
+/// A picture read from a JPEG, PNG, BMP, GIF or TIFF file.
 #[derive(Clone)]
 pub struct EmbeddedImage {
     width: u32,
@@ -71,17 +71,24 @@ fn unsupported() -> Error {
 }
 
 impl EmbeddedImage {
-    /// Reads a JPEG or PNG file, told apart by its first bytes.
+    /// Reads a JPEG, PNG, BMP, GIF or TIFF file, told apart by its first
+    /// bytes; of a TIFF of several pages, the first.
     ///
-    /// It is an `UnsupportedImage` error if it is neither, and an
+    /// It is an `UnsupportedImage` error if it is none of them, and an
     /// `InvalidImage` one if it is damaged before its pixels. The pixels of a
     /// JPEG aren't decoded here, so a damaged one is found by whoever reads it;
     /// its orientation tag is ignored.
     pub fn parse(data: &[u8]) -> Result<Self> {
+        Ok(Self::parse_all(data)?.remove(0))
+    }
+
+    /// Reads every picture of a file as [`parse`](Self::parse) does: each page
+    /// of a TIFF, and the one picture of the other kinds.
+    pub fn parse_all(data: &[u8]) -> Result<Vec<Self>> {
         let hash = fingerprint(data);
         if data.starts_with(&[0xFF, 0xD8]) {
             let (width, height, components, inverted) = jpeg_header(data)?;
-            return Ok(Self {
+            return Ok(vec![Self {
                 width,
                 height,
                 source: Source::Jpeg {
@@ -90,22 +97,34 @@ impl EmbeddedImage {
                     inverted,
                 },
                 fingerprint: hash,
-            });
+            }]);
         }
-        if data.starts_with(&[0x89, b'P', b'N', b'G']) {
-            let png = read_png(data)?;
-            return Ok(Self {
-                width: png.width,
-                height: png.height,
+        let decoded: Vec<DecodedPng> = if data.starts_with(&[0x89, b'P', b'N', b'G']) {
+            vec![read_png(data)?]
+        } else if data.starts_with(b"BM") {
+            vec![read_bmp(data)?]
+        } else if data.starts_with(b"GIF8") {
+            vec![read_gif(data)?]
+        } else if data.starts_with(b"II*\0") || data.starts_with(b"MM\0*") {
+            read_tiff(data)?
+        } else {
+            return Err(unsupported());
+        };
+        Ok(decoded
+            .into_iter()
+            .enumerate()
+            .map(|(page, picture)| Self {
+                width: picture.width,
+                height: picture.height,
                 source: Source::Pixels {
-                    gray: png.color == PngColor::Gray,
-                    pixels: png.pixels,
-                    alpha: png.alpha,
+                    gray: picture.color == PngColor::Gray,
+                    pixels: picture.pixels,
+                    alpha: picture.alpha,
                 },
-                fingerprint: hash,
-            });
-        }
-        Err(unsupported())
+                // Each page of a file is a picture of its own.
+                fingerprint: hash.wrapping_add(page as u64),
+            })
+            .collect())
     }
 
     pub fn width(&self) -> u32 {

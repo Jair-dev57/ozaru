@@ -144,7 +144,8 @@ fn orientation_matrix(orientation: u16, x: f64, y: f64, w: f64, h: f64) -> [f64;
     }
 }
 
-/// Makes a PDF with a page for each of `files`, JPEG or PNG files.
+/// Makes a PDF with a page for each of `files`, JPEG, PNG, BMP, GIF or TIFF
+/// files; a TIFF of several pages gives a page for each.
 ///
 /// A JPEG that its Exif tag says is turned is drawn turned. A picture that is
 /// damaged or of another kind is an error, and nothing is made; so is a list
@@ -157,49 +158,72 @@ pub fn images_to_pdf(files: &[&[u8]], options: &ImagesToPdf) -> Result<Vec<u8>> 
     let mut document = Document::open(&base)?;
     let mut editor = Editor::new(&mut document)?;
     let margin = options.margin.max(0.0);
-    for (index, file) in files.iter().enumerate() {
-        let image = Arc::new(EmbeddedImage::parse(file)?);
-        let orientation = exif_orientation(file);
-        let turned = orientation >= 5;
-        let (pixels_w, pixels_h) = if turned {
-            (f64::from(image.height()), f64::from(image.width()))
-        } else {
-            (f64::from(image.width()), f64::from(image.height()))
-        };
-        let (page_w, page_h, x, y, w, h) = match options.size {
-            PageSize::Image { dpi } => {
-                let scale = if dpi.is_finite() && dpi > 0.0 {
-                    72.0 / dpi
-                } else {
-                    1.0
-                };
-                let (w, h) = (pixels_w * scale, pixels_h * scale);
-                (w + 2.0 * margin, h + 2.0 * margin, margin, margin, w, h)
-            }
-            PageSize::Fixed { width, height } => {
-                let (mut width, mut height) = (width.min(height), width.max(height));
-                let landscape = match options.orientation {
-                    Orientation::Auto => pixels_w > pixels_h,
-                    Orientation::Portrait => false,
-                    Orientation::Landscape => true,
-                };
-                if landscape {
-                    std::mem::swap(&mut width, &mut height);
-                }
-                let room_w = (width - 2.0 * margin).max(1.0);
-                let room_h = (height - 2.0 * margin).max(1.0);
-                let scale = (room_w / pixels_w).min(room_h / pixels_h);
-                let (w, h) = (pixels_w * scale, pixels_h * scale);
-                (width, height, (width - w) / 2.0, (height - h) / 2.0, w, h)
-            }
-        };
-        editor.insert_blank_page(index, page_w, page_h)?;
-        let mut canvas = Canvas::new();
-        canvas.save();
-        canvas.transform(orientation_matrix(orientation, x, y, w, h))?;
-        canvas.image(0.0, 0.0, 1.0, 1.0, &image)?;
-        canvas.restore();
-        editor.draw(index, &canvas)?;
+    let mut index = 0;
+    for file in files {
+        for image in EmbeddedImage::parse_all(file)? {
+            add_page(
+                &mut editor,
+                index,
+                Arc::new(image),
+                exif_orientation(file),
+                options,
+                margin,
+            )?;
+            index += 1;
+        }
     }
     editor.save()
+}
+
+// Adds a page at `index` with `image` drawn on it, turned as `orientation`
+// says.
+fn add_page(
+    editor: &mut Editor<'_, '_>,
+    index: usize,
+    image: Arc<EmbeddedImage>,
+    orientation: u16,
+    options: &ImagesToPdf,
+    margin: f64,
+) -> Result<()> {
+    let turned = orientation >= 5;
+    let (pixels_w, pixels_h) = if turned {
+        (f64::from(image.height()), f64::from(image.width()))
+    } else {
+        (f64::from(image.width()), f64::from(image.height()))
+    };
+    let (page_w, page_h, x, y, w, h) = match options.size {
+        PageSize::Image { dpi } => {
+            let scale = if dpi.is_finite() && dpi > 0.0 {
+                72.0 / dpi
+            } else {
+                1.0
+            };
+            let (w, h) = (pixels_w * scale, pixels_h * scale);
+            (w + 2.0 * margin, h + 2.0 * margin, margin, margin, w, h)
+        }
+        PageSize::Fixed { width, height } => {
+            let (mut width, mut height) = (width.min(height), width.max(height));
+            let landscape = match options.orientation {
+                Orientation::Auto => pixels_w > pixels_h,
+                Orientation::Portrait => false,
+                Orientation::Landscape => true,
+            };
+            if landscape {
+                std::mem::swap(&mut width, &mut height);
+            }
+            let room_w = (width - 2.0 * margin).max(1.0);
+            let room_h = (height - 2.0 * margin).max(1.0);
+            let scale = (room_w / pixels_w).min(room_h / pixels_h);
+            let (w, h) = (pixels_w * scale, pixels_h * scale);
+            (width, height, (width - w) / 2.0, (height - h) / 2.0, w, h)
+        }
+    };
+    editor.insert_blank_page(index, page_w, page_h)?;
+    let mut canvas = Canvas::new();
+    canvas.save();
+    canvas.transform(orientation_matrix(orientation, x, y, w, h))?;
+    canvas.image(0.0, 0.0, 1.0, 1.0, &image)?;
+    canvas.restore();
+    editor.draw(index, &canvas)?;
+    Ok(())
 }
