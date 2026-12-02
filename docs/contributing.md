@@ -92,7 +92,9 @@ Pushing to `main` doesn't publish anything. Releases group several changes:
 5. Create and push the tag, for example `git tag v0.1.1 && git push origin v0.1.1`.
 6. Merge `main` back into `develop`.
 
-The tag starts the workflow that publishes to PyPI.
+The tag starts the workflow that publishes to PyPI. Don't push other branches while it runs: more runs crowd the
+macOS runners. If GitHub cancels a job waiting for a runner, the `Retry cancelled jobs` workflow runs it again (up
+to twice); a job that fails on its own is never retried.
 
 A fix of something already published is a `hotfix/<name>` branch from `main`: merge it into `main`, tag the new
 version as above, and merge `main` into `develop` too.
