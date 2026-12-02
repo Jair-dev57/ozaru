@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.13.4
+
+- `render_page` draws mesh gradients, the shading types 4 to 7: free-form and lattice triangle meshes, and Coons
+  and tensor-product patches, with colors given or through a function, patches that share their edges, and data
+  of any size of bits. Patches are cut finer where they are larger on the page. On a page with every type, ozaru
+  is 1.2 of 255 from Poppler on average, closer than Ghostscript is (1.95); the meshes Cairo writes (Inkscape,
+  GTK) are 0.56 from it. Every vertex and patch starts on a byte, as Poppler and Ghostscript read them (MuPDF
+  reads them otherwise).
+
+### OZARU ENGINE
+
+- `render::mesh` (reading the four types, tessellating patches, painting triangles as PostScript fills: every
+  pixel they touch); `read_shading` reads shadings of every type.
+
 ## 0.13.3
 
 - JPEG 2000 is read by a decoder written for ozaru: `render_page` draws the JPEG 2000 images of a page (common in

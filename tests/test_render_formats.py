@@ -99,3 +99,13 @@ def test_render_pages_errors(tmp_path):
         ozaru.render_pages(PDF, file)
     with pytest.raises(IndexError):
         ozaru.render_pages(PDF, tmp_path / "x", pages=[99])
+
+
+def test_mesh_gradients_are_drawn():
+    meshes = Path(__file__).parent.parent / "crates/engine/tests/files/meshes/shadings-mesh.pdf"
+    pgm = ozaru.render_page(meshes, 1, format="pnm", gray=True)
+    header = b"P5\n300 300\n255\n"
+    assert pgm.startswith(header)
+    painted = sum(1 for v in pgm[len(header) :] if v < 250)
+    # Most of the page is covered by the meshes.
+    assert painted > 300 * 300 // 3
