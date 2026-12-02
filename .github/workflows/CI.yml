@@ -5,18 +5,13 @@
 #
 name: CI
 
+# The wheels are built and tested for a tag, which publishes them: the engine's
+# tests (Engine) already run on every branch, so building them again on main
+# only made each release wait twice for GitHub's few macOS arm64 runners.
 on:
   push:
-    branches:
-      - main
-      - master
     tags:
       - '*'
-    paths-ignore:
-      - docs/**
-      - mkdocs.yml
-      - '**.md'
-      - crates/**
   pull_request:
     paths-ignore:
       - docs/**
