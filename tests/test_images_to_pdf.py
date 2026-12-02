@@ -1,0 +1,91 @@
+"""Pictures to PDF."""
+
+from pathlib import Path
+
+import pytest
+
+import ozaru
+
+IMAGES = Path(__file__).parent.parent / "crates/engine/tests/files/images"
+JPEG = IMAGES / "quadrants.jpg"
+PNG = IMAGES / "quadrants.png"
+
+
+def sizes(path):
+    return [(p.x1 - p.x0, p.y1 - p.y0) if hasattr(p, "x0") else (p.width, p.height) for p in ozaru.page_info(path)]
+
+
+def test_a_page_for_each_picture(tmp_path):
+    out = tmp_path / "out.pdf"
+    ozaru.images_to_pdf([JPEG, PNG, str(JPEG)], out)
+    assert ozaru.page_count(out) == 3
+    assert sizes(out) == [(32.0, 16.0)] * 3
+    # The pictures are images of the pages.
+    assert [i.page for i in ozaru.extract_images(out)] == [1, 2, 3]
+
+
+def test_bytes_and_paths_are_the_same(tmp_path):
+    ozaru.images_to_pdf([JPEG.read_bytes()], tmp_path / "a.pdf")
+    ozaru.images_to_pdf([JPEG], tmp_path / "b.pdf")
+    assert (tmp_path / "a.pdf").read_bytes() == (tmp_path / "b.pdf").read_bytes()
+
+
+def test_a_jpeg_is_not_recompressed(tmp_path):
+    out = tmp_path / "out.pdf"
+    ozaru.images_to_pdf([JPEG], out)
+    image = ozaru.extract_images(out)[0]
+    assert image.format == "jpeg" and image.data == JPEG.read_bytes()
+
+
+def test_paper_sizes_margin_and_orientation(tmp_path):
+    out = tmp_path / "out.pdf"
+    ozaru.images_to_pdf([PNG], out, page_size="a4", margin=20)
+    assert sizes(out) == [(842.0, 595.0)]
+    ozaru.images_to_pdf([PNG], out, page_size="A4", orientation="portrait")
+    assert sizes(out) == [(595.0, 842.0)]
+    ozaru.images_to_pdf([PNG], out, page_size=(200, 100))
+    assert sizes(out) == [(200.0, 100.0)]
+    ozaru.images_to_pdf([PNG], out, dpi=144, margin=4)
+    assert sizes(out) == [(24.0, 16.0)]
+
+
+def test_rendered_page_shows_the_picture(tmp_path):
+    out = tmp_path / "out.pdf"
+    ozaru.images_to_pdf([PNG], out, page_size="letter")
+    png = ozaru.render_page(out, 1)
+    assert png.startswith(b"\x89PNG")
+
+
+def test_errors_say_which_picture(tmp_path):
+    out = tmp_path / "out.pdf"
+    with pytest.raises(ValueError, match="Picture 2 isn't a JPEG or PNG"):
+        ozaru.images_to_pdf([PNG, b"not a picture"], out)
+    with pytest.raises(ValueError, match="damaged"):
+        ozaru.images_to_pdf([PNG.read_bytes()[:30]], out)
+    with pytest.raises(ValueError, match="no pictures"):
+        ozaru.images_to_pdf([], out)
+    with pytest.raises(FileNotFoundError):
+        ozaru.images_to_pdf([tmp_path / "missing.png"], out)
+    with pytest.raises(ValueError, match="paper size"):
+        ozaru.images_to_pdf([PNG], out, page_size="a9")
+    with pytest.raises(ValueError, match="orientation"):
+        ozaru.images_to_pdf([PNG], out, orientation="sideways")
+    with pytest.raises(ValueError, match="margin"):
+        ozaru.images_to_pdf([PNG], out, margin=-1)
+    assert not out.exists()
+
+
+def test_command(tmp_path):
+    import subprocess
+    import sys
+
+    out = tmp_path / "out.pdf"
+    run = subprocess.run(
+        [sys.executable, "-m", "ozaru", "images-to-pdf", str(JPEG), str(PNG), "-o", str(out), "--page-size", "letter", "--margin", "10"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert run.stdout.strip() == str(out)
+    assert ozaru.page_count(out) == 2
+    assert sizes(out) == [(792.0, 612.0)] * 2

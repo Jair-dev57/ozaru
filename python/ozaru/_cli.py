@@ -455,6 +455,22 @@ def _merge(args: argparse.Namespace) -> None:
     print(args.output)
 
 
+def _images_to_pdf(args: argparse.Namespace) -> None:
+    size: Any = args.page_size
+    if "x" in size.lower() and size.lower()[0].isdigit():
+        width, _, height = size.lower().partition("x")
+        size = (float(width), float(height))
+    _native.images_to_pdf(
+        [_source(file) for file in args.files],
+        args.output,
+        page_size=size,
+        margin=args.margin,
+        dpi=args.dpi,
+        orientation=args.orientation,
+    )
+    print(args.output)
+
+
 def _insert(args: argparse.Namespace) -> None:
     pdf = _native.open(_source(args.file), password=args.password)
     pdf.insert_pages(args.output, _source(args.source), at=args.at, pages=args.source_pages)
@@ -567,6 +583,18 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("--pages-per-file", type=int, default=1)
     sub = command("merge", "join PDFs, in order, into one", _merge, many=True)
     sub.add_argument("-o", "--output", required=True)
+    sub = commands.add_parser(
+        "images-to-pdf",
+        help="make a PDF with a page for each picture (JPEG or PNG)",
+        description="make a PDF with a page for each picture (JPEG or PNG)",
+    )
+    sub.add_argument("files", nargs="+", metavar="IMAGE")
+    sub.add_argument("-o", "--output", required=True)
+    sub.add_argument("--page-size", default="image", help='"image" (default), a paper such as a4 or letter, or WIDTHxHEIGHT in points')
+    sub.add_argument("--margin", type=float, default=0.0, help="points around the picture")
+    sub.add_argument("--dpi", type=float, default=72.0, help="pixels per inch when the page is as big as the picture")
+    sub.add_argument("--orientation", choices=["auto", "portrait", "landscape"], default="auto")
+    sub.set_defaults(run=_images_to_pdf)
     sub = command("insert", "put pages of another PDF into a PDF", _insert)
     sub.add_argument("source", metavar="SOURCE", help="the PDF the pages come from")
     sub.add_argument("-o", "--output", required=True)

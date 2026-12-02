@@ -315,3 +315,10 @@ path = "fuzz_targets/compare.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "images_pdf"
+path = "fuzz_targets/images_pdf.rs"
+test = false
+doc = false
+bench = false

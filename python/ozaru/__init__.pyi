@@ -1429,6 +1429,26 @@ def add_blank_page(
     incremental: bool = False,
 ) -> None: ...
 
+def images_to_pdf(
+    images: Sequence[PdfSource],
+    output: str | PathLike[str],
+    *,
+    page_size: str | tuple[float, float] | None = None,
+    margin: float = 0.0,
+    dpi: float = 72.0,
+    orientation: Literal["auto", "portrait", "landscape"] = "auto",
+) -> None:
+    """Make a PDF with a page for each picture (JPEG or PNG files, or their bytes).
+
+    `page_size` is `"image"` (the default: each page as big as its picture at `dpi`
+    pixels per inch), the name of a paper (`"a4"`, `"letter"`, `"legal"`, `"a3"`...) or
+    `(width, height)` in points. On a paper the picture is scaled to fit inside `margin`
+    points and centered, and the page is turned to the shape of the picture unless
+    `orientation` is `"portrait"` or `"landscape"`. A JPEG that says it is turned is
+    drawn upright.
+    """
+    ...
+
 def extract_spans(path: PdfSource, *, password: str | None = None) -> list[Span]: ...
 def extract_lines(path: PdfSource, *, password: str | None = None) -> list[TextLine]:
     """Return every line of text of the PDF, page by page, with its size and font."""
