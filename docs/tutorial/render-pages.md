@@ -1,6 +1,6 @@
 # Draw a page as an image
 
-`ozaru.render_page` draws a page of a PDF as a PNG image:
+`ozaru.render_page` draws a page of a PDF as a picture, PNG by default:
 
 ```python
 --8<-- "docs_src/render_page.py"
@@ -27,6 +27,46 @@ at scale 1 and 1191 by 1684 at scale 2.
 The image is of the page as a viewer shows it: its crop box, turned by the
 rotation the page has. A scale that would make an image of more than 256 MB
 raises a `ValueError`: use a smaller one.
+
+Or by dots per inch, which is what printers and scanners count: `dpi=300` is `scale=300/72`. The dots per
+inch go into the file, so other programs show it at its size.
+
+## Formats, gray and transparency
+
+```python
+ozaru.render_page("report.pdf", 1, format="jpeg", quality=85, dpi=150)   # JPEG, smaller
+ozaru.render_page("report.pdf", 1, format="tiff", gray=True, dpi=300)    # a gray TIFF for archives
+ozaru.render_page("report.pdf", 1, alpha=True)                           # PNG with transparent paper
+```
+
+`format` is `"png"`, `"jpeg"` (with `quality` from 1 to 100), `"bmp"`, `"pnm"` (PPM, or PGM in gray) or
+`"tiff"`. All are written by ozaru, the JPEG with its own encoder. `gray=True` gives shades of gray; `alpha=True`
+leaves the paper transparent, so a page with a logo can go over something else (PNG and TIFF keep it; the other
+formats are painted on white).
+
+## Only a part of the page
+
+`clip=(x0, y0, x1, y1)` draws only that box, in points from the top left corner of the page, as the boxes of words
+and regions are measured. Only that part is drawn, so it is fast even at a large scale:
+
+```python
+table = next(r for r in ozaru.extract_regions("report.pdf") if r.kind == "table")
+png = ozaru.render_page("report.pdf", table.page, clip=table.bbox, dpi=200)
+```
+
+## Many pages at once
+
+`ozaru.render_pages` draws every page (or `pages=[...]`) to files in a folder, several at the same time, one for
+each core of the computer, and returns their paths in the order of the pages:
+
+```python
+paths = ozaru.render_pages("catalog.pdf", "pictures", format="jpeg", dpi=100)
+# [PosixPath('pictures/page-1.jpg'), PosixPath('pictures/page-2.jpg'), ...]
+```
+
+On a 34 page catalog at 100 dots per inch in JPEG it takes 0.11 seconds on a computer of 12 cores, and drawing them
+one by one, 0.6 (PyMuPDF takes 0.7). From the terminal: `uvx ozaru render-pages catalog.pdf -o pictures --format
+jpeg --dpi 100`, and `uvx ozaru render report.pdf 1 -o page.jpg` for one page (the extension says the format).
 
 ## What is drawn
 

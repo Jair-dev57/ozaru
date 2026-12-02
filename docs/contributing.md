@@ -85,16 +85,18 @@ If a change affects users, the same commit also updates:
 
 Pushing to `main` doesn't publish anything. Releases group several changes:
 
-1. Create `release/X.Y.Z` from `develop`.
-2. Set the new version in `Cargo.toml` and move the **Unreleased** changelog entries under it.
-3. Commit and push, then wait for CI to pass.
-4. Merge the branch into `main` with `--no-ff`, push `main` and wait for its CI.
-5. Create and push the tag, for example `git tag v0.1.1 && git push origin v0.1.1`.
-6. Merge `main` back into `develop`.
+1. Wait for the CI of `develop` to pass, then create `release/X.Y.Z` from it.
+2. Set the new version in `Cargo.toml` and move the **Unreleased** changelog entries under it, and push it (if
+   only the version changed, there is nothing new for CI to check).
+3. Merge the branch into `main` with `--no-ff` and push `main`.
+4. Create and push the tag, for example `git tag v0.1.1 && git push origin v0.1.1`. Its CI builds the wheels for
+   every platform, tests each on its platform, and publishes them only if all pass.
+5. Merge `main` back into `develop`, and delete the release branch.
 
 The tag starts the workflow that publishes to PyPI. Don't push other branches while it runs: more runs crowd the
 macOS runners. If GitHub cancels a job waiting for a runner, the `Retry cancelled jobs` workflow runs it again (up
-to twice); a job that fails on its own is never retried.
+to twice), when the run ends and every 15 minutes (GitHub doesn't tell it when a tag's run ends); a job that
+fails on its own is never retried.
 
 A fix of something already published is a `hotfix/<name>` branch from `main`: merge it into `main`, tag the new
 version as above, and merge `main` into `develop` too.

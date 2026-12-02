@@ -30,7 +30,9 @@ mod ozaru {
     };
     use ozaru_engine::fonts::StandardFont;
     use ozaru_engine::images::{ImageFormat, document_images};
-    use ozaru_engine::render::{RenderOptions, render_page as draw_page};
+    use ozaru_engine::render::{
+        PictureFormat, PictureOptions, RenderOptions, render_page as draw_page,
+    };
     use ozaru_engine::text::{
         PageProblem, RegionKind, TableStrategy, TextBlock, document_blocks,
         document_blocks_colored, document_markdown, document_structure, document_tables,
@@ -1914,27 +1916,121 @@ def saslprep(text):
         Ok(())
     }
 
-    // Page `number` of the document, drawn as a PNG file, and whether the page
-    // is damaged.
-    fn draw_one_page(
-        data: &[u8],
-        password: Option<&[Vec<u8>]>,
-        number: i64,
+    // How pages are drawn and saved, read from the arguments of Python.
+    #[derive(Clone, Copy)]
+    struct Drawing {
         scale: f64,
         annotations: bool,
+        // From the top left of the visible area, as boxes of words are.
+        clip: Option<(f64, f64, f64, f64)>,
+        transparent: bool,
+        picture: PictureOptions,
+    }
+
+    impl Drawing {
+        #[allow(clippy::too_many_arguments)]
+        fn read(
+            scale: f64,
+            dpi: Option<f64>,
+            format: &str,
+            quality: i64,
+            gray: bool,
+            alpha: bool,
+            clip: Option<(f64, f64, f64, f64)>,
+            annotations: bool,
+        ) -> PyResult<Self> {
+            let scale = match dpi {
+                Some(dpi) if dpi.is_finite() && dpi > 0.0 => dpi / 72.0,
+                Some(dpi) => {
+                    return Err(PyValueError::new_err(format!(
+                        "dpi must be a positive number, not {dpi}"
+                    )));
+                }
+                None => scale,
+            };
+            if !scale.is_finite() || scale <= 0.0 {
+                return Err(PyValueError::new_err(format!(
+                    "The scale must be a positive number, not {scale}"
+                )));
+            }
+            if !(1..=100).contains(&quality) {
+                return Err(PyValueError::new_err(format!(
+                    "quality goes from 1 to 100, not {quality}"
+                )));
+            }
+            let format = match format.to_ascii_lowercase().as_str() {
+                "png" => PictureFormat::Png,
+                "jpeg" | "jpg" => PictureFormat::Jpeg(quality as u8),
+                "bmp" => PictureFormat::Bmp,
+                "pnm" | "ppm" | "pgm" => PictureFormat::Pnm,
+                "tiff" | "tif" => PictureFormat::Tiff,
+                other => {
+                    return Err(PyValueError::new_err(format!(
+                        "format is \"png\", \"jpeg\", \"bmp\", \"pnm\" or \"tiff\", not {other:?}"
+                    )));
+                }
+            };
+            if let Some((x0, y0, x1, y1)) = clip
+                && !(x1 > x0 && y1 > y0 && [x0, y0, x1, y1].iter().all(|v| v.is_finite()))
+            {
+                return Err(PyValueError::new_err(
+                    "clip is (x0, y0, x1, y1) with x1 > x0 and y1 > y0",
+                ));
+            }
+            let dpi = (scale * 72.0).round().clamp(1.0, 65_535.0) as u16;
+            Ok(Self {
+                scale,
+                annotations,
+                clip,
+                transparent: alpha,
+                picture: PictureOptions {
+                    format,
+                    gray,
+                    alpha,
+                    dpi: Some(dpi),
+                    ..PictureOptions::default()
+                },
+            })
+        }
+
+        // The extension of the files it makes.
+        fn extension(&self) -> &'static str {
+            match self.picture.format {
+                PictureFormat::Png => "png",
+                PictureFormat::Jpeg(_) => "jpg",
+                PictureFormat::Bmp => "bmp",
+                PictureFormat::Pnm if self.picture.gray => "pgm",
+                PictureFormat::Pnm => "ppm",
+                PictureFormat::Tiff => "tif",
+            }
+        }
+    }
+
+    // Page `index` of `document` drawn and saved as `drawing` says, and whether
+    // the page is damaged. `number` is how the caller counts it, for messages.
+    fn draw_page_of(
+        document: &mut Document<'_>,
+        index: usize,
+        number: i64,
+        drawing: &Drawing,
     ) -> PyResult<(Vec<u8>, bool)> {
-        let mut document = unlocked_document(data, password)?;
-        let index = page_indexes(Some(vec![number]), document.page_count())?[0];
         let page = document
             .page(index)
             .cloned()
             .ok_or_else(|| PyIndexError::new_err(format!("There is no page {number}")))?;
         let limits = document.limits();
+        let area = page.crop_box();
+        let clip = drawing.clip.map(|(x0, y0, x1, y1)| {
+            Rectangle::new(area.left + x0, area.top - y1, area.left + x1, area.top - y0)
+        });
         let options = RenderOptions {
-            scale,
-            annotations,
+            scale: drawing.scale,
+            annotations: drawing.annotations,
+            clip,
+            transparent: drawing.transparent,
             ..RenderOptions::default()
         };
+        let scale = drawing.scale;
         let pixmap =
             draw_page(document.resolver(), &page, &options, limits).map_err(|error| match error
                 .kind()
@@ -1942,36 +2038,64 @@ def saslprep(text):
                 EngineError::LimitExceeded(_) => PyValueError::new_err(format!(
                     "Page {number} would be too large to draw at scale {scale}: use a smaller scale"
                 )),
+                EngineError::InvalidBox => {
+                    PyValueError::new_err(format!("The clip is outside page {number}"))
+                }
                 _ => PyValueError::new_err(format!("Could not draw page {number}: {error}")),
             })?;
-        Ok((pixmap.to_png_level([255, 255, 255], 1), page.is_damaged()))
+        let file = pixmap.encode(&drawing.picture).ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "Page {number} is too large for a JPEG at scale {scale} (65,535 pixels a side): \
+                 use a smaller scale or another format"
+            ))
+        })?;
+        Ok((file, page.is_damaged()))
     }
 
-    /// Draw a page of the PDF as a PNG image, with `scale` pixels for each
-    /// point: 1 is 72 dots per inch, and 2 is 144. Annotations and form widgets
-    /// are drawn with their appearance unless `annotations` is false.
+    // Page `number` of the document drawn and saved, and whether it is damaged.
+    fn draw_one_page(
+        data: &[u8],
+        password: Option<&[Vec<u8>]>,
+        number: i64,
+        drawing: &Drawing,
+    ) -> PyResult<(Vec<u8>, bool)> {
+        let mut document = unlocked_document(data, password)?;
+        let index = page_indexes(Some(vec![number]), document.page_count())?[0];
+        draw_page_of(&mut document, index, number, drawing)
+    }
+
+    /// Draw a page of the PDF as a picture, with `scale` pixels for each point
+    /// (1 is 72 dots per inch, 2 is 144) or `dpi` dots per inch.
+    ///
+    /// `format` is `"png"` (the default), `"jpeg"` (with `quality` from 1 to
+    /// 100), `"bmp"`, `"pnm"` or `"tiff"`. `gray` draws it in shades of gray;
+    /// `alpha` leaves the paper transparent (in PNG and TIFF). `clip` draws
+    /// only the box `(x0, y0, x1, y1)`, in points from the top left of the
+    /// page, as boxes of words are. Annotations and form widgets are drawn
+    /// unless `annotations` is false.
     #[pyfunction]
-    #[pyo3(signature = (path, page, *, scale = 1.0, annotations = true, password = None))]
+    #[pyo3(signature = (path, page, *, scale = 1.0, dpi = None, format = "png", quality = 85, gray = false, alpha = false, clip = None, annotations = true, password = None))]
+    #[allow(clippy::too_many_arguments)]
     fn render_page<'py>(
         py: Python<'py>,
         path: Source,
         page: i64,
         scale: f64,
+        dpi: Option<f64>,
+        format: &str,
+        quality: i64,
+        gray: bool,
+        alpha: bool,
+        clip: Option<(f64, f64, f64, f64)>,
         annotations: bool,
         password: Option<String>,
     ) -> PyResult<Bound<'py, PyBytes>> {
-        if !scale.is_finite() || scale <= 0.0 {
-            return Err(PyValueError::new_err(format!(
-                "The scale must be a positive number, not {scale}"
-            )));
-        }
+        let drawing = Drawing::read(scale, dpi, format, quality, gray, alpha, clip, annotations)?;
         let password = password_candidates(py, password)?;
-        let (png, damaged) = py.detach(|| {
+        let (file, damaged) = py.detach(|| {
             let data = path.load()?;
-            in_new_thread(move || {
-                draw_one_page(&data, password.as_deref(), page, scale, annotations)
-            })
-            .unwrap_or_else(|_| Err(damaged()))
+            in_new_thread(move || draw_one_page(&data, password.as_deref(), page, &drawing))
+                .unwrap_or_else(|_| Err(damaged()))
         })?;
         if damaged {
             let reason = "the page is damaged, so it was drawn empty";
@@ -1982,7 +2106,116 @@ def saslprep(text):
                 reason,
             )?;
         }
-        Ok(PyBytes::new(py, &png))
+        Ok(PyBytes::new(py, &file))
+    }
+
+    /// Draw pages of the PDF (all of them, or `pages`, counted from 1) as
+    /// picture files in `folder`, several at once, and return their paths in
+    /// the order of the pages. They are named `page-1.png`, `page-2.png`...
+    /// (with `prefix` instead of `page`). The other arguments are those of
+    /// `render_page`.
+    #[pyfunction]
+    #[pyo3(signature = (path, folder, *, pages = None, scale = 1.0, dpi = None, format = "png", quality = 85, gray = false, alpha = false, annotations = true, prefix = "page", password = None))]
+    #[allow(clippy::too_many_arguments)]
+    fn render_pages(
+        py: Python<'_>,
+        path: Source,
+        folder: PathBuf,
+        pages: Option<Vec<i64>>,
+        scale: f64,
+        dpi: Option<f64>,
+        format: &str,
+        quality: i64,
+        gray: bool,
+        alpha: bool,
+        annotations: bool,
+        prefix: &str,
+        password: Option<String>,
+    ) -> PyResult<Vec<PathBuf>> {
+        let drawing = Drawing::read(scale, dpi, format, quality, gray, alpha, None, annotations)?;
+        if prefix.contains(['/', '\\']) || prefix.is_empty() {
+            return Err(PyValueError::new_err(
+                "prefix is the start of the file names, without folders",
+            ));
+        }
+        let password = password_candidates(py, password)?;
+        let prefix = prefix.to_string();
+        let (paths, damaged) = py.detach(|| {
+            let data = path.load()?;
+            if folder.exists() && !folder.is_dir() {
+                return Err(PyValueError::new_err(format!(
+                    "{} is a file, not a folder",
+                    folder.display()
+                )));
+            }
+            fs::create_dir_all(&folder).map_err(|e| io_error(e, &folder, "create"))?;
+            let count = unlocked_document(&data, password.as_deref())?.page_count();
+            let indexes = page_indexes(pages, count)?;
+            let workers = std::thread::available_parallelism()
+                .map_or(1, |n| n.get())
+                .min(indexes.len())
+                .max(1);
+            let next = std::sync::atomic::AtomicUsize::new(0);
+            let results: Vec<PyResult<Vec<(usize, PathBuf, bool)>>> = std::thread::scope(|scope| {
+                let handles: Vec<_> = (0..workers)
+                    .map(|_| {
+                        let (data, password, indexes, next, folder, prefix) =
+                            (&data, &password, &indexes, &next, &folder, &prefix);
+                        let drawing = &drawing;
+                        std::thread::Builder::new()
+                            .stack_size(64 << 20)
+                            .spawn_scoped(scope, move || {
+                                let mut document = unlocked_document(data, password.as_deref())?;
+                                let mut done = Vec::new();
+                                loop {
+                                    let at =
+                                        next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                    let Some(&index) = indexes.get(at) else { break };
+                                    let number = index + 1;
+                                    let (file, damaged) =
+                                        draw_page_of(&mut document, index, number as i64, drawing)?;
+                                    let path = folder
+                                        .join(format!("{prefix}-{number}.{}", drawing.extension()));
+                                    write_file(&path, &file)?;
+                                    done.push((at, path, damaged));
+                                }
+                                Ok(done)
+                            })
+                            .expect("a thread starts")
+                    })
+                    .collect();
+                handles
+                    .into_iter()
+                    .map(|handle| handle.join().unwrap_or_else(|_| Err(damaged())))
+                    .collect()
+            });
+            let mut done = Vec::new();
+            for result in results {
+                done.extend(result?);
+            }
+            done.sort_by_key(|(at, _, _)| *at);
+            let damaged: Vec<usize> = done
+                .iter()
+                .filter(|(_, _, damaged)| *damaged)
+                .map(|(at, _, _)| indexes[*at] + 1)
+                .collect();
+            Ok((
+                done.into_iter()
+                    .map(|(_, path, _)| path)
+                    .collect::<Vec<_>>(),
+                damaged,
+            ))
+        })?;
+        let reason = "the page is damaged, so it was drawn empty";
+        for page in damaged {
+            warn_page(
+                py,
+                page,
+                format!("Could not read page {page}: {reason}"),
+                reason,
+            )?;
+        }
+        Ok(paths)
     }
 
     // The document, with the pages at `indexes` turned by `degrees`, saved,
@@ -6143,13 +6376,20 @@ def saslprep(text):
             permissions(py, self.source(), self.password.clone())
         }
 
-        /// Draw page `page`, counted from 1, as a PNG file.
-        #[pyo3(signature = (page, *, scale = 1.0, annotations = true))]
+        /// Draw page `page`, counted from 1, as a picture, as `render_page` does.
+        #[pyo3(signature = (page, *, scale = 1.0, dpi = None, format = "png", quality = 85, gray = false, alpha = false, clip = None, annotations = true))]
+        #[allow(clippy::too_many_arguments)]
         fn render<'py>(
             &self,
             py: Python<'py>,
             page: i64,
             scale: f64,
+            dpi: Option<f64>,
+            format: &str,
+            quality: i64,
+            gray: bool,
+            alpha: bool,
+            clip: Option<(f64, f64, f64, f64)>,
             annotations: bool,
         ) -> PyResult<Bound<'py, PyBytes>> {
             render_page(
@@ -6157,7 +6397,47 @@ def saslprep(text):
                 self.source(),
                 page,
                 scale,
+                dpi,
+                format,
+                quality,
+                gray,
+                alpha,
+                clip,
                 annotations,
+                self.password.clone(),
+            )
+        }
+
+        /// Draw pages as picture files in `folder`, as `render_pages` does.
+        #[pyo3(signature = (folder, *, pages = None, scale = 1.0, dpi = None, format = "png", quality = 85, gray = false, alpha = false, annotations = true, prefix = "page"))]
+        #[allow(clippy::too_many_arguments)]
+        fn render_pages(
+            &self,
+            py: Python<'_>,
+            folder: PathBuf,
+            pages: Option<Vec<i64>>,
+            scale: f64,
+            dpi: Option<f64>,
+            format: &str,
+            quality: i64,
+            gray: bool,
+            alpha: bool,
+            annotations: bool,
+            prefix: &str,
+        ) -> PyResult<Vec<PathBuf>> {
+            render_pages(
+                py,
+                self.source(),
+                folder,
+                pages,
+                scale,
+                dpi,
+                format,
+                quality,
+                gray,
+                alpha,
+                annotations,
+                prefix,
                 self.password.clone(),
             )
         }
@@ -6810,18 +7090,31 @@ def saslprep(text):
             Ok(self.info(py)?.get().rotation)
         }
 
-        /// Draw the page as a PNG file.
-        #[pyo3(signature = (*, scale = 1.0, annotations = true))]
+        /// Draw the page as a picture, as `render_page` does.
+        #[pyo3(signature = (*, scale = 1.0, dpi = None, format = "png", quality = 85, gray = false, alpha = false, clip = None, annotations = true))]
+        #[allow(clippy::too_many_arguments)]
         fn render<'py>(
             &self,
             py: Python<'py>,
             scale: f64,
+            dpi: Option<f64>,
+            format: &str,
+            quality: i64,
+            gray: bool,
+            alpha: bool,
+            clip: Option<(f64, f64, f64, f64)>,
             annotations: bool,
         ) -> PyResult<Bound<'py, PyBytes>> {
             self.document.get().render(
                 py,
                 i64::try_from(self.index + 1).unwrap_or(i64::MAX),
                 scale,
+                dpi,
+                format,
+                quality,
+                gray,
+                alpha,
+                clip,
                 annotations,
             )
         }

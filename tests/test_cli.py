@@ -213,3 +213,14 @@ def test_structure_commands():
     assert headings[0]["level"] == 1 and headings[0]["text"] == "Informe Trimestral"
     regions = json.loads(run("regions", report, "--json").stdout)
     assert [r["kind"] for r in regions][0] == "heading" and "table" in [r["kind"] for r in regions]
+
+
+def test_render_formats(tmp_path):
+    out = tmp_path / "page.jpg"
+    run("render", PDF, 1, "-o", out, "--dpi", "100")
+    assert out.read_bytes() == ozaru.render_page(PDF, 1, dpi=100, format="jpeg")
+    out = tmp_path / "part.png"
+    run("render", PDF, 1, "-o", out, "--clip", "0", "0", "50", "40", "--gray")
+    assert out.read_bytes() == ozaru.render_page(PDF, 1, clip=(0, 0, 50, 40), gray=True)
+    listed = run("render-pages", PDF, "-o", tmp_path / "pages", "--format", "tiff").stdout.decode().split()
+    assert len(listed) == ozaru.page_count(PDF) and listed[0].endswith("page-1.tif")

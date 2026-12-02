@@ -71,6 +71,25 @@ pub fn write_png_level(
     png
 }
 
+/// A PNG with its density: `dpi` dots per inch, in a `pHYs` chunk after the
+/// header (in pixels per meter, as PNG counts it).
+pub fn with_dpi(png: Vec<u8>, dpi: u16) -> Vec<u8> {
+    // The signature and the header chunk: 8 + 4 + 4 + 13 + 4 bytes.
+    let at = 33;
+    if png.len() < at {
+        return png;
+    }
+    let per_meter = (f64::from(dpi) / 0.0254).round() as u32;
+    let mut data = Vec::with_capacity(9);
+    data.extend_from_slice(&per_meter.to_be_bytes());
+    data.extend_from_slice(&per_meter.to_be_bytes());
+    data.push(1);
+    let mut out = png[..at].to_vec();
+    chunk(&mut out, b"pHYs", &data);
+    out.extend_from_slice(&png[at..]);
+    out
+}
+
 fn chunk(png: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
     let length = u32::try_from(data.len()).expect("a chunk is less than 4 GB");
     png.extend_from_slice(&length.to_be_bytes());

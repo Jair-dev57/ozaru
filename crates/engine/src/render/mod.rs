@@ -13,7 +13,7 @@ mod shading;
 mod stroke;
 
 pub use blend::BlendMode;
-pub use canvas::{Clip, Pixmap};
+pub use canvas::{Clip, PictureFormat, PictureOptions, Pixmap};
 pub use glyphs::{GlyphCache, GlyphShape};
 pub use image::{Bitmap, draw_bitmap, jpeg_scale, prepare};
 pub use page::{RenderOptions, page_matrix, render_page};

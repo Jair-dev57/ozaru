@@ -39,7 +39,8 @@ Every command takes `-p PASSWORD` for protected PDFs.
 | `labels FILE` | the label of each page (`i`, `ii`, `1`, `A-1`...) |
 | `attachments FILE [-o FOLDER]` | lists the attached files, or saves them to a folder |
 | `images FILE [-o FOLDER]` | saves the images to a folder (`images` by default) |
-| `render FILE PAGE -o OUT.png [--scale 2] [--no-annotations]` | draws a page; `-o -` writes to the standard output |
+| `render FILE PAGE -o OUT.png [--format png\|jpeg\|bmp\|pnm\|tiff] [--scale 2 \| --dpi 300] [--quality 85] [--gray] [--alpha] [--clip X0 Y0 X1 Y1] [--no-annotations]` | draws a page as a picture, in the format of the extension of OUT unless `--format`; `-o -` writes to the standard output |
+| `render-pages FILE -o FOLDER [--pages 1,3-5] [--prefix page] [--format ...] [--dpi ...] [--gray] [--alpha]` | draws pages as files `page-1.png`... in a folder, several at once |
 | `rotate FILE DEGREES -o OUT.pdf [--pages 1,2]` | turns pages clockwise |
 | `extract-pages FILE PAGES -o OUT.pdf` | saves those pages, in that order, such as `3,1,5-7` |
 | `split FILE -o FOLDER [--pages-per-file N]` | saves each page, or group of pages, as a file |
