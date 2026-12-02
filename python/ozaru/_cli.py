@@ -422,14 +422,39 @@ def _images(args: argparse.Namespace) -> None:
         print("ozaru: no images saved", file=sys.stderr)
 
 
+_FORMATS = {".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".bmp": "bmp", ".ppm": "pnm", ".pgm": "pnm", ".pnm": "pnm", ".tif": "tiff", ".tiff": "tiff"}
+
+
+def _drawing(args: argparse.Namespace) -> dict[str, Any]:
+    """The arguments of drawing pages the commands share."""
+    return {
+        "scale": args.scale,
+        "dpi": args.dpi,
+        "quality": args.quality,
+        "gray": args.gray,
+        "alpha": args.alpha,
+        "annotations": not args.no_annotations,
+    }
+
+
 def _render(args: argparse.Namespace) -> None:
     pdf = _native.open(_source(args.file), password=args.password)
-    png = pdf.render(args.page, scale=args.scale, annotations=not args.no_annotations)
+    # The format is the one asked for, or the one the name of the file says.
+    format = args.format or _FORMATS.get(Path(args.output).suffix.lower(), "png")
+    clip = tuple(args.clip) if args.clip else None
+    picture = pdf.render(args.page, format=format, clip=clip, **_drawing(args))
     if args.output == "-":
-        sys.stdout.buffer.write(png)
+        sys.stdout.buffer.write(picture)
     else:
-        Path(args.output).write_bytes(png)
+        Path(args.output).write_bytes(picture)
         print(args.output)
+
+
+def _render_pages(args: argparse.Namespace) -> None:
+    pdf = _native.open(_source(args.file), password=args.password)
+    paths = pdf.render_pages(args.output, pages=args.pages, format=args.format or "png", prefix=args.prefix, **_drawing(args))
+    for path in paths:
+        print(path)
 
 
 def _rotate(args: argparse.Namespace) -> None:
@@ -566,11 +591,25 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("-o", "--output", help="folder to save them into")
     sub = command("images", "save the images to a folder", _images)
     sub.add_argument("-o", "--output", default="images", help="folder (default: images)")
-    sub = command("render", "draw a page as a PNG file", _render)
+    def drawing_arguments(sub: argparse.ArgumentParser) -> None:
+        sub.add_argument("--format", choices=["png", "jpeg", "bmp", "pnm", "tiff"], help="the kind of picture")
+        sub.add_argument("--scale", type=float, default=1.0, help="pixels per point (default: 1)")
+        sub.add_argument("--dpi", type=float, help="dots per inch, instead of --scale")
+        sub.add_argument("--quality", type=int, default=85, help="of a JPEG, from 1 to 100 (default: 85)")
+        sub.add_argument("--gray", action="store_true", help="in shades of gray")
+        sub.add_argument("--alpha", action="store_true", help="transparent paper (PNG and TIFF)")
+        sub.add_argument("--no-annotations", action="store_true", help="don't draw annotations")
+
+    sub = command("render", "draw a page as a picture (PNG, JPEG, BMP, PNM or TIFF)", _render)
     sub.add_argument("page", type=int, help="page number, from 1")
-    sub.add_argument("-o", "--output", required=True, help="PNG file, or - for stdout")
-    sub.add_argument("--scale", type=float, default=1.0, help="pixels per point (default: 1)")
-    sub.add_argument("--no-annotations", action="store_true", help="don't draw annotations")
+    sub.add_argument("-o", "--output", required=True, help="picture file (its extension gives the format), or - for stdout")
+    sub.add_argument("--clip", type=float, nargs=4, metavar=("X0", "Y0", "X1", "Y1"), help="only this box, in points from the top left")
+    drawing_arguments(sub)
+    sub = command("render-pages", "draw pages as picture files in a folder, several at once", _render_pages)
+    sub.add_argument("-o", "--output", required=True, help="folder")
+    sub.add_argument("--pages", type=_pages, help="only these pages, such as 1,3-5")
+    sub.add_argument("--prefix", default="page", help="start of the file names (default: page)")
+    drawing_arguments(sub)
     sub = command("rotate", "turn pages clockwise", _rotate)
     sub.add_argument("degrees", type=int, help="a multiple of 90")
     sub.add_argument("-o", "--output", required=True)

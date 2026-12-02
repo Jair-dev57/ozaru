@@ -1092,7 +1092,18 @@ class Page:
     def height(self) -> float: ...
     @property
     def rotation(self) -> int: ...
-    def render(self, *, scale: float = 1.0, annotations: bool = True) -> bytes: ...
+    def render(
+        self,
+        *,
+        scale: float = 1.0,
+        dpi: float | None = None,
+        format: Literal["png", "jpeg", "jpg", "bmp", "pnm", "ppm", "pgm", "tiff", "tif"] = "png",
+        quality: int = 85,
+        gray: bool = False,
+        alpha: bool = False,
+        clip: tuple[float, float, float, float] | None = None,
+        annotations: bool = True,
+    ) -> bytes: ...
 
 class Document:
     """A PDF opened once: the bytes are read when it is opened, and the text,
@@ -1155,7 +1166,33 @@ class Document:
     def metadata(self) -> Metadata: ...
     @property
     def permissions(self) -> list[str] | None: ...
-    def render(self, page: int, *, scale: float = 1.0, annotations: bool = True) -> bytes: ...
+    def render(
+        self,
+        page: int,
+        *,
+        scale: float = 1.0,
+        dpi: float | None = None,
+        format: Literal["png", "jpeg", "jpg", "bmp", "pnm", "ppm", "pgm", "tiff", "tif"] = "png",
+        quality: int = 85,
+        gray: bool = False,
+        alpha: bool = False,
+        clip: tuple[float, float, float, float] | None = None,
+        annotations: bool = True,
+    ) -> bytes: ...
+    def render_pages(
+        self,
+        folder: str | PathLike[str],
+        *,
+        pages: Sequence[int] | None = None,
+        scale: float = 1.0,
+        dpi: float | None = None,
+        format: Literal["png", "jpeg", "jpg", "bmp", "pnm", "ppm", "pgm", "tiff", "tif"] = "png",
+        quality: int = 85,
+        gray: bool = False,
+        alpha: bool = False,
+        annotations: bool = True,
+        prefix: str = "page",
+    ) -> list[Path]: ...
     def save(self, output: str | PathLike[str]) -> None: ...
     def rotate(
         self,
@@ -1614,12 +1651,41 @@ def render_page(
     page: int,
     *,
     scale: float = 1.0,
+    dpi: float | None = None,
+    format: Literal["png", "jpeg", "jpg", "bmp", "pnm", "ppm", "pgm", "tiff", "tif"] = "png",
+    quality: int = 85,
+    gray: bool = False,
+    alpha: bool = False,
+    clip: tuple[float, float, float, float] | None = None,
     annotations: bool = True,
     password: str | None = None,
 ) -> bytes:
-    """Draw a page of the PDF as a PNG image, with `scale` pixels for each point.
+    """Draw a page of the PDF as a picture, with `scale` pixels for each point (1 is 72 dots
+    per inch) or `dpi` dots per inch.
 
-    Annotations and form widgets are drawn unless `annotations` is false."""
+    `format` is `"png"`, `"jpeg"` (with `quality` from 1 to 100), `"bmp"`, `"pnm"` or `"tiff"`.
+    `gray` draws shades of gray; `alpha` leaves the paper transparent (PNG and TIFF). `clip`
+    draws only the box `(x0, y0, x1, y1)`, in points from the top left of the page. Annotations
+    and form widgets are drawn unless `annotations` is false."""
+    ...
+
+def render_pages(
+    path: PdfSource,
+    folder: str | PathLike[str],
+    *,
+    pages: Sequence[int] | None = None,
+    scale: float = 1.0,
+    dpi: float | None = None,
+    format: Literal["png", "jpeg", "jpg", "bmp", "pnm", "ppm", "pgm", "tiff", "tif"] = "png",
+    quality: int = 85,
+    gray: bool = False,
+    alpha: bool = False,
+    annotations: bool = True,
+    prefix: str = "page",
+    password: str | None = None,
+) -> list[Path]:
+    """Draw pages of the PDF (all, or `pages`) as files `page-1.png`, `page-2.png`... in
+    `folder`, several at once, and return their paths in the order of the pages."""
     ...
 
 def rotate(
