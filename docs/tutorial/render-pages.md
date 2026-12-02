@@ -84,8 +84,9 @@ The fonts are the ones embedded in the PDF: TrueType, CFF, Type 1 and Type 3
 fonts, simple and composite. A font that isn't embedded, such as Helvetica, is
 drawn with a font of similar shape and the same measures.
 
-A few things are left out for now, and listed in [Limitations](../reference/limitations.md):
-mesh gradients.
+Gradients of every kind are drawn: axial, radial and function-based, and the meshes of triangles and of
+Coons and tensor-product patches that Illustrator, Inkscape, LibreOffice and Cairo write. What is left out is
+listed in [Limitations](../reference/limitations.md).
 
 ## Protected and damaged PDFs
 

@@ -1,5 +1,6 @@
 use super::blend::BlendMode;
 use super::canvas::{Clip, Pixmap};
+use super::mesh::{Layout, Mesh, paint_mesh, read_mesh};
 use super::raster::{IRect, Mask};
 use crate::base::Limits;
 use crate::content::Matrix;
@@ -33,6 +34,13 @@ enum Kind {
         extend: (bool, bool),
         colors: Vec<[u8; 3]>,
     },
+    /// Triangles and patches (types 4 to 7), with their colors as red, green
+    /// and blue, or, with a function, as its input: then the colors it gives
+    /// along its domain.
+    Mesh {
+        mesh: Mesh,
+        function: Option<(Vec<[u8; 3]>, [f64; 2])>,
+    },
 }
 
 /// A shading (ISO 32000-2, section 8.7.4), read to give the color at any point
@@ -59,8 +67,8 @@ fn numbers(entry: Option<&Object>, resolver: &mut Resolver<'_>) -> Option<Vec<f6
     )
 }
 
-/// Reads the shading `entry`: types 1, 2 and 3. `None` for the others, meshes
-/// that are not read yet, and for shadings that are damaged.
+/// Reads the shading `entry`, of any of the seven types. `None` for shadings
+/// that are damaged, or in color spaces that can't be read.
 pub fn read_shading(
     resolver: &mut Resolver<'_>,
     entry: &Object,
@@ -70,7 +78,10 @@ pub fn read_shading(
         Object::Reference(id) => resolver.resolve(*id).ok()?.as_ref().clone(),
         other => other.clone(),
     };
-    let dictionary = object.as_dictionary()?.clone();
+    let dictionary = match object.as_stream() {
+        Some(stream) => stream.dictionary().clone(),
+        None => object.as_dictionary()?.clone(),
+    };
     let kind = dictionary.get("ShadingType")?.as_integer()?;
     let space_entry = dictionary.get("ColorSpace")?;
     let space = read_color_space(resolver, space_entry)?;
@@ -157,6 +168,49 @@ pub fn read_shading(
                     colors,
                 }
             }
+        }
+        4..=7 => {
+            // The data of the mesh is the stream's.
+            let Object::Reference(id) = entry else {
+                return None;
+            };
+            let data = resolver.stream_data(*id).ok()?.data;
+            let integer = |key: &str| {
+                dictionary
+                    .get(key)
+                    .and_then(Object::as_integer)
+                    .and_then(|v| u32::try_from(v).ok())
+            };
+            let values = if functions.is_empty() {
+                space.components()
+            } else {
+                1
+            };
+            let layout = Layout {
+                kind,
+                bits_per_flag: integer("BitsPerFlag").unwrap_or(8),
+                bits_per_coordinate: integer("BitsPerCoordinate")?,
+                bits_per_component: integer("BitsPerComponent")?,
+                decode: numbers(dictionary.get("Decode"), resolver)?,
+                values,
+                vertices_per_row: integer("VerticesPerRow").unwrap_or(0) as usize,
+            };
+            let with_function = !functions.is_empty();
+            let to_value = |values: &[f64]| -> [f64; 3] {
+                if with_function {
+                    [values[0], 0.0, 0.0]
+                } else {
+                    space.rgb(values).map(f64::from)
+                }
+            };
+            let mesh = read_mesh(&data, &layout, &to_value)?;
+            let function = if with_function {
+                let (t0, t1) = (layout.decode[4], layout.decode[5]);
+                Some((sample_colors(&functions, &space, [t0, t1])?, [t0, t1]))
+            } else {
+                None
+            };
+            Kind::Mesh { mesh, function }
         }
         _ => return None,
     };
@@ -283,6 +337,8 @@ impl Shading {
                 }
                 pick(colors, best?, *extend)
             }
+            // Painted by triangles, not by point.
+            Kind::Mesh { .. } => None,
         }
     }
 }
@@ -325,6 +381,26 @@ pub fn paint_shading(
     .intersect(&clip.rect)
     .intersect(&pixmap.rect());
     let area: IRect = area;
+    if let Kind::Mesh { mesh, function } = &shading.kind {
+        let Some(to_device) = invert(to_shading) else {
+            return;
+        };
+        let color = |value: [f64; 3]| -> [u8; 3] {
+            match function {
+                Some((colors, [t0, t1])) => {
+                    let s = if t1 == t0 {
+                        0.0
+                    } else {
+                        (value[0] - t0) / (t1 - t0)
+                    };
+                    pick(colors, s.clamp(0.0, 1.0), (true, true)).unwrap_or([0, 0, 0])
+                }
+                None => value.map(|v| v.round().clamp(0.0, 255.0) as u8),
+            }
+        };
+        paint_mesh(pixmap, clip, mask, mesh, &to_device, opacity, mode, &color);
+        return;
+    }
     for y in area.y0..area.y1 {
         for x in area.x0..area.x1 {
             let coverage = mask.map_or(255, |m| m.at(x, y));
