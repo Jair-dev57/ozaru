@@ -43,7 +43,7 @@ mod ozaru {
         EmbeddedImage, Encryption, GraphicsMode, ImageMode, ImagesToPdf, LineCap, LineJoin,
         LinkTarget, MarkupKind, NewAnnotation, NewAttachment, NewButton, NewField, NewFieldKind,
         Orientation, PageLabel, PageSize, RANDOM_BYTES, RedactArea, RedactOptions, SanitizeOptions,
-        fill_field, images_to_pdf as engine_images_to_pdf, text_width,
+        SaveOptions, fill_field, images_to_pdf as engine_images_to_pdf, text_width,
     };
     use ozaru_engine::xref::Resolver;
     use ozaru_engine::{Document, OpenOptions};
@@ -5649,6 +5649,51 @@ def saslprep(text):
         })?;
         let counts = total.lock().unwrap_or_else(|p| p.into_inner());
         Ok(*counts)
+    }
+
+    /// Save the PDF smaller (the Python function `ozaru.compress` calls this).
+    /// Returns the size before and after, and the streams compressed, the
+    /// streams compressed again and the objects merged.
+    #[pyfunction]
+    #[pyo3(name = "_compress", signature = (path, output, object_streams, deflate, merge_duplicates, password = None))]
+    fn compress_pdf(
+        py: Python<'_>,
+        path: Source,
+        output: PathBuf,
+        object_streams: Option<bool>,
+        deflate: bool,
+        merge_duplicates: bool,
+        password: Option<String>,
+    ) -> PyResult<[usize; 5]> {
+        let options = SaveOptions {
+            object_streams,
+            compress: deflate,
+            recompress: deflate,
+            merge_duplicates,
+        };
+        let password = password_candidates(py, password)?;
+        let (counts, damaged) = py.detach(|| {
+            let data = path.load()?;
+            let (saved, counts, damaged) = in_new_thread(move || {
+                let mut document = unlocked_document(&data, password.as_deref())?;
+                let damaged = damaged_pages(&document);
+                let mut editor = Editor::new(&mut document).map_err(save_error)?;
+                let (saved, report) = editor.save_with_options(&options).map_err(save_error)?;
+                let counts = [
+                    data.len(),
+                    saved.len(),
+                    report.compressed,
+                    report.recompressed,
+                    report.merged,
+                ];
+                Ok((saved, counts, damaged))
+            })
+            .unwrap_or_else(|_| Err(damaged()))?;
+            write_file(&output, &saved)?;
+            Ok::<_, PyErr>((counts, damaged))
+        })?;
+        warn_damaged(py, &damaged)?;
+        Ok(counts)
     }
 
     /// Compare two PDFs (the Python function `ozaru.compare` calls this). Returns

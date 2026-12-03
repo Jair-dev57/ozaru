@@ -1,0 +1,80 @@
+"""Compressing: saving a PDF smaller, with its pages as they were."""
+
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+import ozaru
+
+FILES = Path(__file__).parent
+PDF = FILES / "factura.pdf"  # three A4 pages
+
+
+def same_pages(a, b):
+    with ozaru.open(a) as first, ozaru.open(b) as second:
+        assert first.page_count == second.page_count
+        assert first.text == second.text
+        for page in range(1, first.page_count + 1):
+            assert first.render(page, scale=0.5) == second.render(page, scale=0.5)
+
+
+def test_compress_keeps_the_pages_and_reports_the_sizes(tmp_path):
+    out = tmp_path / "small.pdf"
+    report = ozaru.compress(PDF, out)
+    assert isinstance(report, ozaru.CompressReport)
+    assert report.size_before == PDF.stat().st_size
+    assert report.size_after == out.stat().st_size
+    assert report.saved == report.size_before - report.size_after
+    assert report.size_after < report.size_before
+    assert 0 < report.ratio < 1
+    assert b"/ObjStm" in out.read_bytes()
+    same_pages(PDF, out)
+
+
+def test_copies_of_the_same_pages_share_their_fonts_and_pictures(tmp_path):
+    twice = tmp_path / "twice.pdf"
+    ozaru.merge([PDF, PDF], twice)
+    out = tmp_path / "small.pdf"
+    report = ozaru.compress(twice, out)
+    assert report.objects_merged > 0
+    alone = ozaru.compress(PDF, tmp_path / "alone.pdf")
+    # The second copy costs much less than the first: mostly its pages.
+    assert report.size_after < alone.size_after * 1.5
+    same_pages(twice, out)
+
+
+def test_the_options_can_be_turned_off(tmp_path):
+    out = tmp_path / "plain.pdf"
+    report = ozaru.compress(PDF, out, object_streams=False, deflate=False, merge_duplicates=False)
+    assert (report.streams_compressed, report.streams_recompressed, report.objects_merged) == (0, 0, 0)
+    assert b"/ObjStm" not in out.read_bytes()
+    same_pages(PDF, out)
+
+    kept = tmp_path / "kept.pdf"
+    ozaru.compress(out, kept, object_streams=None)
+    assert b"/ObjStm" not in kept.read_bytes()
+
+
+def test_a_protected_pdf_needs_its_password(tmp_path):
+    protected = tmp_path / "protected.pdf"
+    ozaru.encrypt(PDF, protected, user_password="secret")
+    with pytest.raises(ozaru.PasswordError):
+        ozaru.compress(protected, tmp_path / "out.pdf")
+    out = tmp_path / "out.pdf"
+    ozaru.compress(protected, out, password="secret")
+    assert b"/Encrypt" not in out.read_bytes()
+    same_pages(PDF, out)
+
+
+def test_the_command(tmp_path):
+    out = tmp_path / "small.pdf"
+    result = subprocess.run(
+        [sys.executable, "-m", "ozaru", "compress", str(PDF), "-o", str(out)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "smaller" in result.stdout
+    same_pages(PDF, out)
