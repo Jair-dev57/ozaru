@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+- `compress` cleans the content of pages (`clean=True`, on by default): the drawing instructions of each page, and of
+  the forms it draws, are written again in their shortest form, without those that change nothing (a color set to
+  the color it already is, a matrix that moves nothing, a state saved and restored with nothing drawn in between,
+  states set where nothing is drawn after them), and a page's content streams become one. The fonts, images and
+  other resources a page lists but doesn't use are left out. The pages MuPDF draws from the result are the same,
+  pixel for pixel, on the 40 files of the tests and 10 real ones. `CompressReport` tells
+  `content_streams_cleaned`, `operations_removed` and `resources_removed`; `ozaru compress --no-clean` leaves the
+  content as it is.
+- Fixed: on a damaged file that refers to objects it doesn't have (a cut file, above all), the objects an edit adds
+  could take their numbers, and the references to the missing ones then pointed at them: the content drawn on one
+  page could appear on another. New objects are now numbered after every number the file refers to.
+
+### OZARU ENGINE
+
+- `writer::clean_content` cleans a content stream and lists the resources it names (`UsedNames`);
+  `Editor::clean_content` cleans the pages and the forms they draw, on every core, and prunes their resources,
+  with a `CleanReport`. Streams the editor writes for it are compressed when saving, on every core, once. Fuzz
+  target `clean_content` (cleaning twice changes nothing), and `compress` cleans too.
+
 ## 0.14.0
 
 - `compress` saves a PDF smaller without changing what its pages show: objects packed into compressed object

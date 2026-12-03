@@ -23,6 +23,11 @@ What it does, all on by default:
   picture embedded twice, the same logo on every page, the pages of a document merged with itself. Pages,
   annotations and form fields are never merged.
 
+- **Clean content** (`clean=True`): the drawing instructions of each page, and of the forms it draws, are
+  written again in their shortest form, without the ones that change nothing (a color set to the color it already
+  is, a state saved and restored with nothing drawn in between); the fonts, images and other resources a page lists
+  but never uses are left out. A page's several content streams become one. Content with errors is left as it is.
+
 Objects nothing points at are always left out, and a damaged file is written repaired. A protected PDF needs its
 `password=` and is saved without it.
 
@@ -31,7 +36,7 @@ invoices, contracts and reports) get a quarter to a half smaller. Files of photo
 pictures are already compressed; making those smaller means lowering the quality of the pictures, which `compress`
 never does.
 
-From the terminal: `uvx ozaru compress catalog.pdf -o small.pdf [--no-deflate] [--keep-duplicates] [--keep-layout]`.
+From the terminal: `uvx ozaru compress catalog.pdf -o small.pdf [--no-deflate] [--keep-duplicates] [--no-clean] [--keep-layout]`.
 
 ## Against PyMuPDF
 
