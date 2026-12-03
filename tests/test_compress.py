@@ -140,3 +140,65 @@ def test_the_command_takes_the_image_options(tmp_path):
         check=True,
     )
     assert out.stat().st_size < source.stat().st_size / 2
+
+
+SANS = FILES.parent / "crates/engine/src/fonts/data/standard/OzaruStdSans-Regular.ttf"
+
+
+def full_font_pdf(tmp_path):
+    """A page of text in a TrueType font embedded whole, as some programs do."""
+    font = SANS.read_bytes()
+    content = b"BT /F1 24 Tf 20 60 Td (Hello, subsets!) Tj ET"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 100] /Contents 4 0 R "
+        b"/Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n%s\nendstream" % (len(content), content),
+        b"<< /Type /Font /Subtype /TrueType /BaseFont /OzaruStdSans /Encoding /WinAnsiEncoding "
+        b"/FontDescriptor 6 0 R >>",
+        b"<< /Type /FontDescriptor /FontName /OzaruStdSans /Flags 32 /FontBBox [-200 -300 1200 1000] "
+        b"/ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 /StemV 80 /FontFile2 7 0 R >>",
+        b"<< /Length %d /Length1 %d >>\nstream\n%s\nendstream" % (len(font), len(font), font),
+    ]
+    data = b"%PDF-1.7\n"
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(data))
+        data += b"%d 0 obj\n%s\nendobj\n" % (number, body)
+    table = len(data)
+    data += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    data += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    data += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, table)
+    out = tmp_path / "full-font.pdf"
+    out.write_bytes(data)
+    return out
+
+
+def test_embedded_fonts_keep_only_the_glyphs_shown(tmp_path):
+    source = full_font_pdf(tmp_path)
+    out = tmp_path / "small.pdf"
+    report = ozaru.compress(source, out)
+    assert report.fonts_subset == 1
+    assert report.font_bytes_saved > 10_000
+    same_pages(source, out)
+    with ozaru.open(out) as pdf:
+        [line] = pdf[0].lines
+        assert line.font[6] == "+" and line.font.endswith("OzaruStdSans")
+
+    whole = ozaru.compress(source, tmp_path / "whole.pdf", subset_fonts=False)
+    assert (whole.fonts_subset, whole.font_bytes_saved) == (0, 0)
+    assert report.size_after < whole.size_after / 2
+
+
+def test_the_command_can_keep_fonts_whole(tmp_path):
+    source = full_font_pdf(tmp_path)
+    small, whole = tmp_path / "small.pdf", tmp_path / "whole.pdf"
+    for out, extra in [(small, []), (whole, ["--no-subset"])]:
+        subprocess.run(
+            [sys.executable, "-m", "ozaru", "compress", str(source), "-o", str(out), *extra],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    assert small.stat().st_size < whole.stat().st_size / 2

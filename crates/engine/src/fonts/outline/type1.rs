@@ -5,10 +5,10 @@ use std::collections::HashMap;
 
 use crate::render::Path;
 
-const EEXEC_KEY: u16 = 55665;
+pub(crate) const EEXEC_KEY: u16 = 55665;
 const CHARSTRING_KEY: u16 = 4330;
 
-fn decrypt(data: &[u8], key: u16, skip: usize) -> Vec<u8> {
+pub(crate) fn decrypt(data: &[u8], key: u16, skip: usize) -> Vec<u8> {
     let mut r = key;
     let mut out = Vec::with_capacity(data.len());
     for &cipher in data {
@@ -22,13 +22,13 @@ fn decrypt(data: &[u8], key: u16, skip: usize) -> Vec<u8> {
     out
 }
 
-fn find(data: &[u8], needle: &[u8]) -> Option<usize> {
+pub(crate) fn find(data: &[u8], needle: &[u8]) -> Option<usize> {
     data.windows(needle.len()).position(|w| w == needle)
 }
 
 // A font file as the PFB format has it: segments after 0x80 headers. PDF
 // streams hold the segments' data, but a PFB is accepted too.
-fn strip_pfb(data: &[u8]) -> Vec<u8> {
+pub(crate) fn strip_pfb(data: &[u8]) -> Vec<u8> {
     if data.first() != Some(&0x80) {
         return data.to_vec();
     }
@@ -151,7 +151,7 @@ fn is_delimiter(b: u8) -> bool {
 }
 
 // The next token: a name with its slash, or a run of other characters.
-fn token<'a>(text: &'a [u8], i: &mut usize) -> Option<&'a [u8]> {
+pub(crate) fn token<'a>(text: &'a [u8], i: &mut usize) -> Option<&'a [u8]> {
     while text.get(*i).is_some_and(|b| b.is_ascii_whitespace()) {
         *i += 1;
     }
@@ -167,7 +167,7 @@ fn token<'a>(text: &'a [u8], i: &mut usize) -> Option<&'a [u8]> {
     Some(&text[start..*i])
 }
 
-fn int(token: &[u8]) -> Option<i64> {
+pub(crate) fn int(token: &[u8]) -> Option<i64> {
     std::str::from_utf8(token).ok()?.parse().ok()
 }
 

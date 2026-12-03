@@ -205,7 +205,7 @@ impl Editor<'_, '_> {
     // The decoded data of stream `id`, or `None` if it isn't a stream or its
     // data can't be decoded whole. Cross-reference and object streams, which
     // a damaged file may point at, aren't content: saving leaves them out.
-    fn decoded(&mut self, id: ObjectId, limits: Limits) -> Result<Option<Vec<u8>>> {
+    pub(super) fn decoded(&mut self, id: ObjectId, limits: Limits) -> Result<Option<Vec<u8>>> {
         let Object::Stream(stream) = self.object(id)? else {
             return Ok(None);
         };

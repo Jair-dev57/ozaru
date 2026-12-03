@@ -40,7 +40,7 @@ mod ozaru {
     };
     use ozaru_engine::writer::{
         AnnotationChanges, AnnotationFilter, AnnotationShape, Canvas, CleanReport, Editor,
-        EmbeddedFont, EmbeddedImage, Encryption, GraphicsMode, ImageMode, ImageOptions,
+        EmbeddedFont, EmbeddedImage, Encryption, FontReport, GraphicsMode, ImageMode, ImageOptions,
         ImageReport, ImagesToPdf, LineCap, LineJoin, LinkTarget, MarkupKind, NewAnnotation,
         NewAttachment, NewButton, NewField, NewFieldKind, Orientation, PageLabel, PageSize,
         RANDOM_BYTES, RedactArea, RedactOptions, SanitizeOptions, SaveOptions, fill_field,
@@ -5657,7 +5657,7 @@ def saslprep(text):
     /// compressed again, the objects merged, and the content streams cleaned,
     /// operations removed and resources removed.
     #[pyfunction]
-    #[pyo3(name = "_compress", signature = (path, output, object_streams, deflate, merge_duplicates, clean, max_dpi, jpeg_quality, password = None))]
+    #[pyo3(name = "_compress", signature = (path, output, object_streams, deflate, merge_duplicates, clean, subset_fonts, max_dpi, jpeg_quality, password = None))]
     #[allow(clippy::too_many_arguments)]
     fn compress_pdf(
         py: Python<'_>,
@@ -5667,10 +5667,11 @@ def saslprep(text):
         deflate: bool,
         merge_duplicates: bool,
         clean: bool,
+        subset_fonts: bool,
         max_dpi: Option<f64>,
         jpeg_quality: Option<i64>,
         password: Option<String>,
-    ) -> PyResult<[usize; 12]> {
+    ) -> PyResult<[usize; 14]> {
         if max_dpi.is_some_and(|dpi| !dpi.is_finite() || dpi <= 0.0) {
             return Err(PyValueError::new_err("max_dpi must be a positive number"));
         }
@@ -5701,6 +5702,11 @@ def saslprep(text):
                 } else {
                     CleanReport::default()
                 };
+                let subset = if subset_fonts {
+                    editor.subset_fonts().map_err(save_error)?
+                } else {
+                    FontReport::default()
+                };
                 let optimized = if optimize {
                     editor.optimize_images(&images).map_err(save_error)?
                 } else {
@@ -5720,6 +5726,8 @@ def saslprep(text):
                     optimized.downsampled,
                     optimized.jpeg,
                     optimized.bytes_before - optimized.bytes_after,
+                    subset.fonts,
+                    subset.bytes_before - subset.bytes_after,
                 ];
                 Ok((saved, counts, damaged))
             })

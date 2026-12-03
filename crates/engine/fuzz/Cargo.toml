@@ -357,3 +357,10 @@ path = "fuzz_targets/optimize_images.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "subset_fonts"
+path = "fuzz_targets/subset_fonts.rs"
+test = false
+doc = false
+bench = false

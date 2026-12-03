@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- `compress` subsets embedded fonts (`subset_fonts=True`, on by default): TrueType, OpenType, CFF and Type 1
+  fonts keep only the glyphs the document shows, on its pages, in the forms, patterns and soft masks they draw,
+  in Type 3 glyphs and in the appearances of annotations, and get the subset prefix in their names. Glyph
+  numbers stay, so nothing else in the file changes; fonts already subset lose the metrics, names and characters
+  of the glyphs they left out. The fonts of a form (`/DR`) stay whole. On a page of text with Liberation Serif
+  embedded whole, 218 KB become 19 KB; the pages MuPDF draws are the same, pixel for pixel, on 200 pages of real
+  files. `CompressReport` tells `fonts_subset` and `font_bytes_saved`; `ozaru compress --no-subset` keeps them
+  whole.
+
+### OZARU ENGINE
+
+- `Editor::subset_fonts` with a `FontReport`, and `fonts::subset_program`: subsetters of TrueType and OpenType
+  (`glyf`, `hmtx`, `post`, `cmap`), CFF (charstrings and the subroutines nothing kept calls) and Type 1 (eexec
+  decrypted and encrypted again). Each checks the glyphs it keeps are drawn as they were, or leaves the font as
+  it is. Fuzz target `subset_fonts`.
+
 ## 0.14.2
 
 - `compress` writes pictures again smaller without loss (with `deflate`): in gray when an RGB picture has only

@@ -452,7 +452,7 @@ the numbers follow the rule of the last digit up to 5:
    streams, linearized files, the save options PyMuPDF has (`garbage`, `clean`, `deflate`, `linear`), and
    validating the integrity of a file with a report. Agreed 2026-12-03: 0.14.0 `compress` (object streams,
    Flate and Flate again, duplicates merged) (done); 0.14.1 cleaning content streams and unused resources (done); 0.14.2
-   optimizing images (lower resolution, JPEG again, gray, duplicates) (done); 0.14.3 subsetting embedded fonts; 0.14.4
+   optimizing images (lower resolution, JPEG again, gray, duplicates) (done); 0.14.3 subsetting embedded fonts (done); 0.14.4
    linearized files; 0.14.5 `validate` with a report of integrity, and the review. Built without pushing, then
    pushed one version at a time.
 6. **Security** (0.15.x): 0.15.0 first, an audit of the whole API against hostile input: strings are paths only and
