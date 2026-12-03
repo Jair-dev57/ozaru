@@ -362,6 +362,21 @@ def _compress(args: argparse.Namespace) -> None:
     )
 
 
+def _validate(args: argparse.Namespace) -> None:
+    from ._validate import validate
+
+    report = validate(_source(args.file), password=args.password)
+    if args.json:
+        import dataclasses
+
+        _print_json({**dataclasses.asdict(report), "ok": report.ok})
+    else:
+        print(report.summary())
+    # 1 if there are errors, as a check in a script expects.
+    if not report.ok:
+        raise SystemExit(1)
+
+
 def _add_note(args: argparse.Namespace) -> None:
     pdf = _native.open(_source(args.file), password=args.password)
     pdf.annotate(args.output, [Note(args.page, args.x, args.y, args.text, author=args.author, open=args.open)])
@@ -751,6 +766,8 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("--max-dpi", type=float, help="give images shown at more dots per inch fewer pixels (loses detail)")
     sub.add_argument("--jpeg-quality", type=int, help="compress photographs as JPEG at this quality, 1 to 100 (loses detail)")
     sub.add_argument("--keep-layout", action="store_true", help="write the objects as the original did (no object streams if it had none)")
+    sub = command("validate", "read all of a PDF and report what is wrong with it", _validate)
+    sub.add_argument("--json", action="store_true", help="print the report as JSON")
     sub = command("add-note", "put a sticky note on a page, its top left corner at a position", _add_note)
     sub.add_argument("page", type=int, help="page number, from 1")
     sub.add_argument("x", type=float)

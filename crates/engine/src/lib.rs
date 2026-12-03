@@ -21,6 +21,7 @@ pub mod render;
 pub mod security;
 pub mod syntax;
 pub mod text;
+pub mod validate;
 pub mod writer;
 pub mod xref;
 

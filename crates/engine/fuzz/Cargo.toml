@@ -371,3 +371,10 @@ path = "fuzz_targets/linearize.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "validate"
+path = "fuzz_targets/validate.rs"
+test = false
+doc = false
+bench = false

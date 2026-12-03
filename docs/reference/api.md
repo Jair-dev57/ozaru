@@ -1326,6 +1326,28 @@ aren't JPEG are written again without loss when smaller (gray, fewer bits, PNG p
 mask, CMYK, spot colors, Lab, 16 bits, JPEG 2000, JBIG2, fax and inline pictures. `ValueError` if `max_dpi` isn't a
 positive number or `jpeg_quality` is outside 1 to 100.
 
+## Validating
+
+```python
+ozaru.validate(path: PdfSource, *, password=None) -> ValidationReport
+```
+
+Reads all of the PDF as a reader would and reports what is wrong with it, changing nothing: the cross-reference
+data and every object, the data of every stream, references to objects that aren't in the file, the content of
+every page, every image (JPEG, JBIG2 and fax decoded to the end) and every font with its embedded program, and the
+linearization dictionary if there is one.
+
+`ValidationReport` has `version`, `pages`, `objects`, `encrypted`, `linearized` (and its dictionary matches the
+file), `issues` (errors first), `errors`, `warnings`, `ok` (no errors) and `summary()`. Each `ValidationIssue` has
+`severity` (`"error"`: something a reader loses or may fail on; `"warning"`: outside the standard, worked around
+without loss), `code`, `message`, `page` (from 1), `object` and `offset`, the last three `None` when not known.
+
+Codes: those of the engine's diagnostics (such as `XrefRebuilt`, `WrongStreamLength`, `DamagedFlateData`,
+`MissingFont`, `DamagedContent`), and `UnreadableObject`, `MissingObject`, `DamagedStream`, `DamagedImage`,
+`UnsupportedImage`, `UnreadableFont`, `DamagedFontProgram`, `DamagedPage`, `LinearizationOutdated`,
+`BrokenLinearization`, `TooManyProblems` and `CannotOpen` (the file can't be opened as a PDF: the report has only
+this error). `PasswordError` if it is protected and `password` isn't right.
+
 ## Redacting
 
 ```python

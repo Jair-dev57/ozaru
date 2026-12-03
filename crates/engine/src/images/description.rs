@@ -69,6 +69,16 @@ pub fn read_image(
     read(resolver, source, limits, true)
 }
 
+/// Reads the image of `source` without its mask, as [`read_image`] does
+/// otherwise: to check its data, when the mask is checked on its own.
+pub(crate) fn read_image_alone(
+    resolver: &mut Resolver<'_>,
+    source: &ImageSource,
+    limits: Limits,
+) -> Result<ImageData> {
+    read(resolver, source, limits, false)
+}
+
 // Reads an image, and its mask if `masks`: a mask is read without its own.
 fn read(
     resolver: &mut Resolver<'_>,
@@ -126,7 +136,18 @@ fn read(
             Some(Object::Reference(id)) => resolver.stream_data(*id).ok().map(|d| d.data),
             _ => None,
         };
-        let page = decode_jbig2(&decoded.data, globals.as_deref(), offset, limits)?;
+        // The page is the image: damaged data that asks for far more is
+        // stopped at a few times its size, not at the limit of any stream.
+        let expected = (description.width as usize)
+            .div_ceil(8)
+            .saturating_mul(description.height as usize);
+        let page_limits = Limits {
+            max_decoded_length: limits
+                .max_decoded_length
+                .min(expected.saturating_mul(4).saturating_add(1 << 20)),
+            ..limits
+        };
+        let page = decode_jbig2(&decoded.data, globals.as_deref(), offset, page_limits)?;
         decoded.diagnostics.append(&page.diagnostics);
         decoded.data = fit_rows(
             page.data,

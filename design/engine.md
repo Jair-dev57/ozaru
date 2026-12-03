@@ -453,8 +453,8 @@ the numbers follow the rule of the last digit up to 5:
    validating the integrity of a file with a report. Agreed 2026-12-03: 0.14.0 `compress` (object streams,
    Flate and Flate again, duplicates merged) (done); 0.14.1 cleaning content streams and unused resources (done); 0.14.2
    optimizing images (lower resolution, JPEG again, gray, duplicates) (done); 0.14.3 subsetting embedded fonts (done); 0.14.4
-   linearized files (done); 0.14.5 `validate` with a report of integrity, and the review. Built without pushing, then
-   pushed one version at a time.
+   linearized files (done); 0.14.5 `validate` with a report of integrity, and the review (done). Built without
+   pushing, then pushed one version at a time.
 6. **Security** (0.15.x): 0.15.0 first, an audit of the whole API against hostile input: strings are paths only and
    downloading takes an explicit call (no fetching of URLs a user typed: SSRF), memory reserved from what a file claims
    checked in every reader, a budget of decoded bytes per document, limits of time and memory that a server can set
@@ -565,6 +565,38 @@ Known gaps, for later (most go to block 3, sanitizing):
   (the letters of Western Europe), so fields in other alphabets need a font of their own, which is for later.
 - **Updating an annotation doesn't redraw it**: a color is changed by deleting it and adding another.
 - **The orientation tag of a JPEG isn't applied**, and 16-bit PNGs are drawn with 8 bits.
+
+### Review of block 5 (0.14.0 to 0.14.5)
+
+Block 5, optimizing and validating, checked against its aim: the save options PyMuPDF has (`garbage`, `clean`,
+`deflate`, `linear`) and more, files made smaller without changing what their pages show, and a report of what is
+wrong with a file.
+
+| Criterion | Result |
+|---|---|
+| Smaller without loss, pages unchanged | Met: `compress` writes smaller files than PyMuPDF's `save(garbage=4, deflate=True, use_objstms=1)` on the 8 real files measured and on the 40 files of the tests (17 % in total), and MuPDF draws the same pages, pixel for pixel. |
+| Content cleaned, resources pruned | Met: shortest content, operations that change nothing and unused resources left out, unless a form, Type 3 font or unknown operator could use them. |
+| Pictures smaller | Met: without loss always (gray, fewer bits, PNG predictor); with `max_dpi=150, jpeg_quality=80` smaller than PyMuPDF's `rewrite_images` on 7 of 8 files and 2 to 5 times faster. |
+| Fonts subset | Met: TrueType, OpenType, CFF and Type 1; a page with Liberation Serif embedded whole goes from 218 KB to 19 KB (PyMuPDF 18.6 KB), and Type 1 and OpenType fonts PyMuPDF leaves whole are subset (44 KB against 139 KB). |
+| Linearized files a reader accepts | Met: qpdf's check of linearization passes on every file of the tests, the corpus, the fuzz seeds and 11 real ones, but the damaged files known before. |
+| A report of what is wrong | Met: `validate` reads every object, stream, page, image and font; it agrees with qpdf's check on 75 of 83 files, and the other 8 are a JBIG2 picture qpdf doesn't decode and InDesign files whose hint tables qpdf finds wrong. |
+| Fast | Partly: `compress` takes 4 to 7 times PyMuPDF's save (0.1 against 0.02 s on a file of 4 MB, 1 s against 0.2 on 28 MB), because it also cleans content, subsets fonts and compresses pictures again; `validate` takes 1 to 3 s on catalogs of photographs, which it decodes. |
+| It doesn't crash or hang on damaged files | Met: fuzz targets `compress`, `clean_content`, `optimize_images`, `subset_fonts`, `linearize` and `validate`; the fuzzing found a page put with the open-document objects of a broken catalog, and a JBIG2 picture of 10 KB that took 3 seconds, now 1 ms. |
+
+What PyMuPDF and pypdf do here that ozaru doesn't yet: PyMuPDF's `ez_save` is faster, and pypdf's
+`compress_identical_objects` is matched. What ozaru does that they don't: Type 1 and OpenType subsets, CFF subsets
+with unused subroutines emptied, content cleaned with resources pruned, linearization that passes qpdf's check
+(PyMuPDF no longer supports `linear`: "Linearisation is no longer supported"), and a report of integrity with where each problem is.
+
+Known gaps, for later:
+
+- **Speed of `compress`** on large files: the cleaning and the subsetting walk every page on one core.
+- **Pictures in CMYK, spot colors, Lab and JPEG 2000** aren't optimized.
+- **Type 1 fonts inside Type0** (MuPDF writes them) and font collections aren't subset; CID-keyed CFF is tested
+  only by fuzzing.
+- **Linearized files** have no object streams, encrypted files aren't linearized, and `validate` reads only the
+  linearization dictionary, not the hint tables.
+- **`validate`** doesn't check PDF/A or PDF/UA (block 7) or signatures (block 6).
 
 ### Review of block 4 (0.13.0 to 0.13.5)
 
