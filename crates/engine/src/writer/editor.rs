@@ -7,6 +7,7 @@ mod compress;
 mod draw;
 mod fields;
 mod flatten;
+mod images;
 pub use flatten::FlattenReport;
 mod redact;
 mod sanitize;
@@ -56,6 +57,9 @@ pub struct Editor<'d, 'a> {
     // Streams the editor wrote without a filter, to be compressed with Flate
     // when the document is saved, on every core.
     uncompressed: HashSet<ObjectId>,
+    // Streams the editor already wrote as small as it could: saving doesn't
+    // compress them again.
+    finished: HashSet<ObjectId>,
 }
 
 // An object changed or added by the editor.
@@ -123,6 +127,7 @@ impl<'d, 'a> Editor<'d, 'a> {
             imported_version: None,
             imported_object_streams: false,
             uncompressed: HashSet::new(),
+            finished: HashSet::new(),
         };
         editor.catalog = match catalog_id {
             Some(id) => id,
@@ -940,7 +945,19 @@ impl<'d, 'a> Editor<'d, 'a> {
             .filter_map(|id| numbers.get(id))
             .map(|&number| number as usize - 1)
             .collect();
-        compress::compress_streams(&mut loaded, options, &pending, limits, &mut report);
+        let finished: HashSet<usize> = self
+            .finished
+            .iter()
+            .filter_map(|id| numbers.get(id))
+            .map(|&number| number as usize - 1)
+            .collect();
+        compress::compress_streams(
+            &mut loaded,
+            options,
+            (&pending, &finished),
+            limits,
+            &mut report,
+        );
         if options.merge_duplicates {
             // The objects kept are numbered again from 1, and references to
             // the others point at the ones kept in their place.

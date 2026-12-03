@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::Loaded;
 use crate::base::{DiagnosticKind, Diagnostics, Limits};
-use crate::filters::{ImageFilter, decode_data, decode_image_data, deflate_zlib};
+use crate::filters::{ImageFilter, decode_data, decode_image_data, deflate_zlib_parallel};
 use crate::syntax::{Dictionary, Name, Object, ObjectId};
 use crate::writer::compress::{SaveOptions, SaveReport};
 use crate::writer::serialize::write_object;
@@ -47,11 +47,12 @@ enum Change {
 /// Compresses the streams of `objects` as `options` say, on every core, and
 /// counts them in `report`.
 /// The streams at `pending` have no filter yet and are compressed whatever
-/// the options say; they aren't counted.
+/// the options say; they aren't counted. Those at `finished` are as small as
+/// the editor could make them, and are left as they are.
 pub(super) fn compress_streams(
     objects: &mut [Loaded],
     options: &SaveOptions,
-    pending: &HashSet<usize>,
+    (pending, finished): (&HashSet<usize>, &HashSet<usize>),
     limits: Limits,
     report: &mut SaveReport,
 ) {
@@ -62,6 +63,7 @@ pub(super) fn compress_streams(
     let mut order: Vec<usize> = (0..objects.len())
         .filter(|&index| objects[index].1.is_some())
         .filter(|index| options.compress || options.recompress || pending.contains(index))
+        .filter(|index| !finished.contains(index))
         .collect();
     order.sort_by_key(|&index| {
         std::cmp::Reverse(objects[index].1.as_ref().map_or(0, |data| data.len()))
@@ -136,7 +138,7 @@ fn smaller_stream(
         if !options.compress || data.is_empty() {
             return None;
         }
-        let compressed = deflate_zlib(data, LEVEL);
+        let compressed = deflate_zlib_parallel(data, LEVEL);
         if compressed.len() >= data.len() {
             return None;
         }
@@ -183,7 +185,7 @@ fn recompressed_text(
         Name::from("Filter"),
         Object::Name(Name::from("FlateDecode")),
     );
-    let mut best = (plain, deflate_zlib(&decoded.data, LEVEL));
+    let mut best = (plain, deflate_zlib_parallel(&decoded.data, LEVEL));
 
     let filters = one_or_many(dictionary.get("Filter"));
     let parameters = one_or_many(dictionary.get("DecodeParms"));
@@ -214,7 +216,7 @@ fn recompressed_text(
         if let Ok(predicted) = decode_data(&without, data, 0, limits)
             && complete(&predicted.diagnostics)
         {
-            let compressed = deflate_zlib(&predicted.data, LEVEL);
+            let compressed = deflate_zlib_parallel(&predicted.data, LEVEL);
             if compressed.len() < best.1.len() {
                 let mut with = dictionary.clone();
                 with.insert(
@@ -371,7 +373,7 @@ fn can_merge(object: &Object) -> bool {
 
 // Whether data decoded with `diagnostics` is all there: a missing end marker
 // or zlib header loses nothing, damage does.
-fn complete(diagnostics: &Diagnostics) -> bool {
+pub(super) fn complete(diagnostics: &Diagnostics) -> bool {
     diagnostics.iter().all(|diagnostic| {
         matches!(
             diagnostic.kind(),
