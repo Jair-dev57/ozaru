@@ -39,11 +39,12 @@ mod ozaru {
         document_text, line_text, page_search, page_spans, table_markdown,
     };
     use ozaru_engine::writer::{
-        AnnotationChanges, AnnotationFilter, AnnotationShape, Canvas, Editor, EmbeddedFont,
-        EmbeddedImage, Encryption, GraphicsMode, ImageMode, ImagesToPdf, LineCap, LineJoin,
-        LinkTarget, MarkupKind, NewAnnotation, NewAttachment, NewButton, NewField, NewFieldKind,
-        Orientation, PageLabel, PageSize, RANDOM_BYTES, RedactArea, RedactOptions, SanitizeOptions,
-        SaveOptions, fill_field, images_to_pdf as engine_images_to_pdf, text_width,
+        AnnotationChanges, AnnotationFilter, AnnotationShape, Canvas, CleanReport, Editor,
+        EmbeddedFont, EmbeddedImage, Encryption, GraphicsMode, ImageMode, ImagesToPdf, LineCap,
+        LineJoin, LinkTarget, MarkupKind, NewAnnotation, NewAttachment, NewButton, NewField,
+        NewFieldKind, Orientation, PageLabel, PageSize, RANDOM_BYTES, RedactArea, RedactOptions,
+        SanitizeOptions, SaveOptions, fill_field, images_to_pdf as engine_images_to_pdf,
+        text_width,
     };
     use ozaru_engine::xref::Resolver;
     use ozaru_engine::{Document, OpenOptions};
@@ -5652,10 +5653,12 @@ def saslprep(text):
     }
 
     /// Save the PDF smaller (the Python function `ozaru.compress` calls this).
-    /// Returns the size before and after, and the streams compressed, the
-    /// streams compressed again and the objects merged.
+    /// Returns the size before and after, the streams compressed, the streams
+    /// compressed again, the objects merged, and the content streams cleaned,
+    /// operations removed and resources removed.
     #[pyfunction]
-    #[pyo3(name = "_compress", signature = (path, output, object_streams, deflate, merge_duplicates, password = None))]
+    #[pyo3(name = "_compress", signature = (path, output, object_streams, deflate, merge_duplicates, clean, password = None))]
+    #[allow(clippy::too_many_arguments)]
     fn compress_pdf(
         py: Python<'_>,
         path: Source,
@@ -5663,8 +5666,9 @@ def saslprep(text):
         object_streams: Option<bool>,
         deflate: bool,
         merge_duplicates: bool,
+        clean: bool,
         password: Option<String>,
-    ) -> PyResult<[usize; 5]> {
+    ) -> PyResult<[usize; 8]> {
         let options = SaveOptions {
             object_streams,
             compress: deflate,
@@ -5678,6 +5682,11 @@ def saslprep(text):
                 let mut document = unlocked_document(&data, password.as_deref())?;
                 let damaged = damaged_pages(&document);
                 let mut editor = Editor::new(&mut document).map_err(save_error)?;
+                let cleaned = if clean {
+                    editor.clean_content().map_err(save_error)?
+                } else {
+                    CleanReport::default()
+                };
                 let (saved, report) = editor.save_with_options(&options).map_err(save_error)?;
                 let counts = [
                     data.len(),
@@ -5685,6 +5694,9 @@ def saslprep(text):
                     report.compressed,
                     report.recompressed,
                     report.merged,
+                    cleaned.streams,
+                    cleaned.operations,
+                    cleaned.resources,
                 ];
                 Ok((saved, counts, damaged))
             })

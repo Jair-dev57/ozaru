@@ -20,6 +20,12 @@ class CompressReport:
     """Compressed streams that were compressed again, smaller."""
     objects_merged: int
     """Objects and streams left out because another one was the same."""
+    content_streams_cleaned: int = 0
+    """Content of pages and forms written again, shorter."""
+    operations_removed: int = 0
+    """Drawing operations left out because they changed nothing."""
+    resources_removed: int = 0
+    """Fonts, images and other resources left out because nothing used them."""
 
     @property
     def saved(self) -> int:
@@ -39,6 +45,7 @@ def compress(
     object_streams: bool | None = True,
     deflate: bool = True,
     merge_duplicates: bool = True,
+    clean: bool = True,
     password: str | None = None,
 ) -> CompressReport:
     """Save the PDF smaller to `output`, without loss: the pages show the same,
@@ -55,6 +62,11 @@ def compress(
     - `merge_duplicates` (on): objects and streams that are the same, byte for byte
       (a font or picture embedded twice, the same drawing on every page), are kept
       once. Pages, annotations and form fields are never merged.
+    - `clean` (on): the content of pages and of the forms they draw is written again,
+      shorter, without the operations that change nothing (a color set to the color it
+      already is, a state saved and restored with nothing drawn); the resources (fonts,
+      images...) a page lists but doesn't use are left out. Content with errors is left
+      as it is.
 
     Unused objects are always left out, and a damaged file is written repaired. An
     encrypted PDF is saved without its password. Images are kept at their resolution
@@ -68,6 +80,7 @@ def compress(
         None if object_streams is None else bool(object_streams),
         bool(deflate),
         bool(merge_duplicates),
+        bool(clean),
         password,
     )
     return CompressReport(*counts)
