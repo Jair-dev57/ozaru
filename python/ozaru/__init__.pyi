@@ -575,6 +575,38 @@ def compress(
     """Save the PDF smaller to `output`, without changing what its pages show."""
 
 @dataclass(frozen=True)
+class ValidationIssue:
+    """A problem `validate` found."""
+
+    severity: Literal["error", "warning"]
+    code: str
+    message: str
+    page: int | None = None
+    object: int | None = None
+    offset: int | None = None
+
+@dataclass(frozen=True)
+class ValidationReport:
+    """What `validate` found."""
+
+    version: str
+    pages: int
+    objects: int
+    encrypted: bool
+    linearized: bool
+    issues: tuple[ValidationIssue, ...] = ()
+    @property
+    def ok(self) -> bool: ...
+    @property
+    def errors(self) -> tuple[ValidationIssue, ...]: ...
+    @property
+    def warnings(self) -> tuple[ValidationIssue, ...]: ...
+    def summary(self) -> str: ...
+
+def validate(path: PdfSource, *, password: str | None = None) -> ValidationReport:
+    """Read all of the PDF as a reader would and report what is wrong with it."""
+
+@dataclass(frozen=True)
 class Redaction:
     """An area of a page to redact: everything under `box` (from the top left of the
     page) is taken out of the PDF, and a box of `fill` is drawn there."""

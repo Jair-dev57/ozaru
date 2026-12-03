@@ -5652,6 +5652,69 @@ def saslprep(text):
         Ok(*counts)
     }
 
+    /// Check the integrity of the PDF (the Python function `ozaru.validate`
+    /// calls this). Returns its version, pages, objects, whether it is encrypted
+    /// and linearized, and the problems found: severity, code, message, page
+    /// (from 1), object and offset.
+    #[pyfunction]
+    #[pyo3(name = "_validate", signature = (path, password = None))]
+    #[allow(clippy::type_complexity)]
+    fn validate_pdf(
+        py: Python<'_>,
+        path: Source,
+        password: Option<String>,
+    ) -> PyResult<(
+        String,
+        usize,
+        usize,
+        bool,
+        bool,
+        Vec<(
+            String,
+            String,
+            String,
+            Option<usize>,
+            Option<u32>,
+            Option<usize>,
+        )>,
+    )> {
+        let password = password_candidates(py, password)?;
+        py.detach(|| {
+            let data = path.load()?;
+            in_new_thread(move || {
+                let mut document = unlocked_document(&data, password.as_deref())?;
+                let report = ozaru_engine::validate::validate(&mut document);
+                let issues = report
+                    .issues
+                    .into_iter()
+                    .map(|issue| {
+                        let severity = match issue.severity {
+                            ozaru_engine::validate::Severity::Error => "error",
+                            ozaru_engine::validate::Severity::Warning => "warning",
+                        };
+                        (
+                            severity.to_string(),
+                            issue.code,
+                            issue.message,
+                            issue.page.map(|page| page + 1),
+                            issue.object,
+                            issue.offset,
+                        )
+                    })
+                    .collect();
+                Ok((
+                    report.version,
+                    report.pages,
+                    report.objects,
+                    report.encrypted,
+                    report.linearized,
+                    issues,
+                ))
+            })
+            .unwrap_or_else(|_| Err(damaged()))
+        })
+    }
+
     /// Save the PDF smaller (the Python function `ozaru.compress` calls this).
     /// Returns the size before and after, the streams compressed, the streams
     /// compressed again, the objects merged, and the content streams cleaned,
