@@ -340,6 +340,23 @@ def _sanitize(args: argparse.Namespace) -> None:
     print(f"{args.output}: " + ("nothing to take out" if report.empty else "sanitized"))
 
 
+def _compress(args: argparse.Namespace) -> None:
+    from ._compress import compress
+
+    report = compress(
+        _source(args.file),
+        args.output,
+        object_streams=None if args.keep_layout else True,
+        deflate=not args.no_deflate,
+        merge_duplicates=not args.keep_duplicates,
+        password=args.password,
+    )
+    print(
+        f"{args.output}: {report.size_before:,} -> {report.size_after:,} bytes "
+        f"({(1 - report.ratio) * 100:.1f} % smaller)"
+    )
+
+
 def _add_note(args: argparse.Namespace) -> None:
     pdf = _native.open(_source(args.file), password=args.password)
     pdf.annotate(args.output, [Note(args.page, args.x, args.y, args.text, author=args.author, open=args.open)])
@@ -719,6 +736,11 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("--form-values", action="store_true", help="also empty the form fields")
     sub.add_argument("--structure", action="store_true", help="also remove the tags of tagged files")
     sub.add_argument("--everything", action="store_true", help="all of the above")
+    sub = command("compress", "save a PDF smaller, without changing what its pages show", _compress)
+    sub.add_argument("-o", "--output", required=True)
+    sub.add_argument("--no-deflate", action="store_true", help="don't compress the streams again")
+    sub.add_argument("--keep-duplicates", action="store_true", help="don't merge objects that are the same")
+    sub.add_argument("--keep-layout", action="store_true", help="write the objects as the original did (no object streams if it had none)")
     sub = command("add-note", "put a sticky note on a page, its top left corner at a position", _add_note)
     sub.add_argument("page", type=int, help="page number, from 1")
     sub.add_argument("x", type=float)

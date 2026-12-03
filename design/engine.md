@@ -450,7 +450,11 @@ the numbers follow the rule of the last digit up to 5:
    against OpenJPEG, Pillow and PyMuPDF.
 5. **Optimizing and validating** (0.14.x): recompressing, optimizing images, subsetting fonts, cleaning content
    streams, linearized files, the save options PyMuPDF has (`garbage`, `clean`, `deflate`, `linear`), and
-   validating the integrity of a file with a report.
+   validating the integrity of a file with a report. Agreed 2026-12-03: 0.14.0 `compress` (object streams,
+   Flate and Flate again, duplicates merged) (done); 0.14.1 cleaning content streams and unused resources; 0.14.2
+   optimizing images (lower resolution, JPEG again, gray, duplicates); 0.14.3 subsetting embedded fonts; 0.14.4
+   linearized files; 0.14.5 `validate` with a report of integrity, and the review. Built without pushing, then
+   pushed one version at a time.
 6. **Security** (0.15.x): 0.15.0 first, an audit of the whole API against hostile input: strings are paths only and
    downloading takes an explicit call (no fetching of URLs a user typed: SSRF), memory reserved from what a file claims
    checked in every reader, a budget of decoded bytes per document, limits of time and memory that a server can set
