@@ -31,7 +31,7 @@ impl fmt::Display for Diagnostic {
 }
 
 /// What the engine worked around. New kinds are added as the engine grows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum DiagnosticKind {
     /// A dictionary has the same key more than once. The last value is kept.
