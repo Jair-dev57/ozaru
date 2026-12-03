@@ -78,3 +78,19 @@ def test_the_command(tmp_path):
     )
     assert "smaller" in result.stdout
     same_pages(PDF, out)
+
+
+def test_the_content_is_cleaned(tmp_path):
+    # Drawing on a page wraps its content in a saved state and adds a stream:
+    # cleaning joins them and drops what does nothing.
+    drawn = tmp_path / "drawn.pdf"
+    ozaru.add_watermark(PDF, drawn, "DRAFT")
+    out = tmp_path / "clean.pdf"
+    report = ozaru.compress(drawn, out)
+    assert report.content_streams_cleaned >= 3
+    assert report.operations_removed > 0
+    same_pages(drawn, out)
+
+    plain = ozaru.compress(drawn, tmp_path / "plain.pdf", clean=False)
+    assert (plain.content_streams_cleaned, plain.operations_removed, plain.resources_removed) == (0, 0, 0)
+    assert report.size_after < plain.size_after

@@ -543,6 +543,9 @@ class CompressReport:
     streams_compressed: int
     streams_recompressed: int
     objects_merged: int
+    content_streams_cleaned: int = 0
+    operations_removed: int = 0
+    resources_removed: int = 0
     @property
     def saved(self) -> int: ...
     @property
@@ -555,6 +558,7 @@ def compress(
     object_streams: bool | None = True,
     deflate: bool = True,
     merge_duplicates: bool = True,
+    clean: bool = True,
     password: str | None = None,
 ) -> CompressReport:
     """Save the PDF smaller to `output`, without changing what its pages show."""

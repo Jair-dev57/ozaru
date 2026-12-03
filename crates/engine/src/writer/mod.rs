@@ -3,6 +3,7 @@
 
 mod annotation;
 mod canvas;
+mod clean;
 mod compress;
 mod editor;
 mod encrypt;
@@ -22,6 +23,7 @@ pub use annotation::{
 pub use canvas::{
     Canvas, LineCap, LineJoin, embedded_placeholder, font_resource, state_resource, text_width,
 };
+pub use clean::{CleanReport, CleanedContent, UsedNames, clean_content};
 pub use compress::{SaveOptions, SaveReport};
 pub use editor::{Editor, FlattenReport, NewAttachment, PageLabel};
 pub use encrypt::{Encrypter, Encryption, RANDOM_BYTES};

@@ -1,0 +1,15 @@
+
+0.9 0.9 0.5 rg 0 0 400 300 re f
+q /Half gs 1 0 0 rg 10 210 40 40 re f 0 0 1 rg 30 220 40 40 re B Q
+q /Half gs 1 0 0 0 1 0 cm 0 0 1 0 1 0 cm 100 190 0.8 0 0 0.8 0 0 cm /G Do Q
+q /Half gs 0.8 0 0 0.8 210 190 cm /G Do Q
+0 0.6 0.9 rg 10 100 360 60 re f
+q /Mul gs 1 0.5 0 rg 10 110 40 40 re f Q
+q /Scr gs 1 0.5 0 rg 60 110 40 40 re f Q
+q /Dif gs 1 0.5 0 rg 110 110 40 40 re f Q
+q /Ovl gs 1 0.5 0 rg 160 110 40 40 re f Q
+q /Hue gs 1 0 0 rg 210 110 40 40 re f Q
+q /Mul gs 0.8 0 0 0.8 260 110 cm /G Do Q
+q /Lum gs 0.8 0 0.5 rg 10 10 100 80 re f Q
+q /Alp gs 0 0.7 0 rg 140 10 100 80 re f Q
+q 1 0 0 1 270 10 cm /Lum gs 0 0 0.8 rg 0 0 100 80 re f Q
