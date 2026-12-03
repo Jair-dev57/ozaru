@@ -12,6 +12,8 @@ pub use flatten::FlattenReport;
 mod redact;
 mod sanitize;
 mod structure;
+mod subset;
+pub use subset::FontReport;
 
 pub use structure::{NewAttachment, PageLabel};
 
