@@ -59,7 +59,7 @@ Every command takes `-p PASSWORD` for protected PDFs.
 | `images-to-pdf IMAGE... -o OUT.pdf [--page-size image\|a4\|letter\|WxH] [--margin N] [--dpi N] [--orientation auto\|portrait\|landscape]` | makes a PDF with a page for each picture (JPEG, PNG, BMP, GIF, TIFF, JPEG 2000) |
 | `compare OLD NEW [--visual] [--json] [--highlight PREFIX]` | tells what changed between two PDFs; exit status 1 if they differ, as `diff` |
 | `sanitize FILE -o OUT.pdf [--keep-info Title] [--keep-metadata] [--keep-scripts] [--keep-attachments] [--bookmarks] [--comments] [--form-values] [--structure] [--everything]` | takes metadata, scripts and attachments (and more if asked) out of a PDF |
-| `compress FILE -o OUT.pdf [--no-deflate] [--keep-duplicates] [--no-clean] [--keep-layout] [--no-subset] [--max-dpi 150] [--jpeg-quality 80]` | saves a PDF smaller without changing what its pages show; with `--max-dpi` or `--jpeg-quality`, pictures lose detail |
+| `compress FILE -o OUT.pdf [--no-deflate] [--keep-duplicates] [--no-clean] [--keep-layout] [--no-subset] [--linearize] [--max-dpi 150] [--jpeg-quality 80]` | saves a PDF smaller without changing what its pages show; with `--max-dpi` or `--jpeg-quality`, pictures lose detail |
 | `redact FILE TEXT -o OUT.pdf [--fill black\|none\|COLOR] [--pages 1,2] [--case-sensitive] [--images pixels\|remove\|keep] [--graphics covered\|touched\|keep]` | removes a text from the PDF for good and draws a box where it was |
 | `add-note FILE PAGE X Y TEXT -o OUT.pdf [--author NAME] [--open]` | puts a sticky note on a page |
 | `add-link FILE PAGE X0 Y0 X1 Y1 -o OUT.pdf (--uri URL \| --to-page N) [--border 1]` | makes an area of a page a link |

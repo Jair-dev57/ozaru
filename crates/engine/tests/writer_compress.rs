@@ -336,6 +336,7 @@ fn everything_together_makes_the_smallest_file() {
             compressed: 2,
             recompressed: 4,
             merged: 3,
+            linearized: false,
         }
     );
     same_pages(&data, &out);

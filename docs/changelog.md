@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.14.4
+
+- `compress(linearize=True)` writes the file for fast web view (linearized, ISO 32000-2 Annex F): the first page
+  and what opening the document needs come first, with a hint table of where every page and its objects are, so
+  a browser or viewer shows the first page before the rest has arrived. Bookmarks get their hint table, and come
+  with the first page when the document opens showing them. It is off by default, and from the terminal
+  `--linearize`; `CompressReport.linearized` tells whether it was done (a file without pages is written as
+  usual). Objects aren't packed into object streams then: on 8 real files the result is 1 to 6 % larger than
+  without it. qpdf's check of linearization passes on every file of the tests and 9 real ones, and MuPDF draws the
+  same pages.
+
+### OZARU ENGINE
+
+- `SaveOptions::linearize` and `SaveReport::linearized`: the first-page section with its cross-reference table,
+  the page offset, shared object and outline hint tables, inherited page attributes written on each page, and
+  thumbnails left out of the first page. Fuzz target `linearize`.
+
 ## 0.14.3
 
 - `compress` subsets embedded fonts (`subset_fonts=True`, on by default): TrueType, OpenType, CFF and Type 1

@@ -202,3 +202,28 @@ def test_the_command_can_keep_fonts_whole(tmp_path):
             check=True,
         )
     assert small.stat().st_size < whole.stat().st_size / 2
+
+
+def test_linearized_files_put_the_first_page_first(tmp_path):
+    out = tmp_path / "web.pdf"
+    report = ozaru.compress(PDF, out, linearize=True)
+    assert report.linearized
+    data = out.read_bytes()
+    assert b"/Linearized 1" in data[:1024]
+    assert f"/L {len(data)}".encode() in data[:1024]
+    assert b"/ObjStm" not in data
+    same_pages(PDF, out)
+    plain = ozaru.compress(PDF, tmp_path / "plain.pdf")
+    assert not plain.linearized
+
+
+def test_the_command_linearizes(tmp_path):
+    out = tmp_path / "web.pdf"
+    subprocess.run(
+        [sys.executable, "-m", "ozaru", "compress", str(PDF), "-o", str(out), "--linearize"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert b"/Linearized 1" in out.read_bytes()[:1024]
+    same_pages(PDF, out)
