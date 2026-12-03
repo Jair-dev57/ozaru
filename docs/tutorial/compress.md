@@ -102,4 +102,4 @@ quality=80)` and the same save, on 8 real files with photographs: smaller on 7 (
 times faster, with pages that differ from the original by a PSNR of 36 to 57 dB. Ghostscript's `/ebook` writes
 some files smaller, at 31 to 42 dB and 10 to 100 times slower.
 
-Next: [compare two PDFs](compare-pdfs.md).
+Next: [check that a PDF is sound](validate.md).
