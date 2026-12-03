@@ -2,8 +2,8 @@
 //!
 //! [`Editor::save_with_options`]: super::Editor::save_with_options
 
-use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -46,18 +46,22 @@ enum Change {
 
 /// Compresses the streams of `objects` as `options` say, on every core, and
 /// counts them in `report`.
+/// The streams at `pending` have no filter yet and are compressed whatever
+/// the options say; they aren't counted.
 pub(super) fn compress_streams(
     objects: &mut [Loaded],
     options: &SaveOptions,
+    pending: &HashSet<usize>,
     limits: Limits,
     report: &mut SaveReport,
 ) {
-    if !options.compress && !options.recompress {
+    if !options.compress && !options.recompress && pending.is_empty() {
         return;
     }
     // The largest first, so that none is left for one core at the end.
     let mut order: Vec<usize> = (0..objects.len())
         .filter(|&index| objects[index].1.is_some())
+        .filter(|index| options.compress || options.recompress || pending.contains(index))
         .collect();
     order.sort_by_key(|&index| {
         std::cmp::Reverse(objects[index].1.as_ref().map_or(0, |data| data.len()))
@@ -76,6 +80,16 @@ pub(super) fn compress_streams(
                         let (Object::Dictionary(dictionary), Some(data)) = &shared[index] else {
                             continue;
                         };
+                        let forced;
+                        let options = if pending.contains(&index) {
+                            forced = SaveOptions {
+                                compress: true,
+                                ..*options
+                            };
+                            &forced
+                        } else {
+                            options
+                        };
                         if let Some((dictionary, data, change)) =
                             smaller_stream(dictionary, data, options, limits)
                         {
@@ -93,6 +107,9 @@ pub(super) fn compress_streams(
     });
     for (index, dictionary, data, change) in results {
         objects[index] = (Object::Dictionary(dictionary), Some(Arc::new(data)));
+        if pending.contains(&index) {
+            continue;
+        }
         match change {
             Change::Compressed => report.compressed += 1,
             Change::Recompressed => report.recompressed += 1,

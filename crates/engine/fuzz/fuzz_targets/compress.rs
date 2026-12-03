@@ -5,9 +5,9 @@ use ozaru_engine::text::document_text;
 use ozaru_engine::writer::{Editor, SaveOptions};
 use ozaru_engine::{Document, OpenOptions};
 
-// Opens the input as a PDF and saves it as it is and as small as it can be;
-// both must be PDFs the engine reads again, with as many pages and the same
-// text. It never panics.
+// Opens the input as a PDF and saves it as it is, then with its content
+// cleaned and as small as it can be; both must be PDFs the engine reads again,
+// with as many pages and the same text. It never panics.
 fuzz_target!(|data: &[u8]| {
     let options = OpenOptions {
         password: None,
@@ -23,10 +23,13 @@ fuzz_target!(|data: &[u8]| {
     let Ok(mut editor) = Editor::new(&mut document) else {
         return;
     };
-    let (Ok(plain), Ok((small, _))) = (
-        editor.save(),
-        editor.save_with_options(&SaveOptions::smallest()),
-    ) else {
+    let Ok(plain) = editor.save() else {
+        return;
+    };
+    if editor.clean_content().is_err() {
+        return;
+    }
+    let Ok((small, _)) = editor.save_with_options(&SaveOptions::smallest()) else {
         return;
     };
     let text = |file: &[u8]| {

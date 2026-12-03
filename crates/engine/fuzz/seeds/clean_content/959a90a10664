@@ -1,0 +1,9 @@
+
+/Pattern cs /P1 scn 10 200 100 80 re f
+/PCS cs 0 0.6 0.2 /P2 scn 130 200 100 80 re f
+/PCS CS 0.8 0 0.8 /P2 SCN 4 w 250 205 90 70 re S
+/Pattern cs /S1 scn 10 10 100 80 re f
+/S2 scn 210 10 100 80 re f
+q 130 10 100 80 re W n 1 0 0 1 130 10 cm /C sh Q
+q 320 10 70 80 re W n 1 0 0 1 320 10 cm 0.7 0 0 0.8 0 0 cm /D sh Q
+q 120 110 100 80 re W n 1 0 0 1 120 110 cm /B sh Q

@@ -349,6 +349,7 @@ def _compress(args: argparse.Namespace) -> None:
         object_streams=None if args.keep_layout else True,
         deflate=not args.no_deflate,
         merge_duplicates=not args.keep_duplicates,
+        clean=not args.no_clean,
         password=args.password,
     )
     print(
@@ -740,6 +741,7 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("-o", "--output", required=True)
     sub.add_argument("--no-deflate", action="store_true", help="don't compress the streams again")
     sub.add_argument("--keep-duplicates", action="store_true", help="don't merge objects that are the same")
+    sub.add_argument("--no-clean", action="store_true", help="don't write the content of the pages again")
     sub.add_argument("--keep-layout", action="store_true", help="write the objects as the original did (no object streams if it had none)")
     sub = command("add-note", "put a sticky note on a page, its top left corner at a position", _add_note)
     sub.add_argument("page", type=int, help="page number, from 1")

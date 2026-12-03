@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 mod annotate;
+mod clean;
 mod compress;
 mod draw;
 mod fields;
@@ -38,6 +39,9 @@ pub struct Editor<'d, 'a> {
     document: &'d mut Document<'a>,
     edits: HashMap<ObjectId, Edit>,
     next_number: u32,
+    // Whether `next_number` is past every number the file refers to, not
+    // only those it has.
+    numbers_checked: bool,
     catalog: ObjectId,
     info: Option<ObjectId>,
     pages: Vec<PageSlot>,
@@ -49,6 +53,9 @@ pub struct Editor<'d, 'a> {
     // whether any of them had object streams.
     imported_version: Option<(u8, u8)>,
     imported_object_streams: bool,
+    // Streams the editor wrote without a filter, to be compressed with Flate
+    // when the document is saved, on every core.
+    uncompressed: HashSet<ObjectId>,
 }
 
 // An object changed or added by the editor.
@@ -107,6 +114,7 @@ impl<'d, 'a> Editor<'d, 'a> {
             document,
             edits: HashMap::new(),
             next_number,
+            numbers_checked: false,
             catalog: ObjectId::new(0, 0),
             info: None,
             pages,
@@ -114,6 +122,7 @@ impl<'d, 'a> Editor<'d, 'a> {
             dropped: HashSet::new(),
             imported_version: None,
             imported_object_streams: false,
+            uncompressed: HashSet::new(),
         };
         editor.catalog = match catalog_id {
             Some(id) => id,
@@ -203,6 +212,28 @@ impl<'d, 'a> Editor<'d, 'a> {
     }
 
     fn allocate(&mut self) -> ObjectId {
+        if !self.numbers_checked {
+            // A damaged file may refer to objects it doesn't have, the last
+            // ones of a cut file above all: a new object must not take their
+            // numbers, or those references would point at it.
+            self.numbers_checked = true;
+            let resolver = self.document.resolver();
+            let mut highest = highest_reference(resolver.file());
+            let packed: Vec<u32> = resolver
+                .table()
+                .iter()
+                .filter(|(_, entry)| matches!(entry, XrefEntry::Compressed { .. }))
+                .map(|(number, _)| number)
+                .collect();
+            let mut found = Vec::new();
+            for number in packed {
+                if let Ok(object) = resolver.resolve(ObjectId::new(number, 0)) {
+                    references(object.as_ref(), &mut found);
+                }
+            }
+            highest = highest.max(found.iter().map(|id| id.number).max().unwrap_or(0));
+            self.next_number = self.next_number.max(highest.saturating_add(1));
+        }
         let id = ObjectId::new(self.next_number, 0);
         self.next_number = self.next_number.saturating_add(1);
         id
@@ -903,7 +934,13 @@ impl<'d, 'a> Editor<'d, 'a> {
         }
         let mut report = SaveReport::default();
         let limits = self.document.limits();
-        compress::compress_streams(&mut loaded, options, limits, &mut report);
+        let pending: HashSet<usize> = self
+            .uncompressed
+            .iter()
+            .filter_map(|id| numbers.get(id))
+            .map(|&number| number as usize - 1)
+            .collect();
+        compress::compress_streams(&mut loaded, options, &pending, limits, &mut report);
         if options.merge_duplicates {
             // The objects kept are numbered again from 1, and references to
             // the others point at the ones kept in their place.
@@ -1166,6 +1203,45 @@ fn file_version(document: &mut Document<'_>) -> Option<(u8, u8)> {
         parse_version(&start[at + 5..])
     });
     header.max(catalog)
+}
+
+// The highest object number written in `file` as a reference, `n g R`, a
+// token of its own. Streams are read as they are, so a number in their data
+// may count too: that only skips numbers.
+fn highest_reference(file: &[u8]) -> u32 {
+    let delimiter = |byte: u8| byte.is_ascii_whitespace() || b"()<>[]{}/%".contains(&byte);
+    let mut highest = 0u32;
+    for (at, _) in file.iter().enumerate().filter(|&(_, &byte)| byte == b'R') {
+        if file.get(at + 1).is_some_and(|&byte| !delimiter(byte)) {
+            continue;
+        }
+        // Back over a space, the generation, a space and the number.
+        let mut index = at;
+        let mut parts = [0u64; 2];
+        let mut valid = true;
+        for part in &mut parts {
+            let spaces = index;
+            while index > 0 && file[index - 1].is_ascii_whitespace() {
+                index -= 1;
+            }
+            let digits_end = index;
+            while index > 0 && file[index - 1].is_ascii_digit() && digits_end - index < 10 {
+                index -= 1;
+            }
+            if spaces == digits_end || digits_end == index {
+                valid = false;
+                break;
+            }
+            *part = file[index..digits_end]
+                .iter()
+                .fold(0, |value, &digit| value * 10 + u64::from(digit - b'0'));
+        }
+        let starts = index == 0 || delimiter(file[index - 1]);
+        if valid && starts {
+            highest = highest.max(u32::try_from(parts[1]).unwrap_or(u32::MAX));
+        }
+    }
+    highest
 }
 
 // The number of the object written at `index`, from 1.
