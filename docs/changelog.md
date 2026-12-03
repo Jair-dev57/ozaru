@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.2
 
 - `compress` writes pictures again smaller without loss (with `deflate`): in gray when an RGB picture has only
   grays, with 1, 2 or 4 bits when it has that few levels, and with the PNG predictor each row suits best. The pages
