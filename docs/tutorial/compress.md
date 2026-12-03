@@ -45,6 +45,21 @@ a page of text in Liberation Serif saved by PyMuPDF's `insert_font` goes from 21
 pictures are already compressed; making those smaller means lowering the quality of the pictures, which `compress`
 does only when asked.
 
+## Fast web view
+
+A PDF on a website opens faster linearized: the first page comes first in the file, with a table of where every
+other page is, so a browser shows it while the rest is still arriving.
+
+```python
+report = ozaru.compress("catalog.pdf", "catalog-web.pdf", linearize=True)
+print(report.linearized)   # True
+```
+
+It is off unless given. The objects aren't packed into object streams then, so the file comes out a little larger
+than without it: 1 to 6 % on the real files above. Bookmarks come with the first page when the document opens
+showing them. A file without pages is written as usual, with `linearized` false. Saving the file again with
+another program usually undoes it.
+
 ## Pictures with fewer pixels or as JPEG
 
 Two options make pictures smaller by losing detail, and both are off unless given:
@@ -65,7 +80,7 @@ Soft masks (transparency) get as few pixels as their pictures and are never writ
 pictures with a `/Decode` array or a color key mask, CMYK, spot colors and Lab, 16 bits, JPEG 2000, JBIG2 and fax
 pictures, and the pictures inside the content of a page.
 
-From the terminal: `uvx ozaru compress catalog.pdf -o small.pdf [--no-deflate] [--keep-duplicates] [--no-clean] [--keep-layout] [--no-subset] [--max-dpi 150] [--jpeg-quality 80]`.
+From the terminal: `uvx ozaru compress catalog.pdf -o small.pdf [--no-deflate] [--keep-duplicates] [--no-clean] [--keep-layout] [--no-subset] [--linearize] [--max-dpi 150] [--jpeg-quality 80]`.
 
 ## Against PyMuPDF
 
@@ -78,6 +93,9 @@ every result, with the same pages and text. It is slower on files with large ima
 Against PyMuPDF's `subset_fonts()` before the same save: on the files above, smaller or at most 2 % larger; it
 also subsets Type 1 and OpenType fonts PyMuPDF leaves whole (a page from Ghostscript without subsetting: 44 KB
 against 139 KB). The pages MuPDF draws are the same, pixel for pixel, on every page of these files.
+
+Linearized, against qpdf's `--linearize --object-streams=generate`: smaller on 5 of 9 real files, and qpdf's
+check of linearization passes on every one.
 
 With `max_dpi=150, jpeg_quality=80`, against PyMuPDF's `rewrite_images(dpi_threshold=165, dpi_target=150,
 quality=80)` and the same save, on 8 real files with photographs: smaller on 7 (on the other, 1 KB larger), 2 to 5

@@ -1301,7 +1301,7 @@ names or the file identifier, and it is never saved incrementally.
 ## Compressing
 
 ```python
-ozaru.compress(path: PdfSource, output, *, object_streams=True, deflate=True, merge_duplicates=True, clean=True, subset_fonts=True, max_dpi=None, jpeg_quality=None, password=None) -> CompressReport
+ozaru.compress(path: PdfSource, output, *, object_streams=True, deflate=True, merge_duplicates=True, clean=True, subset_fonts=True, linearize=False, max_dpi=None, jpeg_quality=None, password=None) -> CompressReport
 ```
 
 Saves the PDF smaller to `output`, without loss: the pages show the same.
@@ -1313,13 +1313,14 @@ Saves the PDF smaller to `output`, without loss: the pages show the same.
 | `merge_duplicates` | writes once objects and streams that are the same byte for byte; never pages, annotations, form fields, structure elements or layers | yes |
 | `clean` | writes the content of pages and of the forms they draw again, shortest, without operations that change nothing, a page's streams joined; leaves out the resources the content doesn't name (not when a form or Type 3 font without resources of its own, or an operator outside the standard, could use them); content with errors stays | yes |
 | `subset_fonts` | keeps in each embedded font (TrueType, OpenType, CFF, Type 1) only the glyphs the pages, what they draw and the appearances of annotations show, with the subset prefix in its name; the fonts of a form (`/DR`), font collections, and fonts used by content with errors stay whole | yes |
+| `linearize` | writes the file for fast web view (linearized, ISO 32000-2 Annex F): the first page first, with hint tables of where every page and the bookmarks are; a classic cross-reference table, without object streams | no |
 | `max_dpi` | gives pictures shown at more dots per inch than this (with 10 % margin) fewer pixels, averaged; their soft masks too; a JPEG is written as JPEG again, other pictures without loss | no |
 | `jpeg_quality` | 1 to 100: writes photographs as JPEG at this quality when smaller; never soft masks | no |
 
 Unused objects are always left out. A stream whose data is damaged is written as it was. It returns a
 `CompressReport` with `size_before`, `size_after`, `streams_compressed`, `streams_recompressed`, `objects_merged`,
 `content_streams_cleaned`, `operations_removed`, `resources_removed`, `images_optimized`, `images_downsampled`,
-`images_to_jpeg`, `image_bytes_saved`, `fonts_subset`, `font_bytes_saved`, `saved` (bytes) and `ratio` (after over before). With `deflate`, pictures that
+`images_to_jpeg`, `image_bytes_saved`, `fonts_subset`, `font_bytes_saved`, `linearized`, `saved` (bytes) and `ratio` (after over before). With `deflate`, pictures that
 aren't JPEG are written again without loss when smaller (gray, fewer bits, PNG predictor); without `max_dpi` and
 `jpeg_quality` they keep their resolution and quality. Left as they are: pictures with `/Decode` or a color key
 mask, CMYK, spot colors, Lab, 16 bits, JPEG 2000, JBIG2, fax and inline pictures. `ValueError` if `max_dpi` isn't a
