@@ -19,8 +19,9 @@ pub enum Layout {
     Compressed,
 }
 
-// Objects in each object stream, as other writers use.
-const OBJECTS_PER_STREAM: usize = 100;
+// Objects in each object stream, as MuPDF writes them: fewer streams compress
+// better than many small ones.
+const OBJECTS_PER_STREAM: usize = 256;
 
 // Where an object of the file being written is.
 #[derive(Debug, Clone, Copy)]
