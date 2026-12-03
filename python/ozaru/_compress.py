@@ -34,6 +34,10 @@ class CompressReport:
     """Images written as JPEG."""
     image_bytes_saved: int = 0
     """Bytes the images written again saved."""
+    fonts_subset: int = 0
+    """Embedded fonts written again with only the glyphs the document shows."""
+    font_bytes_saved: int = 0
+    """Bytes the fonts written again saved."""
 
     @property
     def saved(self) -> int:
@@ -54,6 +58,7 @@ def compress(
     deflate: bool = True,
     merge_duplicates: bool = True,
     clean: bool = True,
+    subset_fonts: bool = True,
     max_dpi: float | None = None,
     jpeg_quality: int | None = None,
     password: str | None = None,
@@ -77,6 +82,11 @@ def compress(
       already is, a state saved and restored with nothing drawn); the resources (fonts,
       images...) a page lists but doesn't use are left out. Content with errors is left
       as it is.
+    - `subset_fonts` (on): embedded fonts keep only the glyphs the document shows (on
+      its pages, in what they draw and in the appearances of annotations), and get the
+      subset prefix in their names (`ABCDEF+`). Text that is there reads and copies the
+      same; adding new text with one of these fonts later may lack letters. The fonts of
+      a form (`/DR`), which filling a field may need whole, are left as they are.
 
     Images are made smaller without loss with `deflate`: gray when every pixel is a
     gray, fewer bits when they hold every level used, and a PNG predictor. Two
@@ -106,6 +116,7 @@ def compress(
         bool(deflate),
         bool(merge_duplicates),
         bool(clean),
+        bool(subset_fonts),
         None if max_dpi is None else float(max_dpi),
         None if jpeg_quality is None else int(jpeg_quality),
         password,
