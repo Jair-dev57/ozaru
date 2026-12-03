@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.14.5
+
+- `ozaru.validate(path)` reads all of a PDF as a reader would and reports what is wrong with it, without changing
+  it: the cross-reference data and every object, the data of every stream, references to missing objects, the
+  content of every page, every image decoded to the end, every font and its embedded program, and the
+  linearization dictionary. Each `ValidationIssue` is an error or a warning, with a code, a message and the page,
+  object and offset it is at; `ValidationReport.ok` is true without errors. From the terminal `ozaru validate FILE
+  [--json]`, with exit status 1 on errors. It agrees with qpdf's check on 75 of 83 files; the others are a JBIG2
+  picture qpdf doesn't decode and linearized files whose hint tables qpdf finds wrong.
+- A JBIG2 picture whose data asks for far more than its size is stopped at a few times that size: a damaged one
+  of 10 KB took 3 seconds to read, now a millisecond.
+
+### OZARU ENGINE
+
+- `validate::validate` with `ValidationReport`, `Issue` and `Severity`, and `validate::severity` for each
+  `DiagnosticKind`, which is now `Hash`. JPEG pictures are decoded on several cores. Fuzz target `validate`.
+
 ## 0.14.4
 
 - `compress(linearize=True)` writes the file for fast web view (linearized, ISO 32000-2 Annex F): the first page
