@@ -351,6 +351,7 @@ def _compress(args: argparse.Namespace) -> None:
         merge_duplicates=not args.keep_duplicates,
         clean=not args.no_clean,
         subset_fonts=not args.no_subset,
+        linearize=args.linearize,
         max_dpi=args.max_dpi,
         jpeg_quality=args.jpeg_quality,
         password=args.password,
@@ -746,6 +747,7 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("--keep-duplicates", action="store_true", help="don't merge objects that are the same")
     sub.add_argument("--no-clean", action="store_true", help="don't write the content of the pages again")
     sub.add_argument("--no-subset", action="store_true", help="keep every glyph of the embedded fonts")
+    sub.add_argument("--linearize", action="store_true", help="write it for fast web view: the first page first")
     sub.add_argument("--max-dpi", type=float, help="give images shown at more dots per inch fewer pixels (loses detail)")
     sub.add_argument("--jpeg-quality", type=int, help="compress photographs as JPEG at this quality, 1 to 100 (loses detail)")
     sub.add_argument("--keep-layout", action="store_true", help="write the objects as the original did (no object streams if it had none)")

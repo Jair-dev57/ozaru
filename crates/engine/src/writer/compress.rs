@@ -28,6 +28,11 @@ pub struct SaveOptions {
     /// fields and other objects that have a place of their own in the
     /// document are never merged.
     pub merge_duplicates: bool,
+    /// The file is linearized, for fast web view (ISO 32000-2, Annex F):
+    /// the first page comes first, so a reader can show it before the rest
+    /// has arrived. Objects aren't packed into object streams then, and the
+    /// cross-reference table is classic. Not with encryption.
+    pub linearize: bool,
 }
 
 impl SaveOptions {
@@ -38,6 +43,7 @@ impl SaveOptions {
             compress: true,
             recompress: true,
             merge_duplicates: true,
+            linearize: false,
         }
     }
 }
@@ -51,4 +57,7 @@ pub struct SaveReport {
     pub recompressed: usize,
     /// Objects and streams left out because another one is the same.
     pub merged: usize,
+    /// The file was written linearized: asked for, without encryption, and
+    /// with pages to put first.
+    pub linearized: bool,
 }

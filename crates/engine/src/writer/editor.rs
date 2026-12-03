@@ -893,7 +893,8 @@ impl<'d, 'a> Editor<'d, 'a> {
         let packed = options
             .object_streams
             .unwrap_or_else(|| uses_object_streams(self.document) || self.imported_object_streams);
-        let layout = if encrypter.is_none() && packed {
+        let linearized = options.linearize && encrypter.is_none();
+        let layout = if encrypter.is_none() && packed && !linearized {
             Layout::Compressed
         } else {
             Layout::Classic
@@ -991,6 +992,38 @@ impl<'d, 'a> Editor<'d, 'a> {
                 .collect();
             for number in numbers.values_mut() {
                 *number = final_numbers[&ObjectId::new(*number, 0)];
+            }
+        }
+
+        if linearized {
+            let id = match self.document.resolver().trailer().get("ID") {
+                Some(Object::Array(id))
+                    if id.len() == 2 && id.iter().all(|i| i.as_string().is_some()) =>
+                {
+                    Object::Array(id.clone())
+                }
+                _ => {
+                    let mut digest = Md5::new();
+                    let mut syntax = Vec::new();
+                    for (object, data) in &loaded {
+                        syntax.clear();
+                        super::serialize::write_object(&mut syntax, object);
+                        digest.update(&syntax);
+                        if let Some(data) = data {
+                            digest.update(data.as_slice());
+                        }
+                    }
+                    let hash =
+                        PdfString::new(digest.finalize().to_vec(), StringFormat::Hexadecimal);
+                    Object::Array(vec![Object::String(hash.clone()), Object::String(hash)])
+                }
+            };
+            let info = info.and_then(|info| numbers.get(&info).copied());
+            if let Some(out) =
+                super::linearize::linearize(&loaded, numbers[&self.catalog], info, id, &version)
+            {
+                report.linearized = true;
+                return Ok((out, report));
             }
         }
 

@@ -38,6 +38,8 @@ class CompressReport:
     """Embedded fonts written again with only the glyphs the document shows."""
     font_bytes_saved: int = 0
     """Bytes the fonts written again saved."""
+    linearized: bool = False
+    """The file was written linearized (with `linearize`)."""
 
     @property
     def saved(self) -> int:
@@ -59,6 +61,7 @@ def compress(
     merge_duplicates: bool = True,
     clean: bool = True,
     subset_fonts: bool = True,
+    linearize: bool = False,
     max_dpi: float | None = None,
     jpeg_quality: int | None = None,
     password: str | None = None,
@@ -87,6 +90,12 @@ def compress(
       subset prefix in their names (`ABCDEF+`). Text that is there reads and copies the
       same; adding new text with one of these fonts later may lack letters. The fonts of
       a form (`/DR`), which filling a field may need whole, are left as they are.
+    - `linearize` (off): the file is written for fast web view (linearized, ISO
+      32000-2 Annex F): the first page comes first, with a table of where every page
+      is, so a browser shows it before the rest has arrived. The objects aren't packed
+      into object streams then, so the file comes out a little bigger. A file without
+      pages is written as usual; `linearized` in the report says which. Saving the
+      file again with other tools usually undoes it.
 
     Images are made smaller without loss with `deflate`: gray when every pixel is a
     gray, fewer bits when they hold every level used, and a PNG predictor. Two
@@ -117,8 +126,10 @@ def compress(
         bool(merge_duplicates),
         bool(clean),
         bool(subset_fonts),
+        bool(linearize),
         None if max_dpi is None else float(max_dpi),
         None if jpeg_quality is None else int(jpeg_quality),
         password,
     )
-    return CompressReport(*counts)
+    *numbers, linearized = counts
+    return CompressReport(*numbers, linearized=bool(linearized))
