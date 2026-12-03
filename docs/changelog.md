@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.3
 
 - `compress` subsets embedded fonts (`subset_fonts=True`, on by default): TrueType, OpenType, CFF and Type 1
   fonts keep only the glyphs the document shows, on its pages, in the forms, patterns and soft masks they draw,
