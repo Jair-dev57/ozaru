@@ -552,6 +552,7 @@ class CompressReport:
     image_bytes_saved: int = 0
     fonts_subset: int = 0
     font_bytes_saved: int = 0
+    linearized: bool = False
     @property
     def saved(self) -> int: ...
     @property
@@ -566,6 +567,7 @@ def compress(
     merge_duplicates: bool = True,
     clean: bool = True,
     subset_fonts: bool = True,
+    linearize: bool = False,
     max_dpi: float | None = None,
     jpeg_quality: int | None = None,
     password: str | None = None,
