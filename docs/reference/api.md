@@ -1298,6 +1298,24 @@ look the same.
 `structure` (the numbers taken out) and `empty`. It doesn't reach text in the content of pages (use `redact`), font
 names or the file identifier, and it is never saved incrementally.
 
+## Compressing
+
+```python
+ozaru.compress(path: PdfSource, output, *, object_streams=True, deflate=True, merge_duplicates=True, password=None) -> CompressReport
+```
+
+Saves the PDF smaller to `output`, without loss: the pages show the same.
+
+| Option | Does | On by default |
+|---|---|---|
+| `object_streams` | packs the objects that aren't streams into compressed object streams, with a cross-reference stream (PDF 1.5); `False` writes a classic table, `None` as the original | yes |
+| `deflate` | compresses with Flate the streams that have no filter, compresses again those with the filters for text (Flate, LZW, run length, ASCII hex and base-85) when smaller, and takes those filters off JPEG, JPEG 2000, JBIG2 and fax images; XMP metadata stays as it is | yes |
+| `merge_duplicates` | writes once objects and streams that are the same byte for byte; never pages, annotations, form fields, structure elements or layers | yes |
+
+Unused objects are always left out. A stream whose data is damaged is written as it was. It returns a
+`CompressReport` with `size_before`, `size_after`, `streams_compressed`, `streams_recompressed`, `objects_merged`,
+`saved` (bytes) and `ratio` (after over before). Images keep their resolution and quality.
+
 ## Redacting
 
 ```python

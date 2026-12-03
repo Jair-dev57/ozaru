@@ -58,6 +58,7 @@ print(ozaru.compare("v1.pdf", "v2.pdf").summary())
 - **Organize** pages: merge, split, insert, replace, move, rotate, crop and delete.
 - **Edit** with text, shapes, pictures, watermarks, highlights, notes and links; fill, create and flatten forms.
 - **Protect** with real redaction, sanitizing and passwords; **compare** two versions of a PDF.
+- **Shrink** a PDF without loss: compressed object streams, streams compressed again, duplicates kept once.
 
 Every function has a command too: `uvx ozaru markdown report.pdf`, `uvx ozaru compare v1.pdf v2.pdf`, and more.
 
