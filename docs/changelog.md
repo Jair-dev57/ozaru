@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.0
 
 - `compress` saves a PDF smaller without changing what its pages show: objects packed into compressed object
   streams, streams without compression compressed, compressed ones compressed again when smaller, the filters
