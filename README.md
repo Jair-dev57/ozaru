@@ -22,17 +22,6 @@ Small API, Rust core, no dependencies.</strong></p>
 
 ---
 
-```python
-import ozaru
-
-text = ozaru.extract_text("invoice.pdf")                      # the text, in reading order
-tables = ozaru.extract_tables("report.pdf")                    # tables, as rows or Markdown
-ozaru.render_pages("catalog.pdf", "pages", format="jpeg")     # every page as a picture, on every core
-ozaru.images_to_pdf(["scan.tif", "photo.jpg"], "out.pdf")     # pictures to PDF
-ozaru.redact_text("contract.pdf", "safe.pdf", "ID 1234567")   # gone from the file, not just covered
-print(ozaru.compare("v1.pdf", "v2.pdf").summary())             # what changed between two versions
-```
-
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Jair-dev57/ozaru/main/assets/speed-dark.svg">
@@ -42,6 +31,24 @@ print(ozaru.compare("v1.pdf", "v2.pdf").summary())             # what changed be
 
 <p align="center"><sub>Median time of one call, on an Intel Core i5-11400H.
 <a href="https://jair-dev57.github.io/ozaru/reference/speed/">All the numbers</a>.</sub></p>
+
+```python
+import ozaru
+
+# The text, in reading order, and the tables as rows or Markdown
+text = ozaru.extract_text("invoice.pdf")
+tables = ozaru.extract_tables("report.pdf")
+
+# Every page as a picture, on every core; pictures into a PDF
+ozaru.render_pages("catalog.pdf", "pages", format="jpeg")
+ozaru.images_to_pdf(["scan.tif", "photo.jpg"], "out.pdf")
+
+# A text taken out of the file for good, not just covered
+ozaru.redact_text("contract.pdf", "safe.pdf", "ID 1234567")
+
+# What changed between two versions
+print(ozaru.compare("v1.pdf", "v2.pdf").summary())
+```
 
 ## What it does
 
