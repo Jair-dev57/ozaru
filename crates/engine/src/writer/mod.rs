@@ -12,6 +12,7 @@ mod font;
 mod forms;
 mod image;
 mod images_pdf;
+mod linearize;
 mod newfield;
 mod optimize;
 mod redact;
