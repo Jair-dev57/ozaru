@@ -21,7 +21,7 @@ fn standard_string(sid: usize) -> Option<&'static str> {
 }
 
 /// An INDEX: the byte ranges of its objects, and where it ends.
-fn read_index(data: &[u8], at: usize) -> Option<(Vec<Range<usize>>, usize)> {
+pub(crate) fn read_index(data: &[u8], at: usize) -> Option<(Vec<Range<usize>>, usize)> {
     let count = usize::from(u16::from_be_bytes(data.get(at..at + 2)?.try_into().ok()?));
     if count == 0 {
         return Some((Vec::new(), at + 2));
@@ -272,6 +272,33 @@ impl Cff {
         interpreter.run(usize::from(gid), standard, (0.0, 0.0), &mut path)?;
         Some(path)
     }
+
+    /// What drawing glyph `gid` uses besides its own charstring: the
+    /// subroutines it calls and the glyphs an accented character is made of.
+    /// `None` if the glyph can't be drawn.
+    pub(crate) fn glyph_uses(
+        &self,
+        gid: u16,
+        standard: &dyn Fn(u8) -> Option<u16>,
+    ) -> Option<GlyphUses> {
+        let mut path = Path::new();
+        let mut interpreter = Interpreter::new(self, usize::from(gid));
+        interpreter.run(usize::from(gid), standard, (0.0, 0.0), &mut path)?;
+        Some(GlyphUses {
+            subrs: interpreter.calls,
+            parts: interpreter.parts,
+        })
+    }
+}
+
+/// See [`Cff::glyph_uses`].
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct GlyphUses {
+    /// The subroutines called: global ones as `(true, 0, index)`, and local
+    /// ones as `(false, private dictionary, index)`, the index after the bias.
+    pub subrs: Vec<(bool, usize, usize)>,
+    /// The glyphs of an accented character.
+    pub parts: Vec<u16>,
 }
 
 fn read_fd_select(data: &[u8], at: usize, glyphs: usize) -> Option<Vec<u8>> {
@@ -396,6 +423,9 @@ struct Interpreter<'f> {
     first_op: bool,
     steps: usize,
     transients: [f64; 32],
+    // The subroutines called and the glyphs drawn as parts, for subsetting.
+    calls: Vec<(bool, usize, usize)>,
+    parts: Vec<u16>,
 }
 
 const MAX_STEPS: usize = 1_000_000;
@@ -415,6 +445,8 @@ impl<'f> Interpreter<'f> {
             first_op: true,
             steps: 0,
             transients: [0.0; 32],
+            calls: Vec::new(),
+            parts: Vec::new(),
         }
     }
 
@@ -649,7 +681,9 @@ impl<'f> Interpreter<'f> {
                         &self.font.global_subrs
                     };
                     let index = self.stack.pop()? as i64 + Self::bias(subrs.len());
-                    let range = subrs.get(usize::try_from(index).ok()?)?.clone();
+                    let index = usize::try_from(index).ok()?;
+                    let range = subrs.get(index)?.clone();
+                    self.calls.push((b0 == 29, self.private, index));
                     if depth >= MAX_SUBR_DEPTH {
                         return None;
                     }
@@ -681,6 +715,8 @@ impl<'f> Interpreter<'f> {
                                 let mut part = Interpreter::new(self.font, usize::from(gid));
                                 part.steps = self.steps;
                                 part.run(usize::from(gid), &|_| None, origin, path)?;
+                                self.parts.push(gid);
+                                self.calls.append(&mut part.calls);
                             }
                         }
                     }

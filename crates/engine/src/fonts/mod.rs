@@ -12,6 +12,7 @@ mod metrics;
 pub mod outline;
 mod program;
 mod simple;
+mod subset;
 mod tounicode;
 
 pub use cmap::{CMapData, Code, Destination, RangeDestination, parse_cmap};
@@ -24,6 +25,7 @@ pub use glyphlist::{GlyphList, glyph_to_unicode};
 pub use metrics::StandardFont;
 pub use program::{RenderProgram, read_render_program};
 pub use simple::{SimpleFont, SimpleFontKind, read_simple_font};
+pub use subset::{SubsetProgram, subset_program};
 pub use tounicode::{ToUnicode, read_to_unicode};
 
 use std::sync::Arc;
