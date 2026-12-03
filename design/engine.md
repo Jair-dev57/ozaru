@@ -446,7 +446,7 @@ the numbers follow the rule of the last digit up to 5:
 4. **Images and conversion** (0.13.x): 0.13.0 images (JPEG, PNG) to PDF with paper sizes, margins and the Exif
    turn (done); 0.13.1 more input formats: BMP, GIF and multi-page TIFF (done); 0.13.2 pages to other image formats
    (JPEG with an own encoder, BMP, PNM, TIFF), regions of a page, gray, transparency, many pages at once (done); 0.13.3 JPEG 2000
-   (the decoder, for rendering and `extract_images`) (done); 0.13.4 mesh shadings (types 4 to 7) (done); 0.13.5 review, with the speed of the image decoders (JPEG 2000 in parallel, a faster EBCOT and wavelet) measured
+   (the decoder, for rendering and `extract_images`) (done); 0.13.4 mesh shadings (types 4 to 7) (done); 0.13.5 review (done), with the speed of the image decoders (JPEG 2000 in parallel, a faster EBCOT and wavelet) measured
    against OpenJPEG, Pillow and PyMuPDF.
 5. **Optimizing and validating** (0.14.x): recompressing, optimizing images, subsetting fonts, cleaning content
    streams, linearized files, the save options PyMuPDF has (`garbage`, `clean`, `deflate`, `linear`), and
@@ -561,6 +561,33 @@ Known gaps, for later (most go to block 3, sanitizing):
   (the letters of Western Europe), so fields in other alphabets need a font of their own, which is for later.
 - **Updating an annotation doesn't redraw it**: a color is changed by deleting it and adding another.
 - **The orientation tag of a JPEG isn't applied**, and 16-bit PNGs are drawn with 8 bits.
+
+### Review of block 4 (0.13.0 to 0.13.5)
+
+Block 4, images and conversion, checked against its aim: pictures into PDF and pages out as pictures in the
+formats people use, every image a PDF can hold read, and every gradient drawn, with readers written for ozaru and
+nothing to install.
+
+| Criterion | Result |
+|---|---|
+| Pictures become pages as other tools see them | Met: JPEG (as it is, with the Exif turn: the eight tags give Pillow's pixels), PNG, BMP (13 kinds), GIF (10) and TIFF (25 kinds, every page a page) read as Pillow reads them; 93 files of a system and of the tests drawn by MuPDF within 2.5 of 255 of Pillow's pixels. |
+| Pages become pictures any program opens | Met: PNG, JPEG (an own encoder, as close to the pixels as libjpeg), BMP, PNM and TIFF open in Pillow and are within 0.6 of 255 of MuPDF's drawing; a part of a page, gray, transparent paper, the dpi in the file. |
+| JPEG 2000 is read exactly | Met: 30 files of every option OpenJPEG writes (tiles, precincts, layers, the five orders, every code-block mode, 16 bits, alpha) decode to its pixels, lossless ones exactly and lossy ones within 1; pages of 300 dpi too. |
+| Every gradient is drawn | Met: the four mesh types are 1.2 of 255 from Poppler (Ghostscript is 1.95), and Cairo's meshes 0.56. Vertices and patches start on a byte, as Poppler and Ghostscript read them; MuPDF doesn't. |
+| Fast | Met: `render_pages` draws 34 pages in 0.11 s (PyMuPDF 0.7 one by one); JPEG 2000 at 300 dpi in 81 ms (Pillow 144, PyMuPDF 140), from 669 ms at first. |
+| It doesn't crash or hang on damaged files | Met: fuzz targets `images_pdf`, `image_formats` and `jpx`, and `render_page` with every format and the meshes; fuzzing found a GIF of 276 bytes that asked for 1.5 GB, now refused at once. |
+
+What PyMuPDF and pypdf do here that ozaru doesn't yet, for later blocks: pages as SVG, pictures in WebP, PSD and
+PAM, CMYK pixmaps and the operations on pixmaps (tint, gamma, invert), and the JPEG 2000 options left out
+(progression order changes, packed headers, regions of interest by scaling). What ozaru does that they don't: JPEG
+2000 faster than both, many pages drawn at once, and readers and writers with no library under them.
+
+Known gaps, for later:
+
+- **JPEG 2000 with 12 threads** is still about twice as slow as OpenJPEG asked for 12 threads (Pillow and PyMuPDF
+  don't ask), because the wavelet of a component runs on one core.
+- **Mesh edges** aren't smoothed, as in Poppler and Ghostscript.
+- **WebP and SVG** aren't read or written.
 
 ### Review of block 3 (0.12.0 to 0.12.3)
 
