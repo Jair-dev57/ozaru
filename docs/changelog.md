@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.1
 
 - `compress` cleans the content of pages (`clean=True`, on by default): the drawing instructions of each page, and of
   the forms it draws, are written again in their shortest form, without those that change nothing (a color set to
