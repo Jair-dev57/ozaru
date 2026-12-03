@@ -40,11 +40,11 @@ mod ozaru {
     };
     use ozaru_engine::writer::{
         AnnotationChanges, AnnotationFilter, AnnotationShape, Canvas, CleanReport, Editor,
-        EmbeddedFont, EmbeddedImage, Encryption, GraphicsMode, ImageMode, ImagesToPdf, LineCap,
-        LineJoin, LinkTarget, MarkupKind, NewAnnotation, NewAttachment, NewButton, NewField,
-        NewFieldKind, Orientation, PageLabel, PageSize, RANDOM_BYTES, RedactArea, RedactOptions,
-        SanitizeOptions, SaveOptions, fill_field, images_to_pdf as engine_images_to_pdf,
-        text_width,
+        EmbeddedFont, EmbeddedImage, Encryption, GraphicsMode, ImageMode, ImageOptions,
+        ImageReport, ImagesToPdf, LineCap, LineJoin, LinkTarget, MarkupKind, NewAnnotation,
+        NewAttachment, NewButton, NewField, NewFieldKind, Orientation, PageLabel, PageSize,
+        RANDOM_BYTES, RedactArea, RedactOptions, SanitizeOptions, SaveOptions, fill_field,
+        images_to_pdf as engine_images_to_pdf, text_width,
     };
     use ozaru_engine::xref::Resolver;
     use ozaru_engine::{Document, OpenOptions};
@@ -5657,7 +5657,7 @@ def saslprep(text):
     /// compressed again, the objects merged, and the content streams cleaned,
     /// operations removed and resources removed.
     #[pyfunction]
-    #[pyo3(name = "_compress", signature = (path, output, object_streams, deflate, merge_duplicates, clean, password = None))]
+    #[pyo3(name = "_compress", signature = (path, output, object_streams, deflate, merge_duplicates, clean, max_dpi, jpeg_quality, password = None))]
     #[allow(clippy::too_many_arguments)]
     fn compress_pdf(
         py: Python<'_>,
@@ -5667,8 +5667,22 @@ def saslprep(text):
         deflate: bool,
         merge_duplicates: bool,
         clean: bool,
+        max_dpi: Option<f64>,
+        jpeg_quality: Option<i64>,
         password: Option<String>,
-    ) -> PyResult<[usize; 8]> {
+    ) -> PyResult<[usize; 12]> {
+        if max_dpi.is_some_and(|dpi| !dpi.is_finite() || dpi <= 0.0) {
+            return Err(PyValueError::new_err("max_dpi must be a positive number"));
+        }
+        if jpeg_quality.is_some_and(|quality| !(1..=100).contains(&quality)) {
+            return Err(PyValueError::new_err("jpeg_quality goes from 1 to 100"));
+        }
+        let images = ImageOptions {
+            max_dpi,
+            jpeg_quality: jpeg_quality.and_then(|quality| u8::try_from(quality).ok()),
+            lossless: deflate,
+        };
+        let optimize = deflate || max_dpi.is_some() || jpeg_quality.is_some();
         let options = SaveOptions {
             object_streams,
             compress: deflate,
@@ -5687,6 +5701,11 @@ def saslprep(text):
                 } else {
                     CleanReport::default()
                 };
+                let optimized = if optimize {
+                    editor.optimize_images(&images).map_err(save_error)?
+                } else {
+                    ImageReport::default()
+                };
                 let (saved, report) = editor.save_with_options(&options).map_err(save_error)?;
                 let counts = [
                     data.len(),
@@ -5697,6 +5716,10 @@ def saslprep(text):
                     cleaned.streams,
                     cleaned.operations,
                     cleaned.resources,
+                    optimized.images,
+                    optimized.downsampled,
+                    optimized.jpeg,
+                    optimized.bytes_before - optimized.bytes_after,
                 ];
                 Ok((saved, counts, damaged))
             })

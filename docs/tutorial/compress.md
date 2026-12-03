@@ -7,8 +7,8 @@ text, images, fonts, forms and bookmarks stay.
 import ozaru
 
 report = ozaru.compress("catalog.pdf", "catalog-small.pdf")
-print(report.size_before, report.size_after)   # 16703824 15935105
-print(f"{1 - report.ratio:.0%} smaller")       # 5% smaller
+print(report.size_before, report.size_after)   # 16703824 15652209
+print(f"{1 - report.ratio:.0%} smaller")       # 6% smaller
 ```
 
 What it does, all on by default:
@@ -27,6 +27,9 @@ What it does, all on by default:
   written again in their shortest form, without the ones that change nothing (a color set to the color it already
   is, a state saved and restored with nothing drawn in between); the fonts, images and other resources a page lists
   but never uses are left out. A page's several content streams become one. Content with errors is left as it is.
+- **Pictures without loss** (with `deflate`): pictures that aren't JPEG are written again smaller with the same
+  pixels: in gray when an RGB picture has only grays, with fewer bits when it has only two or four levels, and with
+  the PNG predictor that suits each row.
 
 Objects nothing points at are always left out, and a damaged file is written repaired. A protected PDF needs its
 `password=` and is saved without it.
@@ -34,9 +37,29 @@ Objects nothing points at are always left out, and a damaged file is written rep
 How much it saves depends on the file. Files made by programs that write little compression (some generators of
 invoices, contracts and reports) get a quarter to a half smaller. Files of photographs change little, since their
 pictures are already compressed; making those smaller means lowering the quality of the pictures, which `compress`
-never does.
+does only when asked.
 
-From the terminal: `uvx ozaru compress catalog.pdf -o small.pdf [--no-deflate] [--keep-duplicates] [--no-clean] [--keep-layout]`.
+## Pictures with fewer pixels or as JPEG
+
+Two options make pictures smaller by losing detail, and both are off unless given:
+
+```python
+report = ozaru.compress("catalog.pdf", "catalog-web.pdf", max_dpi=150, jpeg_quality=80)
+print(report.images_downsampled, report.images_to_jpeg)   # 3 11
+print(f"{1 - report.ratio:.0%} smaller")                  # 30% smaller
+```
+
+- **`max_dpi`**: a picture shown at more dots per inch than this (with a margin of 10 %) gets fewer pixels, the
+  average of those it had, at the largest size the pages show it. 150 is enough for a screen, 300 for printing.
+  A JPEG that gets fewer pixels is written as JPEG again; any other picture stays without loss.
+- **`jpeg_quality`** (1 to 100): photographs are written as JPEG at this quality when that makes them smaller.
+  Pictures of text, drawings and flat colors usually stay without loss, which is smaller for them.
+
+Soft masks (transparency) get as few pixels as their pictures and are never written as JPEG. Left as they are:
+pictures with a `/Decode` array or a color key mask, CMYK, spot colors and Lab, 16 bits, JPEG 2000, JBIG2 and fax
+pictures, and the pictures inside the content of a page.
+
+From the terminal: `uvx ozaru compress catalog.pdf -o small.pdf [--no-deflate] [--keep-duplicates] [--no-clean] [--keep-layout] [--max-dpi 150] [--jpeg-quality 80]`.
 
 ## Against PyMuPDF
 
@@ -44,6 +67,11 @@ On 11 real files (catalogs with photographs, guides, invoices, contracts) `compr
 PyMuPDF's `save(garbage=4, deflate=True, use_objstms=1)` on every one, and on the 40 files of the engine's tests
 17 % smaller in total (on four of them with images PyMuPDF's is up to 0.6 % smaller). MuPDF, pypdf and qpdf read
 every result, with the same pages and text. It is slower on files with large images, which it compresses again:
-0.4 s for a catalog of 17 MB, against 0.1 s.
+0.5 s for a catalog of 17 MB, against 0.1 s.
+
+With `max_dpi=150, jpeg_quality=80`, against PyMuPDF's `rewrite_images(dpi_threshold=165, dpi_target=150,
+quality=80)` and the same save, on 8 real files with photographs: smaller on 7 (on the other, 1 KB larger), 2 to 5
+times faster, with pages that differ from the original by a PSNR of 36 to 57 dB. Ghostscript's `/ebook` writes
+some files smaller, at 31 to 42 dB and 10 to 100 times slower.
 
 Next: [compare two PDFs](compare-pdfs.md).

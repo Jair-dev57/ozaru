@@ -94,3 +94,49 @@ def test_the_content_is_cleaned(tmp_path):
     plain = ozaru.compress(drawn, tmp_path / "plain.pdf", clean=False)
     assert (plain.content_streams_cleaned, plain.operations_removed, plain.resources_removed) == (0, 0, 0)
     assert report.size_after < plain.size_after
+
+
+def picture_pdf(tmp_path):
+    """A page of A4 with a picture of 2380 pixels across: 288 dots per inch."""
+    png = tmp_path / "page.png"
+    png.write_bytes(ozaru.render_page(PDF, 1, scale=4))
+    out = tmp_path / "picture.pdf"
+    ozaru.images_to_pdf([png], out, page_size="a4")
+    return out
+
+
+def test_images_get_fewer_pixels_and_become_jpeg_only_when_asked(tmp_path):
+    source = picture_pdf(tmp_path)
+    lossless = ozaru.compress(source, tmp_path / "lossless.pdf")
+    assert (lossless.images_downsampled, lossless.images_to_jpeg) == (0, 0)
+    same_pages(source, tmp_path / "lossless.pdf")
+
+    out = tmp_path / "small.pdf"
+    report = ozaru.compress(source, out, max_dpi=100, jpeg_quality=70)
+    # Text on white is smaller without loss than as JPEG: it stays so.
+    assert (report.images_downsampled, report.images_to_jpeg) == (1, 0)
+    assert report.image_bytes_saved > 0
+    assert report.size_after < lossless.size_after / 2
+    with ozaru.open(out) as pdf:
+        assert pdf.page_count == 1
+        [image] = pdf[0].images
+        assert 820 <= image.width <= 830
+
+
+def test_the_image_options_are_checked(tmp_path):
+    with pytest.raises(ValueError, match="max_dpi"):
+        ozaru.compress(PDF, tmp_path / "x.pdf", max_dpi=0)
+    with pytest.raises(ValueError, match="jpeg_quality"):
+        ozaru.compress(PDF, tmp_path / "x.pdf", jpeg_quality=101)
+
+
+def test_the_command_takes_the_image_options(tmp_path):
+    source = picture_pdf(tmp_path)
+    out = tmp_path / "small.pdf"
+    subprocess.run(
+        [sys.executable, "-m", "ozaru", "compress", str(source), "-o", str(out), "--max-dpi", "100", "--jpeg-quality", "70"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert out.stat().st_size < source.stat().st_size / 2

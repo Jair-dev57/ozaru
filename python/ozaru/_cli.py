@@ -350,6 +350,8 @@ def _compress(args: argparse.Namespace) -> None:
         deflate=not args.no_deflate,
         merge_duplicates=not args.keep_duplicates,
         clean=not args.no_clean,
+        max_dpi=args.max_dpi,
+        jpeg_quality=args.jpeg_quality,
         password=args.password,
     )
     print(
@@ -742,6 +744,8 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("--no-deflate", action="store_true", help="don't compress the streams again")
     sub.add_argument("--keep-duplicates", action="store_true", help="don't merge objects that are the same")
     sub.add_argument("--no-clean", action="store_true", help="don't write the content of the pages again")
+    sub.add_argument("--max-dpi", type=float, help="give images shown at more dots per inch fewer pixels (loses detail)")
+    sub.add_argument("--jpeg-quality", type=int, help="compress photographs as JPEG at this quality, 1 to 100 (loses detail)")
     sub.add_argument("--keep-layout", action="store_true", help="write the objects as the original did (no object streams if it had none)")
     sub = command("add-note", "put a sticky note on a page, its top left corner at a position", _add_note)
     sub.add_argument("page", type=int, help="page number, from 1")

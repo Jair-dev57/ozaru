@@ -26,6 +26,14 @@ class CompressReport:
     """Drawing operations left out because they changed nothing."""
     resources_removed: int = 0
     """Fonts, images and other resources left out because nothing used them."""
+    images_optimized: int = 0
+    """Images written again, smaller."""
+    images_downsampled: int = 0
+    """Images given fewer pixels (with `max_dpi`)."""
+    images_to_jpeg: int = 0
+    """Images written as JPEG."""
+    image_bytes_saved: int = 0
+    """Bytes the images written again saved."""
 
     @property
     def saved(self) -> int:
@@ -46,6 +54,8 @@ def compress(
     deflate: bool = True,
     merge_duplicates: bool = True,
     clean: bool = True,
+    max_dpi: float | None = None,
+    jpeg_quality: int | None = None,
     password: str | None = None,
 ) -> CompressReport:
     """Save the PDF smaller to `output`, without loss: the pages show the same,
@@ -68,9 +78,24 @@ def compress(
       images...) a page lists but doesn't use are left out. Content with errors is left
       as it is.
 
+    Images are made smaller without loss with `deflate`: gray when every pixel is a
+    gray, fewer bits when they hold every level used, and a PNG predictor. Two
+    options lose detail, and are off unless asked for:
+
+    - `max_dpi`: images shown at more dots per inch than this (at the largest size a
+      page shows them) get fewer pixels, each the average of those it replaces; 150
+      is good for reading on a screen, 300 for printing. Photographs that were JPEG
+      are written as JPEG again, at `jpeg_quality` or 85.
+    - `jpeg_quality` (1 to 100): JPEG images are compressed again at this quality, and
+      images compressed without loss are written as JPEG when that is smaller, which
+      blurs the edges of text and drawings in them a little.
+
+    An image only changes if it gets smaller. Soft masks follow their images, never as
+    JPEG; images with spot colors, CMYK, Lab, 16 bits, `/Decode` or color key masks,
+    and JPEG 2000, JBIG2 and fax images are left as they are.
+
     Unused objects are always left out, and a damaged file is written repaired. An
-    encrypted PDF is saved without its password. Images are kept at their resolution
-    and quality.
+    encrypted PDF is saved without its password.
     """
     from . import ozaru as native
 
@@ -81,6 +106,8 @@ def compress(
         bool(deflate),
         bool(merge_duplicates),
         bool(clean),
+        None if max_dpi is None else float(max_dpi),
+        None if jpeg_quality is None else int(jpeg_quality),
         password,
     )
     return CompressReport(*counts)

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.14.2
+
+- `compress` writes pictures again smaller without loss (with `deflate`): in gray when an RGB picture has only
+  grays, with 1, 2 or 4 bits when it has that few levels, and with the PNG predictor each row suits best. The pages
+  MuPDF draws from the result are the same, pixel for pixel, on the 40 files of the tests and 10 real ones.
+- `compress(max_dpi=...)` gives pictures shown at more dots per inch than that fewer pixels, and their soft masks
+  too; `compress(jpeg_quality=...)` writes photographs as JPEG at that quality when smaller. Both are off by
+  default, and from the terminal `--max-dpi` and `--jpeg-quality`. `CompressReport` tells `images_optimized`,
+  `images_downsampled`, `images_to_jpeg` and `image_bytes_saved`. At 150 dpi and quality 80, on 8 real files with
+  photographs, the results are smaller than PyMuPDF's `rewrite_images` on 7 and 2 to 5 times faster.
+
+### OZARU ENGINE
+
+- `Editor::optimize_images` with `ImageOptions` (`max_dpi`, `jpeg_quality`, `lossless`) and an `ImageReport`: the
+  pictures the pages show, at the largest size shown, worked out on every core in batches of at most 256 MB.
+- `filters::deflate_zlib_parallel` compresses large data in pieces of 1 MB on every core, as one zlib stream;
+  `compress` uses it for large streams. Fuzz target `optimize_images`.
+
 ## 0.14.1
 
 - `compress` cleans the content of pages (`clean=True`, on by default): the drawing instructions of each page, and of
