@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.14.0
+
+- `compress` saves a PDF smaller without changing what its pages show: objects packed into compressed object
+  streams, streams without compression compressed, compressed ones compressed again when smaller, the filters
+  some programs put around JPEG, JPEG 2000, JBIG2 and fax images taken off, and objects that are the same, byte
+  for byte, kept once (never pages, annotations or form fields). It returns a `CompressReport` with the sizes and
+  what it did; `ozaru compress` does it from the terminal. On 11 real files it writes smaller files than PyMuPDF's
+  `save(garbage=4, deflate=True, use_objstms=1)` on every one, and on the 40 files of the tests 17 % smaller in
+  total; MuPDF, pypdf and qpdf read every result with the same pages and text.
+- Object streams hold up to 256 objects, as MuPDF writes them, instead of 100: every file saved with object
+  streams is a little smaller.
+
+### OZARU ENGINE
+
+- `writer::SaveOptions` and `Editor::save_with_options`, with a `SaveReport`: object streams asked for or not,
+  streams compressed and compressed again on every core, and duplicates merged round after round until objects
+  that point at duplicates are merged too. A `compress` fuzz target checks that the result opens with the same
+  pages and text.
+
 ## 0.13.5
 
 - JPEG 2000 decodes about eight times faster than in 0.13.3, and faster than Pillow and PyMuPDF: a page scanned at

@@ -535,6 +535,31 @@ def sanitize(
     """Take out of the PDF what it carries besides what its pages show."""
 
 @dataclass(frozen=True)
+class CompressReport:
+    """What `compress` did."""
+
+    size_before: int
+    size_after: int
+    streams_compressed: int
+    streams_recompressed: int
+    objects_merged: int
+    @property
+    def saved(self) -> int: ...
+    @property
+    def ratio(self) -> float: ...
+
+def compress(
+    path: PdfSource,
+    output: str | PathLike[str],
+    *,
+    object_streams: bool | None = True,
+    deflate: bool = True,
+    merge_duplicates: bool = True,
+    password: str | None = None,
+) -> CompressReport:
+    """Save the PDF smaller to `output`, without changing what its pages show."""
+
+@dataclass(frozen=True)
 class Redaction:
     """An area of a page to redact: everything under `box` (from the top left of the
     page) is taken out of the PDF, and a box of `fill` is drawn there."""

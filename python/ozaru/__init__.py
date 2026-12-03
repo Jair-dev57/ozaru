@@ -25,6 +25,7 @@ from ._fields import (
 )
 from ._compare import Comparison, FieldChange, InfoChange, PageComparison, TextChange, compare
 from ._sanitize import SanitizeReport, sanitize
+from ._compress import CompressReport, compress
 from ._redact import Redaction, RedactionReport, redact, redact_text
 from ._draw import Ellipse, Line, Picture, Polygon, Rect, Text
 from .ozaru import *

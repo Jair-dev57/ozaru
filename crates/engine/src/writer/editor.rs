@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 mod annotate;
+mod compress;
 mod draw;
 mod fields;
 mod flatten;
@@ -12,6 +13,7 @@ mod structure;
 
 pub use structure::{NewAttachment, PageLabel};
 
+use super::compress::{SaveOptions, SaveReport};
 use super::encrypt::{Encrypter, Encryption};
 use super::file::{FileWriter, Layout};
 use crate::base::{DiagnosticKind, Error, ErrorKind, Result};
@@ -816,7 +818,16 @@ impl<'d, 'a> Editor<'d, 'a> {
     ///
     /// It is a `PasswordRequired` error if an object can't be decrypted.
     pub fn save(&mut self) -> Result<Vec<u8>> {
-        self.save_with(None)
+        Ok(self.save_with(None, &SaveOptions::default())?.0)
+    }
+
+    /// Writes the document as [`save`](Self::save) does, made smaller as
+    /// `options` say, and what they did. Nothing the pages show changes.
+    ///
+    /// Streams are compressed on every core. It is a `PasswordRequired` error
+    /// if an object can't be decrypted.
+    pub fn save_with_options(&mut self, options: &SaveOptions) -> Result<(Vec<u8>, SaveReport)> {
+        self.save_with(None, options)
     }
 
     /// Writes the document as [`save`](Self::save) does, encrypted with AES-256
@@ -831,15 +842,20 @@ impl<'d, 'a> Editor<'d, 'a> {
         random: &[u8],
     ) -> Result<Vec<u8>> {
         let encrypter = Encrypter::new(encryption, random)?;
-        self.save_with(Some(encrypter))
+        Ok(self.save_with(Some(encrypter), &SaveOptions::default())?.0)
     }
 
-    fn save_with(&mut self, mut encrypter: Option<(Encrypter, Dictionary)>) -> Result<Vec<u8>> {
-        // The file is written as the original was: with object streams if it
-        // had them, which needs PDF 1.5.
-        let layout = if encrypter.is_none()
-            && (uses_object_streams(self.document) || self.imported_object_streams)
-        {
+    fn save_with(
+        &mut self,
+        mut encrypter: Option<(Encrypter, Dictionary)>,
+        options: &SaveOptions,
+    ) -> Result<(Vec<u8>, SaveReport)> {
+        // The file is written as the original was, unless the options say
+        // otherwise: with object streams if it had them, which needs PDF 1.5.
+        let packed = options
+            .object_streams
+            .unwrap_or_else(|| uses_object_streams(self.document) || self.imported_object_streams);
+        let layout = if encrypter.is_none() && packed {
             Layout::Compressed
         } else {
             Layout::Classic
@@ -882,10 +898,51 @@ impl<'d, 'a> Editor<'d, 'a> {
             loaded.push((object, data));
         }
 
+        for (object, _) in &mut loaded {
+            renumber(object, &numbers);
+        }
+        let mut report = SaveReport::default();
+        let limits = self.document.limits();
+        compress::compress_streams(&mut loaded, options, limits, &mut report);
+        if options.merge_duplicates {
+            // The objects kept are numbered again from 1, and references to
+            // the others point at the ones kept in their place.
+            let kept = compress::duplicates(&loaded);
+            let mut final_numbers: HashMap<ObjectId, u32> = HashMap::new();
+            let mut next = 0u32;
+            for (index, &keep) in kept.iter().enumerate() {
+                if keep == index {
+                    next += 1;
+                    final_numbers.insert(ObjectId::new(index_number(index), 0), next);
+                }
+            }
+            for (index, &keep) in kept.iter().enumerate() {
+                if keep != index {
+                    let number = final_numbers[&ObjectId::new(index_number(keep), 0)];
+                    final_numbers.insert(ObjectId::new(index_number(index), 0), number);
+                }
+            }
+            report.merged = kept.len() - next as usize;
+            loaded = loaded
+                .into_iter()
+                .zip(&kept)
+                .enumerate()
+                .filter(|(index, (_, keep))| *index == **keep)
+                .map(|(_, (mut loaded, _))| {
+                    renumber(&mut loaded.0, &final_numbers);
+                    loaded
+                })
+                .collect();
+            for number in numbers.values_mut() {
+                *number = final_numbers[&ObjectId::new(*number, 0)];
+            }
+        }
+
         let mut file = FileWriter::new(&version, layout);
-        for (index, (mut object, data)) in loaded.into_iter().enumerate() {
-            renumber(&mut object, &numbers);
-            let number = u32::try_from(index + 1).unwrap_or(u32::MAX);
+        let written = loaded.len();
+        for (index, (object, data)) in loaded.into_iter().enumerate() {
+            let mut object = object;
+            let number = index_number(index);
             let data = data.map(|data| data.as_ref().clone());
             let data = match encrypter.as_mut() {
                 Some((encrypter, _)) => encrypter.encrypt_object(&mut object, data),
@@ -895,8 +952,7 @@ impl<'d, 'a> Editor<'d, 'a> {
         }
         // The dictionary that says how to decrypt isn't encrypted itself.
         let encrypt_id = encrypter.take().map(|(_, dictionary)| {
-            let number = u32::try_from(numbers.len() + 1).unwrap_or(u32::MAX);
-            let id = ObjectId::new(number, 0);
+            let id = ObjectId::new(index_number(written), 0);
             file.add(id, &Object::Dictionary(dictionary), None);
             id
         });
@@ -931,7 +987,7 @@ impl<'d, 'a> Editor<'d, 'a> {
         if let Some(id) = encrypt_id {
             trailer.insert(Name::from("Encrypt"), Object::Reference(id));
         }
-        Ok(file.finish(trailer))
+        Ok((file.finish(trailer), report))
     }
 
     /// Writes the editor's changes as an incremental update of the original
@@ -1110,6 +1166,11 @@ fn file_version(document: &mut Document<'_>) -> Option<(u8, u8)> {
         parse_version(&start[at + 5..])
     });
     header.max(catalog)
+}
+
+// The number of the object written at `index`, from 1.
+fn index_number(index: usize) -> u32 {
+    u32::try_from(index + 1).unwrap_or(u32::MAX)
 }
 
 // Whether `document` packs objects into object streams.
