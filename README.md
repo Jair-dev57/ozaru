@@ -52,40 +52,23 @@ print(ozaru.compare("v1.pdf", "v2.pdf").summary())
 
 ## What it does
 
-| | |
-|---|---|
-| **Read** | Text in reading order (columns, right to left, vertical), words, lines and blocks with their boxes, fonts, sizes and colors; search with positions. |
-| **Analyze** | Tables, headings with their level, regions (paragraphs, lists, tables, images), the document as Markdown for language models, bookmarks, labels, attachments, metadata. |
-| **Convert** | Pages to PNG, JPEG, BMP, PNM or TIFF (gray, transparent, a part of a page, many pages at once); pictures to PDF from JPEG, PNG, BMP, GIF, TIFF and JPEG 2000. |
-| **Draw** | Its own renderer: TrueType, CFF, Type 1 and Type 3 fonts, transparency, every gradient (meshes too), JPEG, JPEG 2000, JBIG2 and fax images. |
-| **Organize** | Merge, split, extract, insert, replace, move, rotate, crop and delete pages; metadata, bookmarks, labels and attachments. |
-| **Edit** | Text, shapes and pictures on pages with your own fonts, watermarks, highlights, notes, links and drawings. |
-| **Forms** | Read, fill, create and flatten form fields. |
-| **Protect** | Real redaction, sanitizing (metadata, scripts, attachments), passwords (RC4, AES-128, AES-256), encryption with permissions. |
-| **Compare** | The words, pages, information, bookmarks and fields that changed between two PDFs, and the pictures that differ. |
+- **Read** the text in reading order, words and lines with their boxes, fonts and colors, and search with positions.
+- **Analyze** tables, headings, regions, and the whole document as Markdown for language models.
+- **Convert** pages to PNG, JPEG, BMP, PNM or TIFF, and pictures (JPEG, PNG, BMP, GIF, TIFF, JPEG 2000) to PDF.
+- **Organize** pages: merge, split, insert, replace, move, rotate, crop and delete.
+- **Edit** with text, shapes, pictures, watermarks, highlights, notes and links; fill, create and flatten forms.
+- **Protect** with real redaction, sanitizing and passwords; **compare** two versions of a PDF.
 
-Every function has a command too: `uvx ozaru markdown report.pdf`, `uvx ozaru render-pages catalog.pdf -o pages`,
-`uvx ozaru compare v1.pdf v2.pdf` and 46 more.
+Every function has a command too: `uvx ozaru markdown report.pdf`, `uvx ozaru compare v1.pdf v2.pdf`, and more.
 
 | | **ozaru** | PyMuPDF | pypdf |
 |---|---|---|---|
 | **License** | MIT | AGPL or paid | BSD |
-| **Python dependencies** | none | none | none |
-| **Engine** | Rust, `forbid(unsafe_code)`, 46 fuzz targets in CI | C (MuPDF) | pure Python |
-| **Install** | one wheel, no compiler | one wheel | pure Python |
-| **Image formats** | read and written by its own code: no Pillow, libjpeg or OpenJPEG under it | MuPDF's | needs Pillow |
-| **Compare two PDFs** | built in | not built in | no |
+| **Engine** | Rust, no dependencies, fuzzed in CI | C (MuPDF) | pure Python |
 | **Draws pages** | yes | yes | no |
-| **Not yet** | signatures, PDF/A, optimizing, OCR: [on the way](https://github.com/Jair-dev57/ozaru/blob/main/design/engine.md) | | |
+| **Images** | own readers and writers | MuPDF's | needs Pillow |
+| **Compare PDFs** | built in | no | no |
 
-### Speed
-
-| | **ozaru** | PyMuPDF | Pillow |
-|---|---|---|---|
-| A JPEG 2000 page scanned at 300 dpi | **81 ms** | 140 ms | 144 ms |
-| 34 pages to JPEG at 100 dpi | **0.11 s** (`render_pages`) | 0.69 s | |
-
-Text and words are faster than with PyMuPDF and about 8 times faster than with pypdf (the chart above).
 Young and moving fast: the [road to 1.0.0](https://github.com/Jair-dev57/ozaru/blob/main/design/engine.md)
 is to do everything PyMuPDF and pypdf do, and more.
 
