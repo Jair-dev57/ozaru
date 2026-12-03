@@ -53,7 +53,7 @@ fn effort(level: u8) -> Effort {
 /// levels are the same as 9.
 pub fn deflate(data: &[u8], level: u8) -> Vec<u8> {
     let mut out = Vec::with_capacity(data.len() / 2 + 64);
-    compress(data, level, &mut out);
+    compress(data, level, &mut out, true);
     out
 }
 
@@ -66,7 +66,49 @@ pub fn deflate_zlib(data: &[u8], level: u8) -> Vec<u8> {
         _ => 0xDA,
     };
     let mut out = vec![0x78, flags];
-    compress(data, level, &mut out);
+    compress(data, level, &mut out, true);
+    out.extend_from_slice(&adler32(data).to_be_bytes());
+    out
+}
+
+// Below this, data is compressed on one core: pieces smaller than this lose
+// too much of what they could share.
+const PIECE: usize = 1 << 20;
+
+/// Compresses `data` as [`deflate_zlib`] does, on every core for data of a few
+/// megabytes or more: it is cut into pieces compressed apart, each ending on
+/// a byte with an empty stored block, as zlib's full flush and pigz do. The
+/// pieces don't share their history, so the result is a little larger.
+pub fn deflate_zlib_parallel(data: &[u8], level: u8) -> Vec<u8> {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    if threads < 2 || data.len() < 2 * PIECE || level == 0 {
+        return deflate_zlib(data, level);
+    }
+    let size = data.len().div_ceil(threads).max(PIECE);
+    let pieces: Vec<&[u8]> = data.chunks(size).collect();
+    let count = pieces.len();
+    let compressed: Vec<Vec<u8>> = std::thread::scope(|scope| {
+        let workers: Vec<_> = pieces
+            .iter()
+            .enumerate()
+            .map(|(index, piece)| {
+                scope.spawn(move || {
+                    let mut out = Vec::with_capacity(piece.len() / 2 + 64);
+                    compress(piece, level, &mut out, index + 1 == count);
+                    out
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .map(|worker| worker.join().unwrap_or_default())
+            .collect()
+    });
+    let mut out = deflate_zlib(&[], level);
+    out.truncate(2);
+    for piece in compressed {
+        out.extend_from_slice(&piece);
+    }
     out.extend_from_slice(&adler32(data).to_be_bytes());
     out
 }
@@ -112,14 +154,16 @@ fn matched(length: usize, distance: usize) -> Token {
     (distance as u32) << 16 | length as u32
 }
 
-fn compress(data: &[u8], level: u8, out: &mut Vec<u8>) {
+// Compresses `data` into `out`. Unless it is the `last` piece of a stream, it
+// ends with an empty stored block that isn't the last, on a byte.
+fn compress(data: &[u8], level: u8, out: &mut Vec<u8>, last: bool) {
     let mut writer = BitWriter {
         out,
         buffer: 0,
         count: 0,
     };
     if level == 0 || data.len() >= NONE as usize {
-        stored_blocks(&mut writer, data, true);
+        stored_blocks(&mut writer, data, last);
         writer.align();
         return;
     }
@@ -229,7 +273,10 @@ fn compress(data: &[u8], level: u8, out: &mut Vec<u8>) {
             }
         }
     }
-    flush(&mut writer, data, &tokens, block_start, true);
+    flush(&mut writer, data, &tokens, block_start, last);
+    if !last {
+        stored_blocks(&mut writer, &[], false);
+    }
     writer.align();
 }
 

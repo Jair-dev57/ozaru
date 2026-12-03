@@ -4,7 +4,7 @@
 mod compress;
 mod inflate;
 
-pub use compress::{deflate, deflate_zlib};
+pub use compress::{deflate, deflate_zlib, deflate_zlib_parallel};
 pub use inflate::{InflateStatus, inflate};
 
 /// The Adler-32 checksum of `data` (RFC 1950, section 8.2).

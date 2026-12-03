@@ -1,7 +1,9 @@
 //! The engine's own Deflate: compression and inflating, checked against streams
 //! and sizes that Python's zlib made (`tests/files/zlib-vectors.tsv`).
 
-use ozaru_engine::filters::{InflateStatus, adler32, deflate, deflate_zlib, inflate};
+use ozaru_engine::filters::{
+    InflateStatus, adler32, deflate, deflate_zlib, deflate_zlib_parallel, inflate,
+};
 
 // Bytes from a fixed generator: `alphabet` values from 0 to 255.
 fn noise(length: usize, alphabet: u32, seed: u32) -> Vec<u8> {
@@ -61,6 +63,32 @@ fn what_is_compressed_inflates_to_the_same_bytes_at_every_level() {
             let (back, status) = inflate(&wrapped, true, usize::MAX);
             assert_eq!(status, InflateStatus::Done, "{name} level {level} zlib");
             assert!(back == data, "{name} level {level} zlib");
+        }
+    }
+}
+
+#[test]
+fn pieces_compressed_on_every_core_make_one_stream() {
+    let mut large = text(3_000_000);
+    large.extend(noise(2_500_000, 256, 9));
+    large.extend(vec![0; 1_500_000]);
+    for (name, data) in [
+        ("mixed", large),
+        ("text", text(5_000_000)),
+        ("small", text(1000)),
+    ] {
+        for level in [1, 6, 9] {
+            let wrapped = deflate_zlib_parallel(&data, level);
+            let (back, status) = inflate(&wrapped, true, usize::MAX);
+            assert_eq!(status, InflateStatus::Done, "{name} level {level}");
+            assert!(back == data, "{name} level {level}");
+            // Within a few percent of one piece.
+            let whole = deflate_zlib(&data, level).len();
+            assert!(
+                wrapped.len() <= whole + whole / 25 + 64,
+                "{name} level {level}"
+            );
+            assert_eq!(wrapped[wrapped.len() - 4..], adler32(&data).to_be_bytes());
         }
     }
 }

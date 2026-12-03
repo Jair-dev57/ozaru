@@ -19,7 +19,7 @@ mod run_length;
 pub use ascii_hex::decode_ascii_hex;
 pub use ascii85::decode_ascii85;
 pub use ccitt::{CcittParameters, decode_ccitt};
-pub use deflate::{InflateStatus, adler32, deflate, deflate_zlib, inflate};
+pub use deflate::{InflateStatus, adler32, deflate, deflate_zlib, deflate_zlib_parallel, inflate};
 pub use flate::decode_flate;
 pub use jbig2::{Jbig2Page, decode_jbig2};
 pub use jpeg::{JpegImage, decode_jpeg, decode_jpeg_scaled};
