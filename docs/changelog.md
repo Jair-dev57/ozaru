@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `split` is faster on long documents: the check that keeps new objects clear of the numbers a damaged file refers
+  to read the whole file again for every part, and is now made once per document. A 142-page file splits into its
+  pages in 0.3 s instead of 4 s; the files written are the same.
+
 ## 0.14.4
 
 - `compress(linearize=True)` writes the file for fast web view (linearized, ISO 32000-2 Annex F): the first page
