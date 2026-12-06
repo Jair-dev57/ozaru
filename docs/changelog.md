@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `annotations` and `form_fields` are faster on a document with many links to named destinations: every link read
+  the whole name tree to find its name, and now follows the `/Limits` of the nodes (a tree whose limits are wrong
+  is still read whole). On a 142-page file with 2,958 links, `annotations` takes 0.08 s instead of 0.66 s.
+
 ## 0.14.4
 
 - `compress(linearize=True)` writes the file for fast web view (linearized, ISO 32000-2 Annex F): the first page
