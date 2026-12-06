@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: a bookmark that names its destination, as the ones LaTeX writes do, had no `page`. `bookmarks` looks the
+  name up now, as the links of a page already did.
+
 ## 0.14.4
 
 - `compress(linearize=True)` writes the file for fast web view (linearized, ISO 32000-2 Annex F): the first page
