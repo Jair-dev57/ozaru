@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: a title with its number before it, such as `1. Introduction`, was never a heading. `extract_headings`,
+  `extract_regions` and `to_markdown` took it for an item of a list whatever its size, so a document with numbered
+  sections had almost no headings. In a size larger than the body text it is a heading now; a number alone, a
+  bullet, numbered lines one under another and a numbered line at the size of the text are still items of a list.
+
 ## 0.14.4
 
 - `compress(linearize=True)` writes the file for fast web view (linearized, ISO 32000-2 Annex F): the first page

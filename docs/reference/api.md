@@ -1048,7 +1048,8 @@ The structure of the pages, page by page and from the top, with boxes measured a
   first piece of text, as the PDF names it), `bold` and `italic` (all its text is), and a box.
 - **`Heading`**: `page`, `level` (from 1, the largest), `text`, `size` and a box. A heading is a short block, not a
   list, in a size more than 12 % over the body text of the document (up to six sizes make levels 1 to 6), or a
-  short title in bold at the body size, one level under those (not when most of the text is in bold).
+  short title in bold at the body size, one level under those (not when most of the text is in bold). A title
+  with its number, such as `1. Introduction`, is a heading in the larger size and a list item at the body size.
 - **`Region`**: `page`, `kind` (`"heading"`, `"paragraph"`, `"list"`, `"table"` or `"image"`), `level` (of a
   heading, else `None`), `text` (a list has an item on each line without its marker; a table is Markdown; an
   image has none) and a box. Text inside a table is not repeated.
@@ -1086,7 +1087,7 @@ Returns the PDF as Markdown, to read or to give to a language model:
   sizes of short blocks, up to six, are `#` to `######`.
 - **Bold and italic** from the names of the fonts.
 - **Lists**: lines that start with a bullet or `1.` stay list items, and a line that goes on
-  belongs to its item.
+  belongs to its item. A numbered title in the size of a heading, such as `1. Introduction`, is a heading.
 - **Tables** as Markdown tables, in their place and without their text repeated.
 - **Paragraphs** joined, with words cut by a hyphen at the end of a line put back together, and
   `*`, `_` and the like escaped.

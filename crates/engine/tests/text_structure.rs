@@ -74,6 +74,29 @@ fn headings_have_levels_by_size() {
 }
 
 #[test]
+fn a_numbered_title_in_the_size_of_a_heading_is_a_heading() {
+    let page = structure(&format!(
+        "BT /F2 16 Tf 72 740 Td (1. Introduction) Tj ET BT /F2 16 Tf 72 700 Td (12\\) Scope and terms) Tj ET {BODY}"
+    ));
+    let headings = page.headings();
+    let found: Vec<_> = headings
+        .iter()
+        .map(|h| (h.level, h.text.as_str()))
+        .collect();
+    assert_eq!(found, [(1, "1. Introduction"), (1, "12) Scope and terms")]);
+}
+
+#[test]
+fn a_number_alone_and_the_items_of_a_list_are_not_headings() {
+    let page = structure(&format!(
+        "BT /F2 16 Tf 72 780 Td (3.) Tj ET BT /F2 16 Tf 72 740 Td (- Dash) Tj ET {BODY} \
+         BT /F2 11 Tf 72 560 Td (4. A step in bold) Tj ET \
+         BT /F2 16 Tf 72 500 Td (1. Open the box) Tj 0 -20 Td (2. Close the box) Tj ET"
+    ));
+    assert!(page.headings().is_empty(), "{:?}", page.regions);
+}
+
+#[test]
 fn regions_are_headings_paragraphs_lists_and_images() {
     let content = format!(
         "BT /F2 20 Tf 72 740 Td (Title) Tj ET {BODY} \
