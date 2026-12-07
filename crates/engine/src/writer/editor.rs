@@ -225,21 +225,28 @@ impl<'d, 'a> Editor<'d, 'a> {
             // ones of a cut file above all: a new object must not take their
             // numbers, or those references would point at it.
             self.numbers_checked = true;
-            let resolver = self.document.resolver();
-            let mut highest = highest_reference(resolver.file());
-            let packed: Vec<u32> = resolver
-                .table()
-                .iter()
-                .filter(|(_, entry)| matches!(entry, XrefEntry::Compressed { .. }))
-                .map(|(number, _)| number)
-                .collect();
-            let mut found = Vec::new();
-            for number in packed {
-                if let Ok(object) = resolver.resolve(ObjectId::new(number, 0)) {
-                    references(object.as_ref(), &mut found);
+            let highest = match self.document.highest_reference {
+                Some(highest) => highest,
+                None => {
+                    let resolver = self.document.resolver();
+                    let mut highest = highest_reference(resolver.file());
+                    let packed: Vec<u32> = resolver
+                        .table()
+                        .iter()
+                        .filter(|(_, entry)| matches!(entry, XrefEntry::Compressed { .. }))
+                        .map(|(number, _)| number)
+                        .collect();
+                    let mut found = Vec::new();
+                    for number in packed {
+                        if let Ok(object) = resolver.resolve(ObjectId::new(number, 0)) {
+                            references(object.as_ref(), &mut found);
+                        }
+                    }
+                    highest = highest.max(found.iter().map(|id| id.number).max().unwrap_or(0));
+                    self.document.highest_reference = Some(highest);
+                    highest
                 }
-            }
-            highest = highest.max(found.iter().map(|id| id.number).max().unwrap_or(0));
+            };
             self.next_number = self.next_number.max(highest.saturating_add(1));
         }
         let id = ObjectId::new(self.next_number, 0);

@@ -477,3 +477,22 @@ fn objects_that_can_not_be_read_are_null_where_they_are_referred_to() {
 
     assert!(String::from_utf8_lossy(&saved).contains("/Contents null"));
 }
+
+#[test]
+fn every_editor_of_a_document_numbers_new_objects_after_the_missing_ones() {
+    // A cut file: the page's content is object 9, which isn't there.
+    let data = file_with(&[
+        (1, "<< /Type /Catalog /Pages 2 0 R >>".to_string()),
+        (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string()),
+        (
+            3,
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 9 0 R >>".to_string(),
+        ),
+    ]);
+    let mut document = Document::open(&data).unwrap();
+    for _ in 0..2 {
+        let mut editor = Editor::new(&mut document).unwrap();
+        let id = editor.add_stream(Dictionary::new(), Vec::new());
+        assert_eq!(id.number, 10);
+    }
+}
