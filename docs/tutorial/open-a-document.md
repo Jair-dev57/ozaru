@@ -21,7 +21,7 @@ What it reads is kept, so going through every page doesn't read the file again.
 It also has what the functions do, as methods: `pdf.metadata`, `pdf.text`,
 `pdf.rotate(output, 90)`, `pdf.split(folder)`, `pdf.fill_form(output, values)`...
 
-`ozaru.open` takes the same as every function: a path, bytes, a file opened in binary
-mode or a URL.
+`ozaru.open` takes the same as every function: a path, bytes or a file opened in binary
+mode. For a PDF on the web, ask for the download: `ozaru.open(ozaru.fetch(url))`.
 
 Next: [read page by page](read-page-by-page.md).

@@ -6,8 +6,13 @@ from dataclasses import dataclass
 from typing import BinaryIO, Literal, TypedDict, overload
 
 PdfSource = str | PathLike[str] | bytes | bytearray | memoryview | BinaryIO
-"""A PDF: the path of a file, its bytes, a file opened in binary mode, or an
-`http://` or `https://` URL."""
+"""A PDF: the path of a file, its bytes or a file opened in binary mode. For a
+URL, pass `fetch(url)`."""
+
+def fetch(url: str, *, max_bytes: int = ..., timeout: float = ...) -> bytes:
+    """The bytes at an `http://` or `https://` URL. It asks the address it is
+    given, also one inside your network: check a URL from someone else first."""
+    ...
 
 PageLabelStyle = Literal[
     "decimal", "roman", "roman_lower", "letters", "letters_lower", "D", "R", "r", "A", "a"

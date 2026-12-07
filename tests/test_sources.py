@@ -1,5 +1,6 @@
 """Every function reads a PDF from a path, bytes, a file object or a URL."""
 
+import contextlib
 import functools
 import http.server
 import io
@@ -9,6 +10,7 @@ from pathlib import Path
 import pytest
 
 import ozaru
+from ozaru._cli import main
 
 FILES = Path(__file__).parent
 PDF = FILES / "factura.pdf"
@@ -84,8 +86,44 @@ def test_url():
     thread.start()
     try:
         url = f"http://127.0.0.1:{server.server_port}/factura.pdf"
-        assert ozaru.page_count(url) == 3
+        assert ozaru.page_count(ozaru.fetch(url)) == 3
+        with pytest.raises(TypeError, match="fetch"):
+            ozaru.page_count(url)
+        with pytest.raises(TypeError, match="fetch"):
+            ozaru.validate(url.replace("http", "HTTP"))
+        with pytest.raises(ValueError, match="larger"):
+            ozaru.fetch(url, max_bytes=100)
+        with pytest.raises(TimeoutError):
+            ozaru.fetch(url, timeout=1e-9)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            main(["count", url])
+        assert out.getvalue().strip() == "3"
         with pytest.raises(OSError):
-            ozaru.page_count(f"http://127.0.0.1:{server.server_port}/missing.pdf")
+            ozaru.fetch(f"http://127.0.0.1:{server.server_port}/missing.pdf")
+    finally:
+        server.shutdown()
+
+
+@pytest.mark.parametrize("url", ["file:///etc/passwd", "ftp://example.com/a.pdf", "factura.pdf"])
+def test_fetch_only_takes_web_urls(url):
+    with pytest.raises(ValueError, match="http"):
+        ozaru.fetch(url)
+
+
+def test_fetch_refuses_a_redirect_to_another_protocol():
+    class Redirect(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", "ftp://example.com/a.pdf")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Redirect)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(ValueError, match="redirects"):
+            ozaru.fetch(f"http://127.0.0.1:{server.server_port}/a.pdf")
     finally:
         server.shutdown()

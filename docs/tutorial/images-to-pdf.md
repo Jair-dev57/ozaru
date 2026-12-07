@@ -37,7 +37,7 @@ them. ozaru reads that tag and draws the photo **upright**, as every viewer does
 
 A JPEG is written **as it is**, without decoding it or compressing it again, so it costs no quality and no time:
 the PDF is a little bigger than the pictures. A PNG keeps its colors and its transparency (a PNG with a
-transparent background shows what is under it on the page). From memory or from a URL too:
+transparent background shows what is under it on the page). From memory too, such as `ozaru.fetch(url)`:
 
 - **TIFF**: every page of the file is a page of the PDF, so a scanned document or a fax of several pages becomes one
   PDF. Fax compression (Group 3 and 4), LZW, Deflate, PackBits and JPEG, in strips or tiles, black and white, gray,
@@ -48,7 +48,7 @@ transparent background shows what is under it on the page). From memory or from 
 
 ```python
 ozaru.images_to_pdf(["scan.tif"], "scan.pdf")  # a page for each page of the scan
-ozaru.images_to_pdf([photo_bytes, "https://example.com/logo.png"], "out.pdf")
+ozaru.images_to_pdf([photo_bytes, ozaru.fetch("https://example.com/logo.png")], "out.pdf")
 ```
 
 From the terminal:

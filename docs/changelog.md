@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.0
+
+- **Breaking:** ozaru no longer downloads a string that looks like a URL. A string is always the path of a file,
+  and `ozaru.page_count("https://...")` raises `TypeError`: write `ozaru.page_count(ozaru.fetch("https://..."))`.
+  A server that passed on what a user typed could be made to request addresses of its own network.
+- New `ozaru.fetch(url, max_bytes=..., timeout=...)`: downloads an `http` or `https` URL, with a limit of size and
+  of the time of the whole download, and no redirects to other protocols. The command line still takes URLs.
+
 ## 0.14.5
 
 - `ozaru.validate(path)` reads all of a PDF as a reader would and reports what is wrong with it, without changing
