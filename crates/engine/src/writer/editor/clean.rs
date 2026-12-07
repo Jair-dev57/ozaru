@@ -27,6 +27,34 @@ const DEFAULT_SPACES: [&[u8]; 3] = [b"DefaultGray", b"DefaultRGB", b"DefaultCMYK
 // How deep forms inside forms are cleaned.
 const MAX_DEPTH: usize = 32;
 
+// The bytes of page content read before cleaning them.
+const BATCH_BYTES: usize = 32 << 20;
+
+// A page to clean: its place, object and dictionary, how many streams its
+// content was in, and that content joined.
+type PageToClean = (usize, ObjectId, Dictionary, usize, Vec<u8>);
+
+// What cleaning keeps from page to page.
+#[derive(Default)]
+struct Cleaning {
+    report: CleanReport,
+    // The forms already cleaned.
+    forms: HashSet<ObjectId>,
+    // The bytes of cleaned content held until the document is saved.
+    held: usize,
+}
+
+impl Cleaning {
+    // Whether `size` bytes more can be held, which counts them if so.
+    fn holds(&mut self, size: usize, limits: Limits) -> bool {
+        let fits = self.held.saturating_add(size) <= limits.max_decoded_length;
+        if fits {
+            self.held += size;
+        }
+        fits
+    }
+}
+
 impl Editor<'_, '_> {
     /// Writes the content of every page, and of the forms the pages draw,
     /// again: shorter, without the operations that change nothing, and with
@@ -40,12 +68,12 @@ impl Editor<'_, '_> {
     /// the resources of what draws them.
     pub fn clean_content(&mut self) -> Result<CleanReport> {
         let limits = self.document.limits();
-        let mut report = CleanReport::default();
-        let mut forms = HashSet::new();
+        let mut cleaning = Cleaning::default();
 
-        // The content of each page, joined, read first; then cleaned on every
-        // core.
-        let mut pages: Vec<(usize, ObjectId, Dictionary, usize, Vec<u8>)> = Vec::new();
+        // The content of each page, joined, read a batch at a time; then
+        // cleaned on every core.
+        let mut pages: Vec<PageToClean> = Vec::new();
+        let mut waiting = 0;
         for index in 0..self.pages.len() {
             let id = self.page_object(index)?;
             let page = self.page_dictionary(id)?;
@@ -62,9 +90,25 @@ impl Editor<'_, '_> {
             }
             if readable {
                 let count = parts.len();
-                pages.push((index, id, page, count, parts.join(&b"\n"[..])));
+                let joined = parts.join(&b"\n"[..]);
+                waiting += joined.len();
+                pages.push((index, id, page, count, joined));
+            }
+            if waiting >= BATCH_BYTES || index + 1 == self.pages.len() {
+                let batch = std::mem::take(&mut pages);
+                waiting = 0;
+                self.clean_pages(batch, limits, &mut cleaning)?;
             }
         }
+        Ok(cleaning.report)
+    }
+
+    fn clean_pages(
+        &mut self,
+        pages: Vec<PageToClean>,
+        limits: Limits,
+        cleaning: &mut Cleaning,
+    ) -> Result<()> {
         let cleaned = parallel_map(&pages, |(.., joined)| clean_content(joined, limits));
 
         for ((index, id, mut page, parts, joined), cleaned) in pages.into_iter().zip(cleaned) {
@@ -72,28 +116,22 @@ impl Editor<'_, '_> {
                 continue;
             };
             let resources = self.page_resources(index, &page)?;
-            let shared = self.clean_forms(
-                &resources,
-                &cleaned.names,
-                limits,
-                &mut forms,
-                &mut report,
-                0,
-            )?;
+            let shared = self.clean_forms(&resources, &cleaned.names, limits, cleaning, 0)?;
             let mut changed = false;
-            if cleaned.data != joined || parts > 1 {
+            let size = cleaned.data.len();
+            if (cleaned.data != joined || parts > 1) && cleaning.holds(size, limits) {
                 let contents = self.add_stream(Dictionary::new(), cleaned.data);
                 self.uncompressed.insert(contents);
                 page.insert(Name::from("Contents"), Object::Reference(contents));
-                report.streams += 1;
-                report.operations += cleaned.removed;
+                cleaning.report.streams += 1;
+                cleaning.report.operations += cleaned.removed;
                 changed = true;
             }
             if cleaned.names.complete && !shared {
                 let (pruned, removed) = self.pruned(&resources, &cleaned.names)?;
                 if removed > 0 {
                     page.insert(Name::from("Resources"), Object::Dictionary(pruned));
-                    report.resources += removed;
+                    cleaning.report.resources += removed;
                     changed = true;
                 }
             }
@@ -101,7 +139,7 @@ impl Editor<'_, '_> {
                 self.set(id, Object::Dictionary(page));
             }
         }
-        Ok(report)
+        Ok(())
     }
 
     // Cleans the forms that content with `resources` draws by the names in
@@ -112,8 +150,7 @@ impl Editor<'_, '_> {
         resources: &Dictionary,
         names: &UsedNames,
         limits: Limits,
-        done: &mut HashSet<ObjectId>,
-        report: &mut CleanReport,
+        cleaning: &mut Cleaning,
         depth: usize,
     ) -> Result<bool> {
         let mut shared = false;
@@ -150,8 +187,8 @@ impl Editor<'_, '_> {
             if !form.contains_key("Resources") {
                 shared = true;
             }
-            if depth < MAX_DEPTH && done.insert(*id) {
-                self.clean_form(*id, form, limits, done, report, depth + 1)?;
+            if depth < MAX_DEPTH && cleaning.forms.insert(*id) {
+                self.clean_form(*id, form, limits, cleaning, depth + 1)?;
             }
         }
         Ok(shared)
@@ -163,8 +200,7 @@ impl Editor<'_, '_> {
         id: ObjectId,
         mut form: Dictionary,
         limits: Limits,
-        done: &mut HashSet<ObjectId>,
-        report: &mut CleanReport,
+        cleaning: &mut Cleaning,
         depth: usize,
     ) -> Result<()> {
         let Some(data) = self.decoded(id, limits)? else {
@@ -176,23 +212,23 @@ impl Editor<'_, '_> {
         let mut changed = false;
         if let Some(entry) = form.get("Resources").cloned() {
             let resources = self.dictionary_of(Some(entry))?;
-            let shared =
-                self.clean_forms(&resources, &cleaned.names, limits, done, report, depth)?;
+            let shared = self.clean_forms(&resources, &cleaned.names, limits, cleaning, depth)?;
             if cleaned.names.complete && !shared {
                 let (pruned, removed) = self.pruned(&resources, &cleaned.names)?;
                 if removed > 0 {
                     form.insert(Name::from("Resources"), Object::Dictionary(pruned));
-                    report.resources += removed;
+                    cleaning.report.resources += removed;
                     changed = true;
                 }
             }
         }
         if cleaned.data != data {
-            report.streams += 1;
-            report.operations += cleaned.removed;
+            cleaning.report.streams += 1;
+            cleaning.report.operations += cleaned.removed;
             changed = true;
         }
-        if changed {
+        let size = cleaned.data.len();
+        if changed && cleaning.holds(size, limits) {
             for key in ["Filter", "DecodeParms", "DL", "Length"] {
                 form.remove(key);
             }

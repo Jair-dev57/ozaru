@@ -152,6 +152,7 @@ pub fn render_page(
         base: Clip::new(pixmap.rect()),
         clips: HashMap::new(),
         images: HashMap::new(),
+        image_bytes: 0,
         glyphs: GlyphCache::new(),
         masks: HashMap::new(),
         masks_of_glyphs: HashMap::new(),
@@ -252,6 +253,8 @@ struct Painter {
     clips: HashMap<usize, Clip>,
     // The images already prepared, once for each object.
     images: HashMap<(ObjectId, usize), Option<Arc<super::image::Bitmap>>>,
+    // The bytes they take.
+    image_bytes: usize,
     glyphs: GlyphCache,
     // The soft masks already drawn, by the address of the mask.
     masks: HashMap<usize, Option<Mask>>,
@@ -445,6 +448,18 @@ impl Painter {
                                     } else {
                                         8
                                     };
+                                    // A page of many large images doesn't keep them
+                                    // all: past the limit, they are read again.
+                                    let size = bitmap.as_ref().map_or(0, |b| {
+                                        b.rgb.len() + b.alpha.as_ref().map_or(0, Vec::len)
+                                    });
+                                    if self.image_bytes.saturating_add(size)
+                                        > self.limits.max_decoded_length
+                                    {
+                                        self.images.clear();
+                                        self.image_bytes = 0;
+                                    }
+                                    self.image_bytes = self.image_bytes.saturating_add(size);
                                     self.images.insert((id, kept), bitmap.clone());
                                 }
                                 bitmap
@@ -836,6 +851,7 @@ impl Painter {
             base: self.base.clone(),
             clips: HashMap::new(),
             images: HashMap::new(),
+            image_bytes: 0,
             glyphs: GlyphCache::new(),
             masks: HashMap::new(),
             masks_of_glyphs: HashMap::new(),
