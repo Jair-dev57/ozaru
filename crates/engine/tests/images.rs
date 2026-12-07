@@ -673,3 +673,17 @@ fn every_image_in_spot_inks_of_the_corpus_has_a_file() {
         assert_eq!(file.format, ImageFormat::Png);
     }
 }
+
+#[test]
+fn the_data_of_a_small_image_cant_grow_far_past_its_pixels() {
+    let hex: String = ozaru_engine::filters::deflate_zlib(&vec![0; 20 << 20], 9)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let content = format!("BI /W 1 /H 1 /CS /G /BPC 8 /F [/AHx /Fl] ID {hex}> EI");
+    let pdf = file(&content);
+    let (mut document, page) = run(&pdf);
+    let source = &page.images[0].source;
+    let error = read_image(document.resolver(), source, Limits::default()).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::LimitExceeded(Limit::DecodedLength));
+}

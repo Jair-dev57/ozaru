@@ -67,7 +67,7 @@ impl Editor<'_, '_> {
             let mut readable = true;
             for item in self.content_streams(&page)? {
                 match item {
-                    Object::Reference(stream) => match self.decoded(stream, limits)? {
+                    Object::Reference(stream) => match self.decoded(stream)? {
                         Some(data) => parts.push(data),
                         None => readable = false,
                     },
@@ -321,7 +321,7 @@ impl Editor<'_, '_> {
             Some(entry) => self.dictionary_of(Some(entry))?,
             None => inherited.clone(),
         };
-        match self.decoded(id, limits)? {
+        match self.decoded(id)? {
             Some(data) => self.walk_content(uses, &data, &resources, font, depth, limits),
             None => self.exclude(uses, &resources, depth),
         }
@@ -346,7 +346,7 @@ impl Editor<'_, '_> {
             }
             if let Object::Stream(stream) = self.object(id)? {
                 let own = self.dictionary_of(stream.dictionary().get("Resources").cloned())?;
-                match self.decoded(id, limits)? {
+                match self.decoded(id)? {
                     Some(data) => self.walk_content(uses, &data, &own, None, depth + 1, limits)?,
                     None => self.exclude(uses, &own, depth + 1)?,
                 }
@@ -398,7 +398,7 @@ impl Editor<'_, '_> {
                 let Some(glyph) = entry.as_reference() else {
                     continue;
                 };
-                match self.decoded(glyph, limits)? {
+                match self.decoded(glyph)? {
                     Some(data) => self.walk_content(uses, &data, &own, None, depth + 1, limits)?,
                     None => self.exclude(uses, &own, depth + 1)?,
                 }

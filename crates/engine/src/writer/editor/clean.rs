@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::Editor;
 use crate::base::{Limits, Result};
-use crate::filters::decode_data;
 use crate::syntax::{Dictionary, Name, Object, ObjectId};
 use crate::writer::clean::{CleanReport, UsedNames, clean_content};
 
@@ -81,7 +80,7 @@ impl Editor<'_, '_> {
             let mut readable = true;
             for item in self.content_streams(&page)? {
                 match item {
-                    Object::Reference(stream) => match self.decoded(stream, limits)? {
+                    Object::Reference(stream) => match self.decoded(stream)? {
                         Some(data) => parts.push(data),
                         None => readable = false,
                     },
@@ -203,7 +202,7 @@ impl Editor<'_, '_> {
         cleaning: &mut Cleaning,
         depth: usize,
     ) -> Result<()> {
-        let Some(data) = self.decoded(id, limits)? else {
+        let Some(data) = self.decoded(id)? else {
             return Ok(());
         };
         let Some(cleaned) = clean_content(&data, limits) else {
@@ -241,7 +240,7 @@ impl Editor<'_, '_> {
     // The decoded data of stream `id`, or `None` if it isn't a stream or its
     // data can't be decoded whole. Cross-reference and object streams, which
     // a damaged file may point at, aren't content: saving leaves them out.
-    pub(super) fn decoded(&mut self, id: ObjectId, limits: Limits) -> Result<Option<Vec<u8>>> {
+    pub(super) fn decoded(&mut self, id: ObjectId) -> Result<Option<Vec<u8>>> {
         let Object::Stream(stream) = self.object(id)? else {
             return Ok(None);
         };
@@ -252,7 +251,10 @@ impl Editor<'_, '_> {
         let Ok(raw) = self.stream_data(id) else {
             return Ok(None);
         };
-        Ok(decode_data(stream.dictionary(), &raw, 0, limits)
+        Ok(self
+            .document
+            .resolver()
+            .decode(stream.dictionary(), &raw, 0)
             .ok()
             .filter(|decoded| decoded.diagnostics.is_empty())
             .map(|decoded| decoded.data))
