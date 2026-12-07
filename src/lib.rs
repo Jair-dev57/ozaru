@@ -120,26 +120,11 @@ mod ozaru {
     }
 
     // Where a PDF comes from: a file on disk, or bytes already in memory (given
-    // as bytes, as a file-like object, or fetched from a URL).
+    // as bytes or as a file-like object).
     enum Source {
         Path(PathBuf),
         Data(Arc<Vec<u8>>),
     }
-
-    // The most a URL may give: a limit against a server that never stops.
-    const URL_LIMIT: usize = 1 << 30;
-
-    const FETCH: &std::ffi::CStr = cr#"
-import urllib.request
-
-def fetch(url, limit):
-    request = urllib.request.Request(url, headers={"User-Agent": "ozaru"})
-    with urllib.request.urlopen(request, timeout=60) as response:
-        data = response.read(limit + 1)
-    if len(data) > limit:
-        raise ValueError("The PDF at the URL is too large")
-    return data
-"#;
 
     // The same PDF again, for a second read: a path or the bytes.
     fn clone_source(source: &Source) -> Source {
@@ -186,11 +171,11 @@ def fetch(url, limit):
             }
             if let Ok(text) = object.cast::<PyString>() {
                 let text = text.to_str()?;
-                if text.starts_with("http://") || text.starts_with("https://") {
-                    let module = PyModule::from_code(py, FETCH, c"fetch.py", c"ozaru_fetch")?;
-                    let data = module.call_method1("fetch", (text, URL_LIMIT))?;
-                    let data = data.cast::<PyBytes>()?.as_bytes().to_vec();
-                    return Ok(Source::Data(Arc::new(data)));
+                let start = text.get(..8).unwrap_or(text).to_ascii_lowercase();
+                if start.starts_with("http://") || start.starts_with("https://") {
+                    return Err(pyo3::exceptions::PyTypeError::new_err(
+                        "ozaru doesn't download URLs by itself: pass ozaru.fetch(url)",
+                    ));
                 }
                 return Ok(Source::Path(PathBuf::from(text)));
             }
@@ -214,7 +199,7 @@ def fetch(url, limit):
             }
             object.extract::<PathBuf>().map(Source::Path).map_err(|_| {
                 pyo3::exceptions::PyTypeError::new_err(
-                    "Expected a path, bytes, a file opened in binary mode or a URL",
+                    "Expected a path, bytes, or a file opened in binary mode",
                 )
             })
         }

@@ -16,6 +16,7 @@ from typing import Any, Sequence
 
 from . import ozaru as _native
 from ._redact import redact_text
+from ._fetch import fetch
 from ._annotate import Link, Note, delete_annotations, highlight
 
 
@@ -23,6 +24,9 @@ def _source(text: str) -> Any:
     """The PDF a command line argument names: a path, a URL, or `-` for stdin."""
     if text == "-":
         return sys.stdin.buffer.read()
+    # Typed on the command line, a URL is asked for: this downloads it.
+    if text.lower().startswith(("http://", "https://")):
+        return fetch(text)
     return text
 
 
