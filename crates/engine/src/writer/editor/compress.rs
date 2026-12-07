@@ -129,7 +129,15 @@ pub(super) fn compress_streams(
         (results, large)
     });
     for index in large {
-        if let Ok(Some((dictionary, data, change))) = attempt(index, limits) {
+        // Data that grows more than that is as small as it needs to be.
+        let size = shared[index].1.as_ref().map_or(0, |data| data.len());
+        let alone = Limits {
+            max_decoded_length: limits
+                .max_decoded_length
+                .min(size.saturating_mul(100).saturating_add(SHARED_DECODED)),
+            ..limits
+        };
+        if let Ok(Some((dictionary, data, change))) = attempt(index, alone) {
             results.push((index, dictionary, data, change));
         }
     }

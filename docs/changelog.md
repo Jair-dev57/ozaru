@@ -13,6 +13,9 @@
     - drawing a page keeps at most 256 MB of its images, and reads the others again;
     - `compress` cleans the content of pages in small batches, leaves as it is content of more than 2.5 million
       operations or what would take over 256 MB to hold, and recompresses large streams one at a time.
+- A document has a budget for data made to grow (a "decompression bomb"): what its streams decode to beyond a
+  hundred times their size is limited to 1 GB in all, and the data of a small image can't grow far past its pixels.
+  Real files don't come near either.
 
 ## 0.14.5
 

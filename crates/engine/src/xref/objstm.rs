@@ -116,6 +116,11 @@ pub fn parse_object_stream_data(
 }
 
 impl ObjectStream {
+    // The bytes of its decoded data, which it keeps.
+    pub(crate) fn decoded_length(&self) -> usize {
+        self.data.len()
+    }
+
     /// Number of objects listed in the header.
     pub fn len(&self) -> usize {
         self.objects.len()
