@@ -29,5 +29,6 @@ from ._compress import CompressReport, compress
 from ._validate import ValidationIssue, ValidationReport, validate
 from ._redact import Redaction, RedactionReport, redact, redact_text
 from ._draw import Ellipse, Line, Picture, Polygon, Rect, Text
+from ._fetch import fetch
 from .ozaru import *
 from .ozaru import __doc__

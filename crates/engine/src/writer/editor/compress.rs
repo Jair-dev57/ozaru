@@ -7,9 +7,11 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
 
 use super::Loaded;
-use crate::base::{DiagnosticKind, Diagnostics, Limits};
+use crate::base::deadline;
+use crate::base::{DiagnosticKind, Diagnostics, Error, ErrorKind, Limits};
 use crate::filters::{ImageFilter, decode_data, decode_image_data, deflate_zlib_parallel};
 use crate::syntax::{Dictionary, Name, Object, ObjectId};
 use crate::writer::compress::{SaveOptions, SaveReport};
@@ -37,6 +39,13 @@ const PREDICTOR_ENTRIES: [&str; 4] = ["Predictor", "Colors", "BitsPerComponent",
 // duplicates are the same only once those are merged, one level of the
 // document at a time.
 const MAX_ROUNDS: usize = 32;
+
+// What a stream can decode to while every core recompresses one. A larger one
+// is left for after, alone, so that their memory doesn't add up.
+const SHARED_DECODED: usize = 32 << 20;
+
+// A stream that decodes to more than the limit it was given.
+struct TooLarge;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Change {
@@ -73,40 +82,73 @@ pub(super) fn compress_streams(
         .map_or(1, |n| n.get())
         .min(order.len().max(1));
     let shared: &[Loaded] = objects;
-    let results: Vec<(usize, Dictionary, Vec<u8>, Change)> = std::thread::scope(|scope| {
+    let small = Limits {
+        max_decoded_length: limits.max_decoded_length.min(SHARED_DECODED),
+        ..limits
+    };
+    let attempt = |index: usize, limits: Limits| {
+        let (Object::Dictionary(dictionary), Some(data)) = &shared[index] else {
+            return Ok(None);
+        };
+        let forced;
+        let options = if pending.contains(&index) {
+            forced = SaveOptions {
+                compress: true,
+                ..*options
+            };
+            &forced
+        } else {
+            options
+        };
+        smaller_stream(dictionary, data, options, limits)
+    };
+    let deadline = deadline::current();
+    let (mut results, large): (Vec<_>, Vec<usize>) = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..threads)
             .map(|_| {
                 scope.spawn(|| {
                     let mut done = Vec::new();
+                    let mut large = Vec::new();
                     while let Some(&index) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        let (Object::Dictionary(dictionary), Some(data)) = &shared[index] else {
-                            continue;
-                        };
-                        let forced;
-                        let options = if pending.contains(&index) {
-                            forced = SaveOptions {
-                                compress: true,
-                                ..*options
-                            };
-                            &forced
-                        } else {
-                            options
-                        };
-                        if let Some((dictionary, data, change)) =
-                            smaller_stream(dictionary, data, options, limits)
-                        {
-                            done.push((index, dictionary, data, change));
+                        // The others stop too, and `run` says the time is over.
+                        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+                            break;
+                        }
+                        match attempt(index, small) {
+                            Ok(Some((dictionary, data, change))) => {
+                                done.push((index, dictionary, data, change));
+                            }
+                            Ok(None) => {}
+                            Err(TooLarge) => large.push(index),
                         }
                     }
-                    done
+                    (done, large)
                 })
             })
             .collect();
-        workers
-            .into_iter()
-            .flat_map(|worker| worker.join().unwrap_or_default())
-            .collect()
+        let mut results = Vec::new();
+        let mut large = Vec::new();
+        for worker in workers {
+            let (done, left) = worker.join().unwrap_or_default();
+            results.extend(done);
+            large.extend(left);
+        }
+        (results, large)
     });
+    for index in large {
+        deadline::check();
+        // Data that grows more than that is as small as it needs to be.
+        let size = shared[index].1.as_ref().map_or(0, |data| data.len());
+        let alone = Limits {
+            max_decoded_length: limits
+                .max_decoded_length
+                .min(size.saturating_mul(100).saturating_add(SHARED_DECODED)),
+            ..limits
+        };
+        if let Ok(Some((dictionary, data, change))) = attempt(index, alone) {
+            results.push((index, dictionary, data, change));
+        }
+    }
     for (index, dictionary, data, change) in results {
         objects[index] = (Object::Dictionary(dictionary), Some(Arc::new(data)));
         if pending.contains(&index) {
@@ -126,21 +168,21 @@ fn smaller_stream(
     data: &[u8],
     options: &SaveOptions,
     limits: Limits,
-) -> Option<(Dictionary, Vec<u8>, Change)> {
+) -> Result<Option<(Dictionary, Vec<u8>, Change)>, TooLarge> {
     let kind = dictionary.get("Type").and_then(Object::as_name);
     // Metadata stays readable as it is, and data in another file is not
     // this file's to change.
     if kind.is_some_and(|kind| kind.as_bytes() == b"Metadata") || dictionary.contains_key("F") {
-        return None;
+        return Ok(None);
     }
     let filters = one_or_many(dictionary.get("Filter"));
     if filters.is_empty() {
         if !options.compress || data.is_empty() {
-            return None;
+            return Ok(None);
         }
         let compressed = deflate_zlib_parallel(data, LEVEL);
         if compressed.len() >= data.len() {
-            return None;
+            return Ok(None);
         }
         let mut dictionary = dictionary.clone();
         dictionary.remove("DecodeParms");
@@ -148,23 +190,27 @@ fn smaller_stream(
             Name::from("Filter"),
             Object::Name(Name::from("FlateDecode")),
         );
-        return Some((dictionary, compressed, Change::Compressed));
+        return Ok(Some((dictionary, compressed, Change::Compressed)));
     }
     if !options.recompress {
-        return None;
+        return Ok(None);
     }
     let names: Option<Vec<&[u8]>> = filters
         .iter()
         .map(|filter| filter.as_name().map(Name::as_bytes))
         .collect();
-    let names = names?;
+    let Some(names) = names else {
+        return Ok(None);
+    };
     let text_only = names.iter().all(|name| TEXT_FILTERS.contains(name));
     let best = if text_only {
         recompressed_text(dictionary, data, limits)
     } else {
         without_text_filters(dictionary, data, limits)
     }?;
-    (best.1.len() < data.len()).then_some((best.0, best.1, Change::Recompressed))
+    Ok(best
+        .filter(|best| best.1.len() < data.len())
+        .map(|best| (best.0, best.1, Change::Recompressed)))
 }
 
 // A stream with only text filters, decoded and compressed again with Flate.
@@ -174,10 +220,13 @@ fn recompressed_text(
     dictionary: &Dictionary,
     data: &[u8],
     limits: Limits,
-) -> Option<(Dictionary, Vec<u8>)> {
-    let decoded = decode_data(dictionary, data, 0, limits).ok()?;
+) -> Result<Option<(Dictionary, Vec<u8>)>, TooLarge> {
+    let decoded = match decode_data(dictionary, data, 0, limits) {
+        Ok(decoded) => decoded,
+        Err(error) => return too_large(&error),
+    };
     if !complete(&decoded.diagnostics) {
-        return None;
+        return Ok(None);
     }
     let mut plain = dictionary.clone();
     plain.remove("DecodeParms");
@@ -228,7 +277,7 @@ fn recompressed_text(
             }
         }
     }
-    Some(best)
+    Ok(Some(best))
 }
 
 // An image whose data is in JPEG, JPEG 2000, JBIG2 or fax under other filters,
@@ -237,14 +286,19 @@ fn without_text_filters(
     dictionary: &Dictionary,
     data: &[u8],
     limits: Limits,
-) -> Option<(Dictionary, Vec<u8>)> {
+) -> Result<Option<(Dictionary, Vec<u8>)>, TooLarge> {
     if one_or_many(dictionary.get("Filter")).len() < 2 {
-        return None;
+        return Ok(None);
     }
-    let (decoded, encoding) = decode_image_data(dictionary, data, 0, limits).ok()?;
-    let encoding = encoding?;
+    let (decoded, encoding) = match decode_image_data(dictionary, data, 0, limits) {
+        Ok(decoded) => decoded,
+        Err(error) => return too_large(&error),
+    };
+    let Some(encoding) = encoding else {
+        return Ok(None);
+    };
     if !complete(&decoded.diagnostics) {
-        return None;
+        return Ok(None);
     }
     let name = match encoding.filter {
         ImageFilter::Dct => "DCTDecode",
@@ -262,7 +316,15 @@ fn without_text_filters(
             dictionary.remove("DecodeParms");
         }
     }
-    Some((dictionary, decoded.data))
+    Ok(Some((dictionary, decoded.data)))
+}
+
+// Nothing to write, or the stream to try again with more room.
+fn too_large<T>(error: &Error) -> Result<Option<T>, TooLarge> {
+    match error.kind() {
+        ErrorKind::LimitExceeded(_) => Err(TooLarge),
+        _ => Ok(None),
+    }
 }
 
 /// For each of `objects`, numbered from 1 in that order, the index of the one

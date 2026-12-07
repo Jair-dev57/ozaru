@@ -6,8 +6,26 @@ from dataclasses import dataclass
 from typing import BinaryIO, Literal, TypedDict, overload
 
 PdfSource = str | PathLike[str] | bytes | bytearray | memoryview | BinaryIO
-"""A PDF: the path of a file, its bytes, a file opened in binary mode, or an
-`http://` or `https://` URL."""
+"""A PDF: the path of a file, its bytes or a file opened in binary mode. For a
+URL, pass `fetch(url)`."""
+
+def fetch(url: str, *, max_bytes: int = ..., timeout: float = ...) -> bytes:
+    """The bytes at an `http://` or `https://` URL. It asks the address it is
+    given, also one inside your network: check a URL from someone else first."""
+    ...
+
+def set_limits(
+    *,
+    timeout: float | None = None,
+    max_image_pixels: int | None = None,
+    max_stream_bytes: int | None = None,
+    max_expansion: int | None = None,
+    max_pages: int | None = None,
+) -> None:
+    """Set the limits of everything ozaru reads after this call, in every thread.
+    What isn't given goes back to its default, so `set_limits()` undoes an
+    earlier call. Past `timeout` seconds a call raises `TimeoutError`."""
+    ...
 
 PageLabelStyle = Literal[
     "decimal", "roman", "roman_lower", "letters", "letters_lower", "D", "R", "r", "A", "a"
@@ -1115,6 +1133,10 @@ class Attachment:
     def creation_date(self) -> datetime | None: ...
     @property
     def modification_date(self) -> datetime | None: ...
+    @property
+    def safe_name(self) -> str:
+        """A name to save the file with: never a path or a hidden file, unlike
+        `filename` and `name`, which come from the PDF."""
     @property
     def data(self) -> bytes | None:
         """The contents, or `None` if they can't be read."""

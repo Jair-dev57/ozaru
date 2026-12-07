@@ -4,6 +4,7 @@ use std::sync::Arc;
 use super::{
     ObjectStream, XrefEntry, XrefTable, load_xref, parse_object_stream_data, rebuild_xref,
 };
+use crate::base::deadline;
 use crate::base::{DiagnosticKind, Diagnostics, Error, ErrorKind, Limit, Limits, Result};
 use crate::filters::{Decoded, decode_data};
 use crate::security::{FileKey, StandardSecurity};
@@ -29,6 +30,8 @@ use crate::syntax::{Dictionary, Object, ObjectId, Stream, parse_indirect_object_
 #[derive(Debug)]
 pub struct Resolver<'a> {
     file: &'a [u8],
+    // What `max_expansion` limits, so far.
+    expanded: usize,
     table: XrefTable,
     limits: Limits,
     objects: HashMap<ObjectId, Result<Arc<Object>>>,
@@ -42,6 +45,11 @@ pub struct Resolver<'a> {
     encryption: Option<Encryption>,
     diagnostics: Diagnostics,
 }
+
+// How many times its size a stream can decode to before it counts as
+// expansion, and the bytes that never do.
+const FAIR_GROWTH: usize = 100;
+const FAIR_SIZE: usize = 64 << 10;
 
 // How an encrypted file is decrypted.
 #[derive(Debug)]
@@ -59,6 +67,7 @@ impl<'a> Resolver<'a> {
     pub fn new(file: &'a [u8], table: XrefTable, limits: Limits) -> Self {
         Self {
             file,
+            expanded: 0,
             table,
             limits,
             objects: HashMap::new(),
@@ -177,19 +186,62 @@ impl<'a> Resolver<'a> {
             return Err(Error::new(ErrorKind::NotAStream, offset));
         };
         let raw = self.decrypted_data(id, stream)?;
-        let decoded = decode_data(
-            stream.dictionary(),
-            &raw,
-            stream.data_range().start,
-            self.limits,
-        )?;
+        self.decode(stream.dictionary(), &raw, stream.data_range().start)
+    }
+
+    /// Decodes `data` with the filters of `dictionary`, as [`stream_data`] does,
+    /// counted in the document's [`max_expansion`](Limits::max_expansion).
+    ///
+    /// [`stream_data`]: Self::stream_data
+    pub fn decode(
+        &mut self,
+        dictionary: &Dictionary,
+        data: &[u8],
+        offset: usize,
+    ) -> Result<Decoded> {
+        deadline::check();
+        let (limits, fair) = self.expansion_limits(data.len());
+        let decoded = decode_data(dictionary, data, offset, limits)
+            .map_err(|error| self.expansion_error(error, limits))?;
+        self.count_expansion(decoded.data.len(), fair);
         Ok(decoded)
+    }
+
+    // The limits to decode `size` bytes with, and how many they can give
+    // without counting as expansion.
+    fn expansion_limits(&self, size: usize) -> (Limits, usize) {
+        let fair = size.saturating_mul(FAIR_GROWTH).saturating_add(FAIR_SIZE);
+        let left = self.limits.max_expansion.saturating_sub(self.expanded);
+        let limits = Limits {
+            max_decoded_length: self
+                .limits
+                .max_decoded_length
+                .min(fair.saturating_add(left)),
+            ..self.limits
+        };
+        (limits, fair)
+    }
+
+    fn count_expansion(&mut self, decoded: usize, fair: usize) {
+        self.expanded = self.expanded.saturating_add(decoded.saturating_sub(fair));
+    }
+
+    // Says that it was the expansion left that stopped `error`, if it was.
+    fn expansion_error(&self, error: Error, limits: Limits) -> Error {
+        let stopped = error.kind() == ErrorKind::LimitExceeded(Limit::DecodedLength)
+            && limits.max_decoded_length < self.limits.max_decoded_length;
+        if stopped {
+            Error::new(ErrorKind::LimitExceeded(Limit::Expansion), error.offset())
+        } else {
+            error
+        }
     }
 
     /// The data of the stream that `id` refers to, decrypted but not decoded,
     /// with the stream: for data whose last filter is decoded elsewhere, as
     /// the filters of images are.
     pub fn decrypted_stream(&mut self, id: ObjectId) -> Result<(Arc<Object>, Vec<u8>)> {
+        deadline::check();
         let object = self.resolve(id)?;
         let offset = self.table.get(id.number).map_or(0, |e| self.offset_of(e));
         let Some(stream) = object.as_stream() else {
@@ -408,6 +460,7 @@ impl<'a> Resolver<'a> {
     }
 
     fn read_object_stream(&mut self, number: u32) -> Result<Arc<ObjectStream>> {
+        deadline::check();
         let offset = self
             .table
             .get(number)
@@ -417,7 +470,10 @@ impl<'a> Resolver<'a> {
             return Err(Error::new(ErrorKind::NotAnObjectStream, offset));
         };
         let data = self.decrypted_data(ObjectId::new(number, 0), stream)?;
-        let parsed = parse_object_stream_data(stream, &data, self.limits)?;
+        let (limits, fair) = self.expansion_limits(data.len());
+        let parsed = parse_object_stream_data(stream, &data, limits)
+            .map_err(|error| self.expansion_error(error, limits))?;
+        self.count_expansion(parsed.stream.decoded_length(), fair);
         self.diagnostics.append(&parsed.diagnostics);
         Ok(Arc::new(parsed.stream))
     }

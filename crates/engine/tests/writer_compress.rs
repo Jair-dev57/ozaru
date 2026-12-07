@@ -372,3 +372,28 @@ fn damaged_streams_are_left_as_they_are() {
     assert_eq!(report.recompressed, 0);
     assert!(has(&out, &cut));
 }
+
+#[test]
+fn a_stream_too_large_to_share_the_memory_is_recompressed_after() {
+    // 40 MiB of text under hexadecimal: more than the streams done at once.
+    let hex = format!("{}>", "20".repeat(40 << 20));
+    let data = file_with(&[
+        (
+            1,
+            "<< /Type /Catalog /Pages 2 0 R /Extra 3 0 R >>".to_string(),
+        ),
+        (2, "<< /Type /Pages /Kids [] /Count 0 >>".to_string()),
+        (3, stream_object("/Filter /ASCIIHexDecode", &hex)),
+    ]);
+    let mut document = Document::open(&data).unwrap();
+    let options = SaveOptions {
+        recompress: true,
+        ..SaveOptions::default()
+    };
+    let (saved, report) = Editor::new(&mut document)
+        .unwrap()
+        .save_with_options(&options)
+        .unwrap();
+    assert_eq!(report.recompressed, 1);
+    assert!(saved.len() < 1 << 20);
+}

@@ -98,6 +98,62 @@ fn bookmarks_come_in_order_with_their_levels() {
     assert_eq!(bookmarks[2].uri.as_deref(), Some("https://example.com/two"));
 }
 
+// What LaTeX and most formatters write: the bookmark names its destination.
+#[test]
+fn bookmarks_to_named_destinations_have_their_pages() {
+    let page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>".to_string();
+    let data = file_with(&[
+        (
+            1,
+            "<< /Type /Catalog /Pages 2 0 R /Outlines 6 0 R /Dests << /old [4 0 R /Fit] >> \
+             /Names << /Dests << /Names [(alpha) [5 0 R /Fit] (beta) << /D [3 0 R /Fit] >>] >> >> >>"
+                .to_string(),
+        ),
+        (
+            2,
+            "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>".to_string(),
+        ),
+        (3, page.clone()),
+        (4, page.clone()),
+        (5, page),
+        (
+            6,
+            "<< /Type /Outlines /First 7 0 R /Last 10 0 R /Count 4 >>".to_string(),
+        ),
+        (
+            7,
+            "<< /Title (One) /Parent 6 0 R /Next 8 0 R /A << /S /GoTo /D (alpha) >> >>".to_string(),
+        ),
+        (
+            8,
+            "<< /Title (Two) /Parent 6 0 R /Next 9 0 R /Dest (beta) >>".to_string(),
+        ),
+        (
+            9,
+            "<< /Title (Three) /Parent 6 0 R /Next 10 0 R /Dest /old >>".to_string(),
+        ),
+        (
+            10,
+            "<< /Title (Four) /Parent 6 0 R /Dest (missing) >>".to_string(),
+        ),
+    ]);
+    let mut document = Document::open(&data).unwrap();
+    let pages: Vec<_> = document
+        .outlines()
+        .into_iter()
+        .map(|b| (b.title, b.page))
+        .collect();
+    assert_eq!(
+        pages,
+        [
+            ("One".to_string(), Some(2)),
+            ("Two".to_string(), Some(0)),
+            ("Three".to_string(), Some(1)),
+            ("Four".to_string(), None),
+        ]
+    );
+}
+
 #[test]
 fn a_document_without_an_outline_has_no_bookmarks() {
     let data = file_with(&[

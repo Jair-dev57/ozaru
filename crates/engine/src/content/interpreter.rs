@@ -6,6 +6,7 @@ use super::graphics_state::{
 };
 use super::operators::{ContentParser, Operation, Operator};
 use super::text_state::{TextObject, TextRenderingMode};
+use crate::base::deadline;
 use crate::base::{DiagnosticKind, Diagnostics, ErrorKind, Limits};
 use crate::document::{Page, Rectangle, Resources, decode_text_string};
 use crate::fonts::{Code, Font, VerticalMetrics, read_render_program};
@@ -718,6 +719,7 @@ impl<'i, 'r, 'f> Run<'i, 'r, 'f> {
         let marked = self.open_marked.len();
         let mut parser = ContentParser::new(data, self.limits);
         while !self.stopped {
+            deadline::check();
             let Some(operation) = parser.next_operation() else {
                 break;
             };

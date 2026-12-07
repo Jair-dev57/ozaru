@@ -1,10 +1,10 @@
 # API
 
-ozaru has thirty-seven functions, the `Word`, `Block`, `Image`, `Metadata`, `PageInfo`, `Annotation` and `FormField` classes they return,
+ozaru has its functions, the `Word`, `Block`, `Image`, `Metadata`, `PageInfo`, `Annotation` and `FormField` classes they return,
 one exception and one warning class. Every function takes a PDF as its first argument: the path of a file (a `str` or a
 `pathlib.Path`), its `bytes` (also a `bytearray` or a `memoryview`), a file opened in
-binary mode (`open("file.pdf", "rb")`, `io.BytesIO`, an upload) or the `http://` or
-`https://` URL of a PDF, which ozaru downloads. The functions that save a file
+binary mode (`open("file.pdf", "rb")`, `io.BytesIO`, an upload). For a PDF on the web,
+pass [`fetch(url)`](#fetch): ozaru never downloads anything by itself. The functions that save a file
 (`rotate`, `extract_pages`, `fill_form`, `encrypt`, `split` and `merge`) read their
 input the same way and write to a path.
 
@@ -12,6 +12,52 @@ Every function releases Python's GIL while it reads, so you can call them from
 several threads at the same time.
 
 `PdfSource` stands for `str | os.PathLike[str] | bytes | bytearray | memoryview | BinaryIO`. `split` names the files of a PDF that isn't a file `part-1.pdf`, `part-2.pdf`... and `merge` says "the PDF from memory" in the message about a damaged one.
+
+## `fetch`
+
+```python
+ozaru.fetch(url: str, *, max_bytes: int = 268435456, timeout: float = 60) -> bytes
+```
+
+Downloads an `http://` or `https://` URL and returns its bytes, to give to any function:
+`ozaru.extract_text(ozaru.fetch("https://example.com/report.pdf"))`.
+
+A string given to another function is always the path of a file; one that starts with `http://` or `https://`
+raises `TypeError`. `fetch` asks whatever address it is given, also one inside your network (`http://127.0.0.1`,
+a cloud's metadata service): if the URL comes from someone else, check it before calling.
+
+| Argument | Meaning |
+|---|---|
+| `max_bytes` | The most it downloads (256 MiB); more raises `ValueError`. |
+| `timeout` | Seconds for the whole download (60); longer raises `TimeoutError`. |
+
+It raises `ValueError` for another kind of URL, also one a server redirects to, and `OSError` if the server
+can't be reached or answers with an error.
+
+## `set_limits`
+
+```python
+ozaru.set_limits(*, timeout=None, max_image_pixels=None, max_stream_bytes=None, max_expansion=None, max_pages=None)
+```
+
+Sets the limits of everything ozaru reads after this call. They are for the whole process, every thread of it. What
+isn't given goes back to its default, so `ozaru.set_limits()` undoes an earlier call. A server that reads files
+from strangers may call it once when it starts:
+
+```python
+ozaru.set_limits(timeout=10, max_image_pixels=30_000_000, max_pages=2000)
+```
+
+| Argument | Meaning | Default |
+|---|---|---|
+| `timeout` | Seconds each call has. Past them it raises `TimeoutError` and writes no PDF; of `render_pages`, `split` and other calls that write several files, those already written stay. | no limit |
+| `max_image_pixels` | Pixels of an image of a PDF; a larger one is left out. | 150,000,000 |
+| `max_stream_bytes` | Bytes one stream can decode to, and the size of a drawn page. | 268,435,456 |
+| `max_expansion` | Bytes the streams of a document can decode to beyond a hundred times their size, all together. | 1,073,741,824 |
+| `max_pages` | Pages of a document; one with more can't be opened. | 1,000,000 |
+
+These limits don't cap the memory of the process: for that, use what your system has (a container's limit,
+`ulimit`). The time of `fetch` has its own argument.
 
 ## `extract_text`
 
@@ -50,7 +96,7 @@ found among the objects of the file.
 
 | Name       | Type                        | Description          |
 |------------|-----------------------------|----------------------|
-| `path`     | `PdfSource` | The PDF: a path, bytes, a binary file or a URL |
+| `path`     | `PdfSource` | The PDF: a path, bytes or a binary file |
 | `password` | `str` or `None`             | The user or owner password of a protected PDF, as a keyword argument. Ignored if the PDF isn't protected. |
 
 **Returns**
@@ -98,7 +144,7 @@ the visible area of a page is left out, as in `extract_text`.
 
 | Name       | Type                        | Description          |
 |------------|-----------------------------|----------------------|
-| `path`     | `PdfSource` | The PDF: a path, bytes, a binary file or a URL |
+| `path`     | `PdfSource` | The PDF: a path, bytes or a binary file |
 | `password` | `str` or `None`             | The user or owner password of a protected PDF, as a keyword argument. Ignored if the PDF isn't protected. |
 
 **Returns**
@@ -161,7 +207,7 @@ block instead of under it. See [Find words on the page](../tutorial/find-words.m
 
 | Name       | Type                        | Description          |
 |------------|-----------------------------|----------------------|
-| `path`     | `PdfSource` | The PDF: a path, bytes, a binary file or a URL |
+| `path`     | `PdfSource` | The PDF: a path, bytes or a binary file |
 | `password` | `str` or `None`             | The user or owner password of a protected PDF, as a keyword argument. Ignored if the PDF isn't protected. |
 
 **Returns**
@@ -218,7 +264,7 @@ else, through the soft mask of a graphics state, aren't listed. See
 
 | Name       | Type                        | Description          |
 |------------|-----------------------------|----------------------|
-| `path`     | `PdfSource` | The PDF: a path, bytes, a binary file or a URL |
+| `path`     | `PdfSource` | The PDF: a path, bytes or a binary file |
 | `password` | `str` or `None`             | The user or owner password of a protected PDF, as a keyword argument. Ignored if the PDF isn't protected. |
 
 **Returns**
@@ -297,7 +343,7 @@ whose declared page count is wrong still gives the pages it really has.
 
 | Name       | Type                        | Description          |
 |------------|-----------------------------|----------------------|
-| `path`     | `PdfSource` | The PDF: a path, bytes, a binary file or a URL |
+| `path`     | `PdfSource` | The PDF: a path, bytes or a binary file |
 | `password` | `str` or `None`             | The user or owner password of a protected PDF, as a keyword argument. Ignored if the PDF isn't protected. |
 
 **Returns**
@@ -330,7 +376,7 @@ Returns the document information of the PDF: its title, author and dates. See
 
 | Name       | Type                        | Description          |
 |------------|-----------------------------|----------------------|
-| `path`     | `PdfSource` | The PDF: a path, bytes, a binary file or a URL |
+| `path`     | `PdfSource` | The PDF: a path, bytes or a binary file |
 | `password` | `str` or `None`             | The user or owner password of a protected PDF, as a keyword argument. Ignored if the PDF isn't protected. |
 
 **Returns**
@@ -400,7 +446,7 @@ too.
 
 | Name       | Type                        | Description          |
 |------------|-----------------------------|----------------------|
-| `path`     | `PdfSource` | The PDF: a path, bytes, a binary file or a URL |
+| `path`     | `PdfSource` | The PDF: a path, bytes or a binary file |
 | `password` | `str` or `None`             | The user or owner password of a protected PDF, as a keyword argument. Ignored if the PDF isn't protected. |
 
 **Returns**
@@ -459,7 +505,7 @@ Draws a page of the PDF as a picture. See
 
 | Name       | Type                        | Description          |
 |------------|-----------------------------|----------------------|
-| `path`     | `PdfSource` | The PDF: a path, bytes, a binary file or a URL |
+| `path`     | `PdfSource` | The PDF: a path, bytes or a binary file |
 | `page`     | `int`                       | The number of the page, starting at 1 |
 | `scale`    | `float`                     | Pixels for each point of the page, as a keyword argument: 1, the default, is 72 dots per inch. It must be a positive number. |
 | `dpi`      | `float` or `None`           | Dots per inch instead of `scale` (`dpi / 72`). Written into the file. |
@@ -515,7 +561,7 @@ the PDF lists them. See [Read the annotations](../tutorial/read-annotations.md).
 
 | Name       | Type                        | Description          |
 |------------|-----------------------------|----------------------|
-| `path`     | `PdfSource` | The PDF: a path, bytes, a binary file or a URL |
+| `path`     | `PdfSource` | The PDF: a path, bytes or a binary file |
 | `password` | `str` or `None`             | The user or owner password of a protected PDF, as a keyword argument. Ignored if the PDF isn't protected. |
 
 **Returns**
@@ -695,7 +741,7 @@ objects it doesn't use, and without a password. `output` can be `path` itself.
 
 | Name       | Type                        | Description          |
 |------------|-----------------------------|----------------------|
-| `path`     | `PdfSource` | The PDF: a path, bytes, a binary file or a URL |
+| `path`     | `PdfSource` | The PDF: a path, bytes or a binary file |
 | `output`   | `str` or `os.PathLike[str]` | Path of the file to write. It is replaced if it exists. |
 | `degrees`  | `int`                       | How much to turn the pages clockwise: a multiple of 90, negative to turn them counterclockwise |
 | `pages`    | sequence of `int` or `None` | The numbers of the pages to turn, starting at 1, as a keyword argument. `None`, the default, turns every page. |
@@ -738,7 +784,7 @@ itself.
 
 | Name       | Type                        | Description          |
 |------------|-----------------------------|----------------------|
-| `path`     | `PdfSource` | The PDF: a path, bytes, a binary file or a URL |
+| `path`     | `PdfSource` | The PDF: a path, bytes or a binary file |
 | `output`   | `str` or `os.PathLike[str]` | Path of the file to write. It is replaced if it exists. |
 | `pages`    | sequence of `int`           | The numbers of the pages to save, starting at 1, in the order to save them |
 | `password` | `str` or `None`             | The user or owner password of a protected PDF, as a keyword argument. Ignored if the PDF isn't protected. |
@@ -928,11 +974,13 @@ ozaru.attachments(path: PdfSource, *, password: str | None = None) -> list[ozaru
 
 Returns the files attached to the PDF. An `Attachment` has `name`, `filename`, `description`,
 `mime_type`, `size` (as the PDF says it), `creation_date`, `modification_date` and `data` (the
-contents, `None` if they can't be read), and `save(path)` writes it to a file.
+contents, `None` if they can't be read), `safe_name`, and `save(path)` writes it to a file.
 
 !!! warning "Don't trust the file name"
-    `filename` comes from the PDF and can be anything, such as `../../file`. Use only its last
-    part, or a name of your own, when you save a file. `ozaru attachments -o` does.
+    `name` and `filename` come from the PDF and can be anything, such as `../../file`. Save a file
+    with `safe_name`, or a name of your own: `attachment.save(folder / attachment.safe_name)`.
+    `safe_name` is never a path, a hidden file or a name Windows keeps for itself, but two
+    attachments can have the same one, and `save` replaces what is there.
 
 ## Writing the information, bookmarks, labels, attachments and pages
 
@@ -1020,7 +1068,7 @@ the name of the font says), and a box (`x0`, `y0`, `x1`, `y1` and `bbox`) as the
 ozaru.images_to_pdf(images: Sequence[PdfSource], output, *, page_size=None, margin=0.0, dpi=72.0, orientation="auto") -> None
 ```
 
-Makes a PDF with a page for each picture, JPEG, PNG, BMP, GIF, TIFF or JPEG 2000, given as paths, bytes or URLs, in order;
+Makes a PDF with a page for each picture, JPEG, PNG, BMP, GIF, TIFF or JPEG 2000, given as paths or bytes, in order;
 a TIFF of several pages (a scan or a fax) gives a page for each, and of an animated GIF the first picture is used.
 
 | Argument | Meaning |
@@ -1048,7 +1096,8 @@ The structure of the pages, page by page and from the top, with boxes measured a
   first piece of text, as the PDF names it), `bold` and `italic` (all its text is), and a box.
 - **`Heading`**: `page`, `level` (from 1, the largest), `text`, `size` and a box. A heading is a short block, not a
   list, in a size more than 12 % over the body text of the document (up to six sizes make levels 1 to 6), or a
-  short title in bold at the body size, one level under those (not when most of the text is in bold).
+  short title in bold at the body size, one level under those (not when most of the text is in bold). A title
+  with its number, such as `1. Introduction`, is a heading in the larger size and a list item at the body size.
 - **`Region`**: `page`, `kind` (`"heading"`, `"paragraph"`, `"list"`, `"table"` or `"image"`), `level` (of a
   heading, else `None`), `text` (a list has an item on each line without its marker; a table is Markdown; an
   image has none) and a box. Text inside a table is not repeated.
@@ -1086,7 +1135,7 @@ Returns the PDF as Markdown, to read or to give to a language model:
   sizes of short blocks, up to six, are `#` to `######`.
 - **Bold and italic** from the names of the fonts.
 - **Lists**: lines that start with a bullet or `1.` stay list items, and a line that goes on
-  belongs to its item.
+  belongs to its item. A numbered title in the size of a heading, such as `1. Introduction`, is a heading.
 - **Tables** as Markdown tables, in their place and without their text repeated.
 - **Paragraphs** joined, with words cut by a hyphen at the end of a line put back together, and
   `*`, `_` and the like escaped.

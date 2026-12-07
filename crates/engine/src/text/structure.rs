@@ -5,7 +5,7 @@
 use super::analysis::{is_bold_name, page_spans};
 use super::extract::{PageProblem, TextBlock, each_page_with, page_blocks};
 use super::line::TextLine;
-use super::markdown::{MarkdownStyle, block_size, is_short, join, list_item};
+use super::markdown::{MarkdownStyle, block_size, is_numbered, is_short, join, list_item};
 use super::tables::{Table, TableStrategy, page_tables};
 use super::word::line_text;
 use crate::content::{Interpreter, PlacedImage};
@@ -240,6 +240,7 @@ fn is_bold_heading(block: &TextBlock, style: &MarkdownStyle) -> bool {
     let text = text.trim();
     block.lines.len() <= 2
         && is_short(block)
+        && !is_numbered(block)
         && text.chars().count() <= 120
         && !text.ends_with(['.', ',', ';'])
         && block_size(block) <= style.body * 1.12

@@ -263,21 +263,47 @@ fn named_destination(
     }
     let names = resolved(resolver, catalog.get("Names")?);
     let tree = names.as_dictionary()?.get("Dests")?.clone();
-    let mut pending = vec![tree];
+    // The limits of a node tell whether the name can be under it, so a link
+    // doesn't read the whole tree. One with wrong limits is read whole.
+    match tree_entry(resolver, &tree, name, true) {
+        (None, true) => tree_entry(resolver, &tree, name, false).0,
+        (found, _) => found,
+    }
+}
+
+// What `name` has in a name tree, and whether a node was left out because its
+// `/Limits` don't hold the name, which they are only asked with `use_limits`.
+fn tree_entry(
+    resolver: &mut Resolver<'_>,
+    tree: &Object,
+    name: &[u8],
+    use_limits: bool,
+) -> (Option<Object>, bool) {
+    let mut pending = vec![tree.clone()];
     let mut visited = 0;
+    let mut skipped = false;
     while let Some(node) = pending.pop() {
         visited += 1;
         if visited > MAX_TREE_NODES {
-            return None;
+            break;
         }
         let node = resolved(resolver, &node);
-        let node = node.as_dictionary()?;
+        let Some(node) = node.as_dictionary() else {
+            break;
+        };
+        if use_limits && outside_limits(resolver, node, name) {
+            skipped = true;
+            continue;
+        }
         if let Some(pairs) = node.get("Names") {
             let pairs = resolved(resolver, pairs);
-            for pair in pairs.as_array()?.chunks(2) {
+            let Some(pairs) = pairs.as_array() else {
+                break;
+            };
+            for pair in pairs.chunks(2) {
                 let key = resolved(resolver, &pair[0]);
                 if key.as_string().map(|key| key.as_bytes()) == Some(name) {
-                    return pair.get(1).cloned();
+                    return (pair.get(1).cloned(), skipped);
                 }
             }
         }
@@ -288,5 +314,23 @@ fn named_destination(
             }
         }
     }
-    None
+    (None, skipped)
+}
+
+// Whether the `/Limits` of a node of a name tree, the least and the greatest
+// name under it, leave `name` out.
+fn outside_limits(resolver: &mut Resolver<'_>, node: &Dictionary, name: &[u8]) -> bool {
+    let Some(limits) = node.get("Limits") else {
+        return false;
+    };
+    let limits = resolved(resolver, limits);
+    let Some([least, greatest]) = limits.as_array().and_then(|limits| limits.get(..2)) else {
+        return false;
+    };
+    let least = resolved(resolver, least);
+    let greatest = resolved(resolver, greatest);
+    match (least.as_string(), greatest.as_string()) {
+        (Some(least), Some(greatest)) => name < least.as_bytes() || name > greatest.as_bytes(),
+        _ => false,
+    }
 }

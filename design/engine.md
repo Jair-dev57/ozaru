@@ -455,7 +455,7 @@ the numbers follow the rule of the last digit up to 5:
    optimizing images (lower resolution, JPEG again, gray, duplicates) (done); 0.14.3 subsetting embedded fonts (done); 0.14.4
    linearized files (done); 0.14.5 `validate` with a report of integrity, and the review (done). Built without
    pushing, then pushed one version at a time.
-6. **Security** (0.15.x): 0.15.0 first, an audit of the whole API against hostile input: strings are paths only and
+6. **Security** (0.15.x): 0.15.0 first (done), an audit of the whole API against hostile input: strings are paths only and
    downloading takes an explicit call (no fetching of URLs a user typed: SSRF), memory reserved from what a file claims
    checked in every reader, a budget of decoded bytes per document, limits of time and memory that a server can set
    (the base of a mode for untrusted files), outputs never placed by names inside a PDF, longer fuzzing, and a
@@ -565,6 +565,21 @@ Known gaps, for later (most go to block 3, sanitizing):
   (the letters of Western Europe), so fields in other alphabets need a font of their own, which is for later.
 - **Updating an annotation doesn't redraw it**: a color is changed by deleting it and adding another.
 - **The orientation tag of a JPEG isn't applied**, and 16-bit PNGs are drawn with 8 bits.
+
+### The audit of 0.15.0
+
+Files of a few kilobytes made to hurt were run against each function, with the memory and time measured.
+
+| Found | Fix |
+|---|---|
+| A string that looked like a URL was downloaded (SSRF). | A string is a path; `fetch` downloads, with a limit of size and time. |
+| `render_page` and `compress` ended the process asking for gigabytes: a mask of 1.6 billion pixels, 30 large images on a page, streams that inflate. | A limit of pixels, of the images kept while drawing, cleaning in batches and large streams recompressed one at a time. |
+| Data made to grow cost time without end, and object streams stayed in memory. | A budget of expansion for each document: what streams decode to beyond a hundred times their size. |
+| No limit could be set. | `set_limits`, and a deadline the engine checks in its loops, which unwinds out of the call. |
+| An attachment named `..` broke extraction, and extracting replaced files. | `Attachment.safe_name`, and no file is replaced. |
+
+Left as it is: the memory of the whole process isn't capped, and the deadline waits for the stream or image being
+decoded to end. Encrypting with the old methods and signatures are the rest of the block.
 
 ### Review of block 5 (0.14.0 to 0.14.5)
 

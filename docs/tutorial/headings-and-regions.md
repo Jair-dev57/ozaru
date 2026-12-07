@@ -27,8 +27,9 @@ A heading is a short piece of text that looks like one:
 - **In bold at the size of the text**, such as a title before a paragraph in the same font size. It is one level
   under the headings of larger text. A document that is mostly in bold has none of these.
 
-Lists and sentences that end with a period are not headings. Each `Heading` has `page`, `level`, `text`, `size`
-and a box.
+Lists and sentences that end with a period are not headings. A title with its number, such as `1. Introduction`,
+is a heading when it is larger than the body text; at the size of the text it is an item of a list. Each `Heading`
+has `page`, `level`, `text`, `size` and a box.
 
 ## Lines
 

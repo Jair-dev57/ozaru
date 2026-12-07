@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -16,6 +17,7 @@ from typing import Any, Sequence
 
 from . import ozaru as _native
 from ._redact import redact_text
+from ._fetch import fetch
 from ._annotate import Link, Note, delete_annotations, highlight
 
 
@@ -23,6 +25,9 @@ def _source(text: str) -> Any:
     """The PDF a command line argument names: a path, a URL, or `-` for stdin."""
     if text == "-":
         return sys.stdin.buffer.read()
+    # Typed on the command line, a URL is asked for: this downloads it.
+    if text.lower().startswith(("http://", "https://")):
+        return fetch(text)
     return text
 
 
@@ -152,16 +157,30 @@ def _attachments(args: argparse.Namespace) -> None:
         folder.mkdir(parents=True, exist_ok=True)
     for attachment in pdf.attachments:
         if folder is None:
-            print(f"{attachment.name}\t{attachment.size if attachment.size is not None else ''}")
+            print(f"{_printable(attachment.name)}\t{attachment.size if attachment.size is not None else ''}")
             continue
         if attachment.data is None:
-            print(f"ozaru: {attachment.name}: the contents can't be read", file=sys.stderr)
+            print(f"ozaru: {_printable(attachment.name)}: the contents can't be read", file=sys.stderr)
             continue
-        # The name comes from the PDF: only its last part is used.
-        name = Path((attachment.filename or attachment.name).replace("\\", "/")).name or "attachment"
-        path = folder / name
+        path = _free_path(folder, attachment.safe_name)
         attachment.save(path)
         print(path)
+
+
+def _printable(text: str) -> str:
+    """`text` from a PDF without what a terminal would obey."""
+    return "".join(c if c.isprintable() else "?" for c in text)
+
+
+def _free_path(folder: Path, name: str) -> Path:
+    """Where to save `name` in `folder` without replacing anything there, nor
+    following a link: `name`, or `name-2`, `name-3`..."""
+    path = folder / name
+    number = 1
+    while os.path.lexists(path):
+        number += 1
+        path = folder / f"{Path(name).stem}-{number}{Path(name).suffix}"
+    return path
 
 
 def _set_metadata(args: argparse.Namespace) -> None:

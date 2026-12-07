@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.15.0
+
+- **Breaking:** ozaru no longer downloads a string that looks like a URL. A string is always the path of a file,
+  and `ozaru.page_count("https://...")` raises `TypeError`: write `ozaru.page_count(ozaru.fetch("https://..."))`.
+  A server that passed on what a user typed could be made to request addresses of its own network.
+- New `ozaru.fetch(url, max_bytes=..., timeout=...)`: downloads an `http` or `https` URL, with a limit of size and
+  of the time of the whole download, and no redirects to other protocols. The command line still takes URLs.
+- Fixed: a few kilobytes could make `render_page`, `extract_images` or `compress` ask for gigabytes of memory, and
+  the process ended without an exception. Now:
+    - an image of a PDF has at most 150 million pixels (an A0 sheet at 300 dpi); a larger one is left out;
+    - drawing a page keeps at most 256 MB of its images, and reads the others again;
+    - `compress` cleans the content of pages in small batches, leaves as it is content of more than 2.5 million
+      operations or what would take over 256 MB to hold, and recompresses large streams one at a time.
+- A document has a budget for data made to grow (a "decompression bomb"): what its streams decode to beyond a
+  hundred times their size is limited to 1 GB in all, and the data of a small image can't grow far past its pixels.
+  Real files don't come near either.
+- New `ozaru.set_limits(timeout=..., max_image_pixels=..., max_stream_bytes=..., max_expansion=..., max_pages=...)`:
+  the limits of everything ozaru reads, to make them stricter on a server or larger for huge files. Past `timeout`
+  seconds a call raises `TimeoutError`.
+- New `Attachment.safe_name`: a name to save an attachment with, as the ones in a PDF can be paths, hidden files or
+  names that a system keeps for itself.
+- Fixed: `ozaru attachments -o` failed with an attachment named `..`, replaced files of the folder that had the name
+  of an attachment, and could make hidden files. It saves with safe names now, as `notes-2.txt` if `notes.txt` is
+  there, and prints the names without the control characters of a PDF.
+- Fixed: a bookmark that names its destination, as the ones LaTeX writes do, had no `page`. `bookmarks` looks the
+  name up now, as the links of a page already did.
+- `split` is faster on long documents: the check that keeps new objects clear of the numbers a damaged file refers
+  to read the whole file again for every part, and is now made once per document. A 142-page file splits into its
+  pages in 0.3 s instead of 4 s; the files written are the same.
+- `annotations` and `form_fields` are faster on a document with many links to named destinations: every link read
+  the whole name tree to find its name, and now follows the `/Limits` of the nodes (a tree whose limits are wrong
+  is still read whole). On a 142-page file with 2,958 links, `annotations` takes 0.08 s instead of 0.66 s.
+- Fixed: a title with its number before it, such as `1. Introduction`, was never a heading. `extract_headings`,
+  `extract_regions` and `to_markdown` took it for an item of a list whatever its size, so a document with numbered
+  sections had almost no headings. In a size larger than the body text it is a heading now; a number alone, a
+  bullet, numbered lines one under another and a numbered line at the size of the text are still items of a list.
+
 ## 0.14.5
 
 - `ozaru.validate(path)` reads all of a PDF as a reader would and reports what is wrong with it, without changing

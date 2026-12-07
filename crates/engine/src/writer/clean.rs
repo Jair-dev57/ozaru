@@ -11,6 +11,7 @@ use std::collections::HashSet;
 use std::io::Write;
 
 use crate::base::Limits;
+use crate::base::deadline;
 use crate::content::{ContentParser, Operation, Operator};
 use crate::syntax::Object;
 use crate::writer::serialize::write_object;
@@ -88,6 +89,7 @@ pub fn clean_content(data: &[u8], limits: Limits) -> Option<CleanedContent> {
         ..UsedNames::default()
     };
     while let Some(operation) = parser.next_operation() {
+        deadline::check();
         let mut item = Item {
             bytes: write_operation(&operation),
             kind: Kind::Other,
@@ -209,6 +211,11 @@ pub fn clean_content(data: &[u8], limits: Limits) -> Option<CleanedContent> {
                 }
             }
         }
+        // Each operation takes far more memory than its bytes: past this,
+        // the content is left as it is.
+        if items.len() >= limits.max_content_operations / 4 {
+            return None;
+        }
         items.push(item);
     }
     let diagnostics = parser.take_diagnostics();
@@ -240,6 +247,7 @@ pub fn clean_content(data: &[u8], limits: Limits) -> Option<CleanedContent> {
         out.extend_from_slice(&item.bytes);
         out.push(b'\n');
     }
+    out.shrink_to_fit();
     Some(CleanedContent {
         data: out,
         removed,

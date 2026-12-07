@@ -1,5 +1,5 @@
 use super::color::{ColorSpace, color_key_opacity, pixels, read_color_space, resampled};
-use crate::base::{Diagnostics, Error, ErrorKind, Limits, Result};
+use crate::base::{Diagnostics, Error, ErrorKind, Limit, Limits, Result};
 use crate::content::ImageSource;
 use crate::filters::{
     CcittParameters, ImageEncoding, ImageFilter, JpegImage, JpxColor, decode_ccitt,
@@ -56,6 +56,11 @@ pub struct ImageData {
 // How large an image can be, in pixels on each side.
 const MAX_SIDE: u32 = 1 << 16;
 
+// The most bytes a pixel takes in an image's data, 32 colorants of 16 bits,
+// and what else the data can hold, such as the profile of a JPEG.
+const MAX_PIXEL_BYTES: usize = 64;
+const IMAGE_DATA_MARGIN: usize = 4 << 20;
+
 /// Reads the image of `source`.
 ///
 /// It is an `InvalidImage` error if its size or bits per component aren't
@@ -102,11 +107,28 @@ fn read(
         }
     };
     let description = describe(&dictionary, offset)?;
+    let count = u64::from(description.width) * u64::from(description.height);
+    if count > limits.max_image_pixels as u64 {
+        return Err(Error::new(
+            ErrorKind::LimitExceeded(Limit::ImagePixels),
+            offset,
+        ));
+    }
     let colors = description
         .color_space
         .as_ref()
         .and_then(|entry| read_color_space(resolver, entry));
-    let (mut decoded, mut encoding) = decode_image_data(&dictionary, &data, offset, limits)?;
+    // The data of a small image can't grow far past its pixels, whatever the
+    // limit of any stream is.
+    let data_limits = Limits {
+        max_decoded_length: limits.max_decoded_length.min(
+            (count as usize)
+                .saturating_mul(MAX_PIXEL_BYTES)
+                .saturating_add(IMAGE_DATA_MARGIN),
+        ),
+        ..limits
+    };
+    let (mut decoded, mut encoding) = decode_image_data(&dictionary, &data, offset, data_limits)?;
     // Fax data is decoded here into rows of pixels, one bit each.
     if let Some(fax) = encoding
         .as_ref()
