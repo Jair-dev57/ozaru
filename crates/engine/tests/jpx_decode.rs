@@ -71,3 +71,10 @@ fn every_file_decodes_as_openjpeg_decodes_it() {
     assert!(failures.is_empty(), "{failures:#?}");
     assert_eq!(names.len(), 30);
 }
+
+// Found by fuzzing: a box whose long header ends after what holds it.
+#[test]
+fn a_box_header_past_the_end_is_not_read() {
+    let data = std::fs::read("tests/files/jpx/long-box-past-the-end").unwrap();
+    let _ = ozaru_engine::filters::decode_jpx(&data, Default::default());
+}

@@ -94,6 +94,10 @@ fn boxes(data: &[u8], mut at: usize, end: usize) -> Vec<([u8; 4], usize, usize)>
             }
             n => (at + 8, at.saturating_add(n as usize)),
         };
+        // The header of a long box may not fit in what is left.
+        if start > end {
+            break;
+        }
         if stop < start || stop > end {
             found.push((kind, start, end));
             break;
