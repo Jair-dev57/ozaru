@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use super::extract::TextBlock;
 use super::line::TextLine;
 use super::word::{TextWord, line_words};
+use crate::base::deadline;
 use crate::content::PaintedPath;
 use crate::document::Rectangle;
 use crate::render::Segment;
@@ -253,6 +254,7 @@ fn ruled_tables(paths: &[PaintedPath], words: &[TextWord]) -> Vec<Table> {
     // Where lines cross, with the lines that cross there.
     let mut points: BTreeSet<Point> = BTreeSet::new();
     for h in &horizontal {
+        deadline::check();
         for v in &vertical {
             if v.pos >= h.lo - SNAP
                 && v.pos <= h.hi + SNAP
@@ -290,6 +292,7 @@ fn ruled_tables(paths: &[PaintedPath], words: &[TextWord]) -> Vec<Table> {
     // Cells as (left, top, right, bottom) in keys, y growing downwards.
     let mut cells: Vec<(i64, i64, i64, i64)> = Vec::new();
     'points: for &(x, y) in &points {
+        deadline::check();
         let rights = by_row[&y].iter().filter(|&&r| r > x);
         let belows: Vec<i64> = by_column[&x].iter().copied().filter(|&b| b > y).collect();
         for &right in rights {
@@ -376,6 +379,7 @@ fn table_of_cells(
     for &top in &tops {
         let mut row = Vec::new();
         for &left in &lefts {
+            deadline::check();
             let cell = cells.iter().find(|c| c.0 == left && c.1 == top);
             row.push(cell.map(|cell| {
                 let area = rectangle(cell);
