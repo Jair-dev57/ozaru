@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use super::analysis::{TextSpan, page_spans};
 use super::extract::TextBlock;
+use super::line::TextLine;
 use super::tables::Table;
 use crate::document::Rectangle;
 
@@ -46,15 +47,25 @@ fn block_chars(block: &TextBlock) -> usize {
 
 // Whether a block could be a heading: short, and not a list.
 pub(super) fn is_short(block: &TextBlock) -> bool {
-    let first: String = block
-        .lines
-        .first()
-        .map(|line| line.chars.iter().map(|c| c.text.as_str()).collect())
-        .unwrap_or_default();
-    block.lines.len() <= 3
-        && block_chars(block) <= 200
-        && list_item(&format!("{} ", first.trim_start())).is_none()
-        && list_item(first.trim_start()).is_none()
+    let first = block.lines.first().map(letters).unwrap_or_default();
+    let first = first.trim_start();
+    let listed = list_item(&format!("{first} ")).is_some() || list_item(first).is_some();
+    block.lines.len() <= 3 && block_chars(block) <= 200 && (!listed || is_numbered(block))
+}
+
+// Whether a block starts as the sections of a document are numbered, with a
+// number and its title: "1. Introduction". The number alone is a list's, and
+// so is one with another item under it.
+pub(super) fn is_numbered(block: &TextBlock) -> bool {
+    let mut lines = block.lines.iter().map(letters);
+    lines.next().is_some_and(|first| {
+        list_item(first.trim_start())
+            .is_some_and(|(marker, rest)| marker != "-" && !rest.is_empty())
+    }) && lines.all(|line| list_item(line.trim_start()).is_none())
+}
+
+fn letters(line: &TextLine) -> String {
+    line.chars.iter().map(|c| c.text.as_str()).collect()
 }
 
 impl MarkdownStyle {

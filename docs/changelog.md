@@ -32,6 +32,10 @@
 - `annotations` and `form_fields` are faster on a document with many links to named destinations: every link read
   the whole name tree to find its name, and now follows the `/Limits` of the nodes (a tree whose limits are wrong
   is still read whole). On a 142-page file with 2,958 links, `annotations` takes 0.08 s instead of 0.66 s.
+- Fixed: a title with its number before it, such as `1. Introduction`, was never a heading. `extract_headings`,
+  `extract_regions` and `to_markdown` took it for an item of a list whatever its size, so a document with numbered
+  sections had almost no headings. In a size larger than the body text it is a heading now; a number alone, a
+  bullet, numbered lines one under another and a numbered line at the size of the text are still items of a list.
 
 ## 0.14.5
 
