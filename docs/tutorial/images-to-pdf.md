@@ -48,7 +48,7 @@ transparent background shows what is under it on the page). From memory too, suc
 
 ```python
 ozaru.images_to_pdf(["scan.tif"], "scan.pdf")  # a page for each page of the scan
-ozaru.images_to_pdf([photo_bytes, "https://example.com/logo.png"], "out.pdf")
+ozaru.images_to_pdf([photo_bytes, ozaru.fetch("https://example.com/logo.png")], "out.pdf")
 ```
 
 From the terminal:
