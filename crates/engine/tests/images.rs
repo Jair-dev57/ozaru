@@ -1,5 +1,5 @@
 use ozaru_engine::Document;
-use ozaru_engine::base::{ErrorKind, Limits};
+use ozaru_engine::base::{ErrorKind, Limit, Limits};
 use ozaru_engine::content::{ImageSource, Interpreter, PageContent};
 use ozaru_engine::filters::{CcittParameters, ImageFilter, decode_ccitt};
 use ozaru_engine::images::{ImageFile, ImageFormat, document_images, image_file, read_image};
@@ -530,11 +530,20 @@ fn a_fill_with_a_color_paints_no_pattern() {
 #[test]
 fn an_image_far_larger_than_its_data_has_no_file() {
     assert_eq!(
-        file_of("BI /W 60000 /H 60000 /CS /G /BPC 8 /F /AHx ID 80> EI"),
+        file_of("BI /W 10000 /H 10000 /CS /G /BPC 8 /F /AHx ID 80> EI"),
         None
     );
     // A little short, it is made whole with black pixels, as above.
     assert!(file_of("BI /W 100 /H 100 /CS /G /BPC 8 /F /AHx ID 80> EI").is_some());
+}
+
+#[test]
+fn an_image_of_more_pixels_than_the_limit_is_not_read() {
+    let pdf = file("BI /W 40000 /H 40000 /IM true ID x EI");
+    let (mut document, page) = run(&pdf);
+    let source = &page.images[0].source;
+    let error = read_image(document.resolver(), source, Limits::default()).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::LimitExceeded(Limit::ImagePixels));
 }
 
 fn fax_parameters(k: i64, columns: usize, rows: usize, black_is_1: bool) -> CcittParameters {

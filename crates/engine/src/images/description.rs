@@ -1,5 +1,5 @@
 use super::color::{ColorSpace, color_key_opacity, pixels, read_color_space, resampled};
-use crate::base::{Diagnostics, Error, ErrorKind, Limits, Result};
+use crate::base::{Diagnostics, Error, ErrorKind, Limit, Limits, Result};
 use crate::content::ImageSource;
 use crate::filters::{
     CcittParameters, ImageEncoding, ImageFilter, JpegImage, JpxColor, decode_ccitt,
@@ -102,6 +102,13 @@ fn read(
         }
     };
     let description = describe(&dictionary, offset)?;
+    let count = u64::from(description.width) * u64::from(description.height);
+    if count > limits.max_image_pixels as u64 {
+        return Err(Error::new(
+            ErrorKind::LimitExceeded(Limit::ImagePixels),
+            offset,
+        ));
+    }
     let colors = description
         .color_space
         .as_ref()

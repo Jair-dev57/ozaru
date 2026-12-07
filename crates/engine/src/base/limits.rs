@@ -35,6 +35,9 @@ pub struct Limits {
     /// those of the forms it paints each time they are painted. It stops a
     /// small file from painting the same form millions of times.
     pub max_content_operations: usize,
+    /// Maximum number of pixels of an image of a document. A few kilobytes can
+    /// hold billions of pixels, each of which takes up to four bytes once read.
+    pub max_image_pixels: usize,
 }
 
 impl Limits {
@@ -65,6 +68,8 @@ impl Default for Limits {
             max_pages: 1_000_000,
             max_diagnostics: 1_000,
             max_content_operations: 10_000_000,
+            // An A0 sheet at 300 dots an inch, or a letter at 1200.
+            max_image_pixels: 150_000_000,
         }
     }
 }
@@ -81,6 +86,7 @@ pub enum Limit {
     XrefSections,
     ResolveDepth,
     Pages,
+    ImagePixels,
 }
 
 impl fmt::Display for Limit {
@@ -95,6 +101,7 @@ impl fmt::Display for Limit {
             Self::XrefSections => "cross-reference sections",
             Self::ResolveDepth => "reference resolution depth",
             Self::Pages => "page count",
+            Self::ImagePixels => "image pixels",
         })
     }
 }

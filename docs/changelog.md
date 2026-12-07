@@ -7,6 +7,12 @@
   A server that passed on what a user typed could be made to request addresses of its own network.
 - New `ozaru.fetch(url, max_bytes=..., timeout=...)`: downloads an `http` or `https` URL, with a limit of size and
   of the time of the whole download, and no redirects to other protocols. The command line still takes URLs.
+- Fixed: a few kilobytes could make `render_page`, `extract_images` or `compress` ask for gigabytes of memory, and
+  the process ended without an exception. Now:
+    - an image of a PDF has at most 150 million pixels (an A0 sheet at 300 dpi); a larger one is left out;
+    - drawing a page keeps at most 256 MB of its images, and reads the others again;
+    - `compress` cleans the content of pages in small batches, leaves as it is content of more than 2.5 million
+      operations or what would take over 256 MB to hold, and recompresses large streams one at a time.
 
 ## 0.14.5
 

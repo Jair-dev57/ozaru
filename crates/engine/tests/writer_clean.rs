@@ -308,3 +308,21 @@ fn new_objects_dont_take_the_numbers_of_missing_ones() {
         None | Some(ozaru_engine::syntax::Object::Null)
     ));
 }
+
+#[test]
+fn content_of_too_many_operations_is_left_as_it_is() {
+    let limits = Limits {
+        max_content_operations: 40,
+        ..Limits::default()
+    };
+    assert!(clean_content(&b"0 0 m S ".repeat(4), limits).is_some());
+    assert!(clean_content(&b"0 0 m S ".repeat(40), limits).is_none());
+}
+
+#[test]
+fn cleaned_content_doesnt_keep_the_room_of_the_original() {
+    let mut content = vec![b' '; 1 << 20];
+    content.extend_from_slice(b"0 0 m S");
+    let cleaned = clean_content(&content, Limits::default()).unwrap();
+    assert!(cleaned.data.capacity() < 1024);
+}
