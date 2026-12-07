@@ -26,6 +26,9 @@ pub struct Document<'a> {
     pages: Vec<Page>,
     info: Option<Info>,
     diagnostics: Diagnostics,
+    // The highest object number the file refers to, once an editor has looked
+    // for it: that reads the whole file, and `split` makes an editor a part.
+    pub(crate) highest_reference: Option<u32>,
 }
 
 impl<'a> Document<'a> {
@@ -62,6 +65,7 @@ impl<'a> Document<'a> {
             pages: structure.pages,
             info: structure.info,
             diagnostics: structure.diagnostics,
+            highest_reference: None,
         })
     }
 

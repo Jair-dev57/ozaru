@@ -24,6 +24,18 @@
 - Fixed: `ozaru attachments -o` failed with an attachment named `..`, replaced files of the folder that had the name
   of an attachment, and could make hidden files. It saves with safe names now, as `notes-2.txt` if `notes.txt` is
   there, and prints the names without the control characters of a PDF.
+- Fixed: a bookmark that names its destination, as the ones LaTeX writes do, had no `page`. `bookmarks` looks the
+  name up now, as the links of a page already did.
+- `split` is faster on long documents: the check that keeps new objects clear of the numbers a damaged file refers
+  to read the whole file again for every part, and is now made once per document. A 142-page file splits into its
+  pages in 0.3 s instead of 4 s; the files written are the same.
+- `annotations` and `form_fields` are faster on a document with many links to named destinations: every link read
+  the whole name tree to find its name, and now follows the `/Limits` of the nodes (a tree whose limits are wrong
+  is still read whole). On a 142-page file with 2,958 links, `annotations` takes 0.08 s instead of 0.66 s.
+- Fixed: a title with its number before it, such as `1. Introduction`, was never a heading. `extract_headings`,
+  `extract_regions` and `to_markdown` took it for an item of a list whatever its size, so a document with numbered
+  sections had almost no headings. In a size larger than the body text it is a heading now; a number alone, a
+  bullet, numbered lines one under another and a numbered line at the size of the text are still items of a list.
 
 ## 0.14.5
 

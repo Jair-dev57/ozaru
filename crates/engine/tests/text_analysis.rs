@@ -436,6 +436,19 @@ fn markdown_lists_use_the_markers_of_the_text() {
 }
 
 #[test]
+fn markdown_has_the_numbered_titles_as_headings() {
+    let content = "BT /F2 16 Tf 72 720 Td (1. Introduction) Tj ET \
+         BT /F1 11 Tf 72 690 Td (Body text that goes on long enough to be the common size of this page.) Tj ET \
+         BT /F1 11 Tf 72 660 Td (1. first step) Tj 0 -14 Td (2. second step) Tj ET";
+    let text = markdown(content);
+    assert_eq!(
+        text,
+        "# 1. Introduction\n\nBody text that goes on long enough to be the common size of this page.\n\n\
+         1. first step\n2. second step"
+    );
+}
+
+#[test]
 fn markdown_joins_words_cut_at_the_end_of_a_line() {
     let content = "BT /F1 11 Tf 72 700 Td (The inter-) Tj 0 -14 Td (national rules) Tj 0 -14 Td (are well-) Tj 0 -14 Td (Known) Tj ET";
     let text = markdown(content);
