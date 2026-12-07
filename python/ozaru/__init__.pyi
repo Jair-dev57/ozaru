@@ -1134,6 +1134,10 @@ class Attachment:
     @property
     def modification_date(self) -> datetime | None: ...
     @property
+    def safe_name(self) -> str:
+        """A name to save the file with: never a path or a hidden file, unlike
+        `filename` and `name`, which come from the PDF."""
+    @property
     def data(self) -> bytes | None:
         """The contents, or `None` if they can't be read."""
     def save(self, path: str | PathLike[str]) -> None:

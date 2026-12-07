@@ -2791,6 +2791,58 @@ def saslprep(text):
         }
     }
 
+    // The longest name made for a file, in bytes: systems take 255, and a number
+    // may be added.
+    const MAX_NAME: usize = 200;
+
+    // The last part of `name`, without what makes a file name dangerous.
+    fn safe_file_name(name: &str) -> String {
+        let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
+        let kept: String = last
+            .chars()
+            // Control characters, and those that turn the text around, which
+            // make `exe.pdf` look like another thing.
+            .filter(|&c| {
+                !c.is_control()
+                    && !matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            })
+            .map(|c| if "<>:\"|?*".contains(c) { '_' } else { c })
+            .collect();
+        let kept = kept
+            .trim_start_matches(['.', ' '])
+            .trim_end_matches(['.', ' ']);
+        if kept.is_empty() {
+            return "attachment".to_string();
+        }
+        let mut safe = kept.to_string();
+        if safe.len() > MAX_NAME {
+            // The extension stays, if it is a short one.
+            let dot = safe.rfind('.').filter(|dot| safe.len() - dot <= 20);
+            let extension = dot.map_or(String::new(), |dot| safe[dot..].to_string());
+            let mut end = MAX_NAME - extension.len();
+            while !safe.is_char_boundary(end) {
+                end -= 1;
+            }
+            safe.truncate(end);
+            safe.push_str(&extension);
+        }
+        // Windows takes these for devices, whatever their extension is.
+        let stem = safe
+            .split('.')
+            .next()
+            .unwrap_or_default()
+            .trim_end()
+            .to_ascii_uppercase();
+        let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            || (stem.len() == 4
+                && (stem.starts_with("COM") || stem.starts_with("LPT"))
+                && stem.ends_with(|c: char| c.is_ascii_digit()));
+        if device {
+            safe.insert(0, '_');
+        }
+        safe
+    }
+
     /// A file attached to the PDF.
     #[pyclass(frozen, module = "ozaru")]
     struct Attachment {
@@ -2817,6 +2869,14 @@ def saslprep(text):
 
     #[pymethods]
     impl Attachment {
+        /// A name to save the file with, made from `filename` or `name`: those
+        /// come from the PDF and can be anything, such as `../../file`. This one
+        /// is never a path, a hidden file or a name a system keeps for itself.
+        #[getter]
+        fn safe_name(&self) -> String {
+            safe_file_name(self.filename.as_deref().unwrap_or(&self.name))
+        }
+
         /// The contents of the file, or `None` if they can't be read.
         #[getter]
         fn data<'py>(&self, py: Python<'py>) -> Option<Bound<'py, PyBytes>> {
