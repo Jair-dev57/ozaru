@@ -16,6 +16,9 @@
 - A document has a budget for data made to grow (a "decompression bomb"): what its streams decode to beyond a
   hundred times their size is limited to 1 GB in all, and the data of a small image can't grow far past its pixels.
   Real files don't come near either.
+- New `ozaru.set_limits(timeout=..., max_image_pixels=..., max_stream_bytes=..., max_expansion=..., max_pages=...)`:
+  the limits of everything ozaru reads, to make them stricter on a server or larger for huge files. Past `timeout`
+  seconds a call raises `TimeoutError`.
 
 ## 0.14.5
 

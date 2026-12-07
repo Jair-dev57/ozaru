@@ -11,6 +11,7 @@ use std::collections::HashSet;
 use std::io::Write;
 
 use crate::base::Limits;
+use crate::base::deadline;
 use crate::content::{ContentParser, Operation, Operator};
 use crate::syntax::Object;
 use crate::writer::serialize::write_object;
@@ -88,6 +89,7 @@ pub fn clean_content(data: &[u8], limits: Limits) -> Option<CleanedContent> {
         ..UsedNames::default()
     };
     while let Some(operation) = parser.next_operation() {
+        deadline::check();
         let mut item = Item {
             bytes: write_operation(&operation),
             kind: Kind::Other,

@@ -22,7 +22,7 @@ mod ozaru {
     use super::PasswordError;
 
     use ozaru_engine::base::ErrorKind as EngineError;
-    use ozaru_engine::base::{Diagnostics, Limits};
+    use ozaru_engine::base::{Diagnostics, Limits, deadline};
     use ozaru_engine::compare::{CompareOptions, PageStatus, compare_documents, diff_image};
     use ozaru_engine::document::{
         Annotation as EngineAnnotation, Bookmark as EngineBookmark, Date, FieldKind, FieldValue,
@@ -50,14 +50,15 @@ mod ozaru {
     use ozaru_engine::{Document, OpenOptions};
     use pyo3::exceptions::{
         PyFileNotFoundError, PyIndexError, PyIsADirectoryError, PyNotADirectoryError, PyOSError,
-        PyPermissionError, PyValueError,
+        PyPermissionError, PyTimeoutError, PyValueError,
     };
     use pyo3::prelude::*;
     use pyo3::types::{PyBool, PyBytes, PyDict, PyList, PyString, PyTuple};
     use std::collections::HashMap;
     use std::io::ErrorKind;
     use std::path::{Path, PathBuf};
-    use std::sync::{Arc, Once, OnceLock};
+    use std::sync::{Arc, Mutex, Once, OnceLock, PoisonError};
+    use std::time::Duration;
     use std::{fs, io, panic, thread};
 
     const STACK_SIZE: usize = 8 * 1024 * 1024;
@@ -205,11 +206,68 @@ mod ozaru {
         }
     }
 
+    // The limits set with `set_limits`, and the time each operation has.
+    static LIMITS: Mutex<Option<(Limits, Option<Duration>)>> = Mutex::new(None);
+
+    fn configured() -> (Limits, Option<Duration>) {
+        let set = LIMITS.lock().unwrap_or_else(PoisonError::into_inner);
+        set.unwrap_or_else(|| (Limits::default(), None))
+    }
+
+    // Does the work of a call without holding the interpreter, and stops it
+    // after the time `set_limits` gave.
+    fn work<T: Send>(py: Python<'_>, job: impl FnOnce() -> T + Send) -> PyResult<T> {
+        let timeout = configured().1;
+        py.detach(move || deadline::run(timeout, job)).map_err(|_| {
+            PyTimeoutError::new_err("The PDF took longer than the time set with set_limits")
+        })
+    }
+
+    /// Set the limits of everything ozaru reads after this call, in every
+    /// thread. What isn't given goes back to its default, so `set_limits()`
+    /// undoes an earlier call.
+    ///
+    /// - `timeout`: seconds each call has; past them it raises `TimeoutError`.
+    ///   By default there is no limit.
+    /// - `max_image_pixels`: pixels of an image of a PDF (150 million).
+    /// - `max_stream_bytes`: bytes one stream can decode to, also the size of a
+    ///   drawn page (256 MiB).
+    /// - `max_expansion`: bytes the streams of a document can decode to beyond
+    ///   a hundred times their size (1 GiB).
+    /// - `max_pages`: pages of a document (1,000,000).
+    #[pyfunction]
+    #[pyo3(signature = (*, timeout=None, max_image_pixels=None, max_stream_bytes=None, max_expansion=None, max_pages=None))]
+    fn set_limits(
+        timeout: Option<f64>,
+        max_image_pixels: Option<usize>,
+        max_stream_bytes: Option<usize>,
+        max_expansion: Option<usize>,
+        max_pages: Option<usize>,
+    ) -> PyResult<()> {
+        let timeout = timeout
+            .map(|seconds| {
+                Duration::try_from_secs_f64(seconds)
+                    .ok()
+                    .filter(|timeout| !timeout.is_zero())
+                    .ok_or_else(|| PyValueError::new_err("timeout must be a positive number"))
+            })
+            .transpose()?;
+        let mut limits = Limits::default();
+        limits.max_image_pixels = max_image_pixels.unwrap_or(limits.max_image_pixels);
+        limits.max_decoded_length = max_stream_bytes.unwrap_or(limits.max_decoded_length);
+        limits.max_expansion = max_expansion.unwrap_or(limits.max_expansion);
+        limits.max_pages = max_pages.unwrap_or(limits.max_pages);
+        *LIMITS.lock().unwrap_or_else(PoisonError::into_inner) = Some((limits, timeout));
+        Ok(())
+    }
+
     // Writes the whole file, replacing it if it exists.
     fn write_file(path: &Path, data: &[u8]) -> PyResult<()> {
         if path.is_dir() {
             return Err(is_a_directory(path));
         }
+        // Nothing is written once the time is over.
+        deadline::check();
         fs::write(path, data).map_err(|e| io_error(e, path, "write"))
     }
 
@@ -292,7 +350,13 @@ def saslprep(text):
         protected: &str,
     ) -> PyResult<Document<'a>> {
         let error = match password {
-            None => match Document::open(data) {
+            None => match Document::open_with(
+                data,
+                OpenOptions {
+                    limits: configured().0,
+                    ..OpenOptions::default()
+                },
+            ) {
                 Ok(document) => return Ok(document),
                 Err(error) => error,
             },
@@ -301,7 +365,7 @@ def saslprep(text):
                 for candidate in password {
                     let options = OpenOptions {
                         password: Some(candidate),
-                        ..OpenOptions::default()
+                        limits: configured().0,
                     };
                     match Document::open_with(data, options) {
                         Ok(document) => return Ok(document),
@@ -342,7 +406,7 @@ def saslprep(text):
         data: &[u8],
         password: Option<&[Vec<u8>]>,
     ) -> PyResult<(Option<Info>, Option<Xmp>)> {
-        let limits = Limits::default();
+        let limits = configured().0;
         let mut resolver = Resolver::open(data, limits)
             .map_err(|e| PyValueError::new_err(format!("Could not open the PDF: {e}")))?;
         if resolver.needs_password() {
@@ -948,11 +1012,11 @@ def saslprep(text):
         password: Option<String>,
     ) -> PyResult<Vec<Annotation>> {
         let password = password_candidates(py, password)?;
-        let (found, damaged_pages) = py.detach(|| {
+        let (found, damaged_pages) = work(py, || {
             let data = path.load()?;
             in_new_thread(move || read_all_annotations(&data, password.as_deref()))
                 .unwrap_or_else(|_| Err(damaged()))
-        })?;
+        })??;
         let reason = "the page may be damaged, so its annotations may be missing";
         for page in damaged_pages {
             warn_page(
@@ -1114,11 +1178,11 @@ def saslprep(text):
         password: Option<String>,
     ) -> PyResult<Vec<FormField>> {
         let password = password_candidates(py, password)?;
-        let (found, damaged_pages) = py.detach(|| {
+        let (found, damaged_pages) = work(py, || {
             let data = path.load()?;
             in_new_thread(move || read_all_fields(&data, password.as_deref()))
                 .unwrap_or_else(|_| Err(damaged()))
-        })?;
+        })??;
         let reason = "the page may be damaged, so its form fields may be missing";
         for page in damaged_pages {
             warn_page(
@@ -1243,7 +1307,7 @@ def saslprep(text):
             wanted.push((name, value));
         }
         let password = password_candidates(py, password)?;
-        let damaged = py.detach(|| {
+        let damaged = work(py, || {
             let data = path.load()?;
             let (saved, damaged) = in_new_thread(move || {
                 fill_and_save(&data, password.as_deref(), wanted, incremental)
@@ -1251,7 +1315,7 @@ def saslprep(text):
             .unwrap_or_else(|_| Err(damaged()))?;
             write_file(&output, &saved)?;
             Ok::<_, PyErr>(damaged)
-        })?;
+        })??;
         warn_damaged(py, &damaged)
     }
 
@@ -1343,7 +1407,7 @@ def saslprep(text):
             .call_method1("urandom", (RANDOM_BYTES,))?
             .extract()?;
         let password = password_candidates(py, password)?;
-        let damaged = py.detach(|| {
+        let damaged = work(py, || {
             let data = path.load()?;
             let (saved, damaged) = in_new_thread(move || {
                 let encryption = Encryption {
@@ -1357,7 +1421,7 @@ def saslprep(text):
             .unwrap_or_else(|_| Err(damaged()))?;
             write_file(&output, &saved)?;
             Ok::<_, PyErr>(damaged)
-        })?;
+        })??;
         warn_damaged(py, &damaged)
     }
 
@@ -1371,14 +1435,14 @@ def saslprep(text):
         password: Option<String>,
     ) -> PyResult<Option<Vec<&'static str>>> {
         let password = password_candidates(py, password)?;
-        let bits = py.detach(|| {
+        let bits = work(py, || {
             let data = path.load()?;
             in_new_thread(move || {
                 let document = open_document(&data, password.as_deref(), PROTECTED)?;
                 Ok(document.permissions())
             })
             .unwrap_or_else(|_| Err(damaged()))
-        })?;
+        })??;
         Ok(bits.map(|bits| {
             PERMISSIONS
                 .iter()
@@ -1443,10 +1507,11 @@ def saslprep(text):
         F: FnOnce() -> PyResult<T> + Send + 'static,
     {
         silence_handled_panics();
+        let deadline = deadline::current();
         thread::Builder::new()
             .name(WORKER.to_string())
             .stack_size(STACK_SIZE)
-            .spawn(work)
+            .spawn(move || deadline::within(deadline, work))
             .map_err(|e| PyValueError::new_err(format!("Could not read the PDF: {e}")))
             .map_or_else(|e| Ok(Err(e)), |handle| handle.join())
     }
@@ -1685,11 +1750,11 @@ def saslprep(text):
     #[pyo3(signature = (path, *, password = None))]
     fn extract_text(py: Python<'_>, path: Source, password: Option<String>) -> PyResult<String> {
         let password = password_candidates(py, password)?;
-        let (pages, failures) = py.detach(|| {
+        let (pages, failures) = work(py, || {
             let data = path.load()?;
             in_new_thread(move || extract_page_texts(&data, password.as_deref()))
                 .unwrap_or_else(|_| Err(damaged()))
-        })?;
+        })??;
         for failure in &failures {
             warn(py, failure, "text")?;
         }
@@ -1705,11 +1770,11 @@ def saslprep(text):
         password: Option<String>,
     ) -> PyResult<Vec<Word>> {
         let password = password_candidates(py, password)?;
-        let (words, failures) = py.detach(|| {
+        let (words, failures) = work(py, || {
             let data = path.load()?;
             in_new_thread(move || extract_page_words(&data, password.as_deref()))
                 .unwrap_or_else(|_| Err(damaged()))
-        })?;
+        })??;
         for failure in &failures {
             warn(py, failure, "text")?;
         }
@@ -1725,11 +1790,11 @@ def saslprep(text):
         password: Option<String>,
     ) -> PyResult<Vec<Block>> {
         let password = password_candidates(py, password)?;
-        let (blocks, failures) = py.detach(|| {
+        let (blocks, failures) = work(py, || {
             let data = path.load()?;
             in_new_thread(move || extract_text_blocks(&data, password.as_deref()))
                 .unwrap_or_else(|_| Err(damaged()))
-        })?;
+        })??;
         for failure in &failures {
             warn(py, failure, "text")?;
         }
@@ -1745,11 +1810,11 @@ def saslprep(text):
         password: Option<String>,
     ) -> PyResult<Vec<Image>> {
         let password = password_candidates(py, password)?;
-        let (images, failures) = py.detach(|| {
+        let (images, failures) = work(py, || {
             let data = path.load()?;
             in_new_thread(move || extract_page_images(&data, password.as_deref()))
                 .unwrap_or_else(|_| Err(damaged()))
-        })?;
+        })??;
         for failure in &failures {
             warn(py, failure, "images")?;
         }
@@ -1761,11 +1826,11 @@ def saslprep(text):
     #[pyo3(signature = (path, *, password = None))]
     fn metadata(py: Python<'_>, path: Source, password: Option<String>) -> PyResult<Metadata> {
         let password = password_candidates(py, password)?;
-        let (info, xmp) = py.detach(|| {
+        let (info, xmp) = work(py, || {
             let data = path.load()?;
             in_new_thread(move || read_info(&data, password.as_deref()))
                 .unwrap_or_else(|_| Err(damaged()))
-        })?;
+        })??;
         let info = info.unwrap_or_default();
         let date = |date: Option<Date>| date.map(|date| to_datetime(py, date)).transpose();
         // What the information dictionary leaves out comes from XMP.
@@ -1799,11 +1864,11 @@ def saslprep(text):
         password: Option<String>,
     ) -> PyResult<Vec<PageInfo>> {
         let password = password_candidates(py, password)?;
-        let (info, damaged_pages) = py.detach(|| {
+        let (info, damaged_pages) = work(py, || {
             let data = path.load()?;
             in_new_thread(move || read_page_info(&data, password.as_deref()))
                 .unwrap_or_else(|_| Err(damaged()))
-        })?;
+        })??;
         let reason = "the page may be damaged, so its size and rotation may be wrong";
         for page in damaged_pages {
             warn_page(
@@ -1821,11 +1886,11 @@ def saslprep(text):
     #[pyo3(signature = (path, *, password = None))]
     fn page_count(py: Python<'_>, path: Source, password: Option<String>) -> PyResult<usize> {
         let password = password_candidates(py, password)?;
-        py.detach(|| {
+        work(py, || {
             let data = path.load()?;
             in_new_thread(move || count_pages(&data, password.as_deref()))
                 .unwrap_or_else(|_| Err(damaged()))
-        })
+        })?
     }
 
     // The pages of a document of `count` pages that `pages`, counted from 1,
@@ -2078,11 +2143,11 @@ def saslprep(text):
     ) -> PyResult<Bound<'py, PyBytes>> {
         let drawing = Drawing::read(scale, dpi, format, quality, gray, alpha, clip, annotations)?;
         let password = password_candidates(py, password)?;
-        let (file, damaged) = py.detach(|| {
+        let (file, damaged) = work(py, || {
             let data = path.load()?;
             in_new_thread(move || draw_one_page(&data, password.as_deref(), page, &drawing))
                 .unwrap_or_else(|_| Err(damaged()))
-        })?;
+        })??;
         if damaged {
             let reason = "the page is damaged, so it was drawn empty";
             warn_page(
@@ -2126,7 +2191,7 @@ def saslprep(text):
         }
         let password = password_candidates(py, password)?;
         let prefix = prefix.to_string();
-        let (paths, damaged) = py.detach(|| {
+        let (paths, damaged) = work(py, || {
             let data = path.load()?;
             if folder.exists() && !folder.is_dir() {
                 return Err(PyValueError::new_err(format!(
@@ -2142,6 +2207,7 @@ def saslprep(text):
                 .min(indexes.len())
                 .max(1);
             let next = std::sync::atomic::AtomicUsize::new(0);
+            let deadline = deadline::current();
             let results: Vec<PyResult<Vec<(usize, PathBuf, bool)>>> = std::thread::scope(|scope| {
                 let handles: Vec<_> = (0..workers)
                     .map(|_| {
@@ -2151,6 +2217,7 @@ def saslprep(text):
                         std::thread::Builder::new()
                             .stack_size(64 << 20)
                             .spawn_scoped(scope, move || {
+                                let _deadline = deadline::enter(deadline);
                                 let mut document = unlocked_document(data, password.as_deref())?;
                                 let mut done = Vec::new();
                                 loop {
@@ -2191,7 +2258,7 @@ def saslprep(text):
                     .collect::<Vec<_>>(),
                 damaged,
             ))
-        })?;
+        })??;
         let reason = "the page is damaged, so it was drawn empty";
         for page in damaged {
             warn_page(
@@ -2248,7 +2315,7 @@ def saslprep(text):
             )));
         }
         let password = password_candidates(py, password)?;
-        let damaged = py.detach(|| {
+        let damaged = work(py, || {
             let data = path.load()?;
             let (saved, damaged) = in_new_thread(move || {
                 rotate_pages(&data, password.as_deref(), pages, degrees, incremental)
@@ -2256,7 +2323,7 @@ def saslprep(text):
             .unwrap_or_else(|_| Err(damaged()))?;
             write_file(&output, &saved)?;
             Ok::<_, PyErr>(damaged)
-        })?;
+        })??;
         warn_damaged(py, &damaged)
     }
 
@@ -2292,7 +2359,7 @@ def saslprep(text):
             ));
         }
         let password = password_candidates(py, password)?;
-        let damaged = py.detach(|| {
+        let damaged = work(py, || {
             let data = path.load()?;
             let (saved, damaged) = in_new_thread(move || {
                 let mut document = unlocked_document(&data, password.as_deref())?;
@@ -2302,7 +2369,7 @@ def saslprep(text):
             .unwrap_or_else(|_| Err(damaged()))?;
             write_file(&output, &saved)?;
             Ok::<_, PyErr>(damaged)
-        })?;
+        })??;
         // A damaged page saved twice is reported once.
         let mut warned = damaged;
         warned.sort_unstable();
@@ -2374,13 +2441,13 @@ def saslprep(text):
             )));
         };
         let password = password_candidates(py, password)?;
-        let (paths, damaged) = py.detach(|| {
+        let (paths, damaged) = work(py, || {
             let data = path.load()?;
             in_new_thread(move || {
                 split_document(&data, password.as_deref(), path.name(), &folder, size)
             })
             .unwrap_or_else(|_| Err(damaged()))
-        })?;
+        })??;
         warn_damaged(py, &damaged)?;
         Ok(paths)
     }
@@ -2453,7 +2520,7 @@ def saslprep(text):
             ));
         }
         let password = password_candidates(py, password)?;
-        let damaged = py.detach(|| {
+        let damaged = work(py, || {
             let files = paths
                 .into_iter()
                 .map(|source| source.load().map(|data| (source.label(), data)))
@@ -2463,7 +2530,7 @@ def saslprep(text):
                     .unwrap_or_else(|_| Err(damaged()))?;
             write_file(&output, &saved)?;
             Ok::<_, PyErr>(damaged)
-        })?;
+        })??;
         warn_damaged(py, &damaged)
     }
 
@@ -2482,7 +2549,7 @@ def saslprep(text):
         let passwords = password_candidates(py, password.clone())?;
         let source_passwords = password_candidates(py, source_password.or(password))?;
         let (label, source_label) = (path.label(), source.label());
-        let damaged = py.detach(|| {
+        let damaged = work(py, || {
             let data = path.load()?;
             let other = source.load()?;
             let (saved, damaged) = in_new_thread(move || {
@@ -2498,7 +2565,7 @@ def saslprep(text):
             .unwrap_or_else(|_| Err(damaged()))?;
             write_file(&output, &saved)?;
             Ok::<_, PyErr>(damaged)
-        })?;
+        })??;
         warn_damaged(py, &damaged)
     }
 
@@ -2764,7 +2831,7 @@ def saslprep(text):
                 ));
             };
             let path: PathBuf = path.extract()?;
-            py.detach(|| write_file(&path, content))
+            work(py, || write_file(&path, content))?
         }
 
         fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
@@ -2804,11 +2871,11 @@ def saslprep(text):
 
     fn navigation(py: Python<'_>, path: Source, password: Option<String>) -> PyResult<Navigation> {
         let password = password_candidates(py, password)?;
-        py.detach(|| {
+        work(py, || {
             let data = path.load()?;
             in_new_thread(move || read_navigation(&data, password.as_deref()))
                 .unwrap_or_else(|_| Err(damaged()))
-        })
+        })?
     }
 
     fn to_bookmarks(found: Vec<ozaru_engine::document::Bookmark>) -> Vec<Bookmark> {
@@ -2925,7 +2992,7 @@ def saslprep(text):
         change: impl FnOnce(&mut Editor<'_, '_>, &[Rectangle]) -> PyResult<()> + Send + 'static,
     ) -> PyResult<()> {
         let password = password_candidates(py, password)?;
-        let damaged = py.detach(|| {
+        let damaged = work(py, || {
             let data = path.load()?;
             let (saved, damaged) = in_new_thread(move || {
                 let mut document = unlocked_document(&data, password.as_deref())?;
@@ -2943,7 +3010,7 @@ def saslprep(text):
             .unwrap_or_else(|_| Err(damaged()))?;
             write_file(&output, &saved)?;
             Ok::<_, PyErr>(damaged)
-        })?;
+        })??;
         warn_damaged(py, &damaged)
     }
 
@@ -3241,7 +3308,7 @@ def saslprep(text):
                 .get_item(0)?
                 .extract::<Option<String>>()?,
         };
-        let contents = py.detach(|| data.load())?;
+        let contents = work(py, || data.load())??;
         let attachment = NewAttachment {
             name,
             filename,
@@ -3480,7 +3547,7 @@ def saslprep(text):
             margin,
             orientation,
         };
-        py.detach(|| {
+        work(py, || {
             let loaded: Vec<Arc<Vec<u8>>> =
                 images.iter().map(Source::load).collect::<PyResult<_>>()?;
             let labels: Vec<String> = images
@@ -3517,7 +3584,7 @@ def saslprep(text):
             })
             .unwrap_or_else(|_| Err(damaged()))?;
             write_file(&output, &saved)
-        })
+        })?
     }
 
     // `True` or `False`, as Python writes them.
@@ -3879,11 +3946,11 @@ def saslprep(text):
         password: Option<String>,
     ) -> PyResult<Vec<Span>> {
         let password = password_candidates(py, password)?;
-        let (pages, failures) = py.detach(|| {
+        let (pages, failures) = work(py, || {
             let data = path.load()?;
             in_new_thread(move || extract_colored_blocks(&data, password.as_deref()))
                 .unwrap_or_else(|_| Err(damaged()))
-        })?;
+        })??;
         for failure in &failures {
             warn(py, failure, "text")?;
         }
@@ -3906,7 +3973,7 @@ def saslprep(text):
         password: Option<String>,
     ) -> PyResult<Vec<Match>> {
         let password = password_candidates(py, password)?;
-        let (found, only, failures) = py.detach(|| {
+        let (found, only, failures) = work(py, || {
             let data = path.load()?;
             in_new_thread(move || {
                 let (found, failures) = extract_page_blocks(&data, password.as_deref())?;
@@ -3916,7 +3983,7 @@ def saslprep(text):
                 Ok((found, only, failures))
             })
             .unwrap_or_else(|_| Err(damaged()))
-        })?;
+        })??;
         for failure in &failures {
             warn(py, failure, "text")?;
         }
@@ -3938,11 +4005,11 @@ def saslprep(text):
     ) -> PyResult<Vec<Table>> {
         let strategy = table_strategy(strategy)?;
         let password = password_candidates(py, password)?;
-        let (tables, failures) = py.detach(|| {
+        let (tables, failures) = work(py, || {
             let data = path.load()?;
             in_new_thread(move || extract_page_tables(&data, password.as_deref(), strategy))
                 .unwrap_or_else(|_| Err(damaged()))
-        })?;
+        })??;
         for failure in &failures {
             warn(py, failure, "text")?;
         }
@@ -4126,11 +4193,11 @@ def saslprep(text):
         password: Option<String>,
     ) -> PyResult<Structure> {
         let password = password_candidates(py, password)?;
-        let (structure, failures) = py.detach(|| {
+        let (structure, failures) = work(py, || {
             let data = path.load()?;
             in_new_thread(move || extract_structure(&data, password.as_deref()))
                 .unwrap_or_else(|_| Err(damaged()))
-        })?;
+        })??;
         for failure in &failures {
             warn(py, failure, "text")?;
         }
@@ -4192,11 +4259,11 @@ def saslprep(text):
     ) -> PyResult<String> {
         let strategy = table_strategy(strategy)?;
         let password = password_candidates(py, password)?;
-        let (pages, failures) = py.detach(|| {
+        let (pages, failures) = work(py, || {
             let data = path.load()?;
             in_new_thread(move || page_markdowns(&data, password.as_deref(), strategy))
                 .unwrap_or_else(|_| Err(damaged()))
-        })?;
+        })??;
         for failure in &failures {
             warn(py, failure, "text")?;
         }
@@ -5664,7 +5731,7 @@ def saslprep(text):
         )>,
     )> {
         let password = password_candidates(py, password)?;
-        py.detach(|| {
+        work(py, || {
             let data = path.load()?;
             in_new_thread(move || {
                 let mut document = unlocked_document(&data, password.as_deref())?;
@@ -5697,7 +5764,7 @@ def saslprep(text):
                 ))
             })
             .unwrap_or_else(|_| Err(damaged()))
-        })
+        })?
     }
 
     /// Save the PDF smaller (the Python function `ozaru.compress` calls this).
@@ -5741,7 +5808,7 @@ def saslprep(text):
             linearize,
         };
         let password = password_candidates(py, password)?;
-        let (counts, damaged) = py.detach(|| {
+        let (counts, damaged) = work(py, || {
             let data = path.load()?;
             let (saved, counts, damaged) = in_new_thread(move || {
                 let mut document = unlocked_document(&data, password.as_deref())?;
@@ -5785,7 +5852,7 @@ def saslprep(text):
             .unwrap_or_else(|_| Err(damaged()))?;
             write_file(&output, &saved)?;
             Ok::<_, PyErr>((counts, damaged))
-        })?;
+        })??;
         warn_damaged(py, &damaged)?;
         Ok(counts)
     }
@@ -5814,7 +5881,7 @@ def saslprep(text):
             password_candidates(py, password_b)?,
         );
         let (label_a, label_b) = (path_a.label(), path_b.label());
-        let (data_a, data_b) = py.detach(|| Ok::<_, PyErr>((path_a.load()?, path_b.load()?)))?;
+        let (data_a, data_b) = work(py, || Ok::<_, PyErr>((path_a.load()?, path_b.load()?)))??;
         type Boxes = Vec<(f64, f64, f64, f64)>;
         type Change = (String, String, Boxes, Boxes);
         type PagePair = (
@@ -5827,7 +5894,7 @@ def saslprep(text):
             Boxes,
         );
         type Pair = (String, Option<String>, Option<String>);
-        let found: (Vec<PagePair>, Vec<Pair>, [Vec<String>; 4], Vec<Pair>) = py.detach(|| {
+        let found: (Vec<PagePair>, Vec<Pair>, [Vec<String>; 4], Vec<Pair>) = work(py, || {
             in_new_thread(move || {
                 let mut a = unlocked_document(&data_a, passwords_a.as_deref())
                     .map_err(|e| in_file(e, &label_a))?;
@@ -5913,7 +5980,7 @@ def saslprep(text):
                     "The comparison failed: a PDF is too damaged",
                 ))
             })
-        })?;
+        })??;
         let (pages, info, [marks_removed, marks_added, files_removed, files_added], fields) = found;
         let result = PyDict::new(py);
         result.set_item("pages", pages)?;
@@ -5946,8 +6013,8 @@ def saslprep(text):
             password_candidates(py, password_b)?,
         );
         let (label_a, label_b) = (path_a.label(), path_b.label());
-        let (data_a, data_b) = py.detach(|| Ok::<_, PyErr>((path_a.load()?, path_b.load()?)))?;
-        py.detach(|| {
+        let (data_a, data_b) = work(py, || Ok::<_, PyErr>((path_a.load()?, path_b.load()?)))??;
+        work(py, || {
             in_new_thread(move || {
                 let draw = |data: &[u8],
                             passwords: Option<&[Vec<u8>]>,
@@ -5988,7 +6055,7 @@ def saslprep(text):
                     "The picture failed: a PDF is too damaged",
                 ))
             })
-        })
+        })?
     }
 
     // A PDF opened once: its bytes and password, and what has been read from it
@@ -6115,11 +6182,11 @@ def saslprep(text):
         fn page_texts(&self, py: Python<'_>) -> PyResult<&Vec<String>> {
             kept(&self.texts, || {
                 let password = password_candidates(py, self.password.clone())?;
-                let (pages, failures) = py.detach(|| {
+                let (pages, failures) = work(py, || {
                     let data = Arc::clone(&self.data);
                     in_new_thread(move || extract_page_texts(&data, password.as_deref()))
                         .unwrap_or_else(|_| Err(damaged()))
-                })?;
+                })??;
                 for failure in &failures {
                     warn(py, failure, "text")?;
                 }
@@ -6131,11 +6198,11 @@ def saslprep(text):
         fn block_pages(&self, py: Python<'_>) -> PyResult<&Vec<PageOfBlocks>> {
             kept(&self.text_blocks, || {
                 let password = password_candidates(py, self.password.clone())?;
-                let (pages, failures) = py.detach(|| {
+                let (pages, failures) = work(py, || {
                     let data = Arc::clone(&self.data);
                     in_new_thread(move || extract_colored_blocks(&data, password.as_deref()))
                         .unwrap_or_else(|_| Err(damaged()))
-                })?;
+                })??;
                 for failure in &failures {
                     warn(py, failure, "text")?;
                 }
@@ -6181,13 +6248,13 @@ def saslprep(text):
         fn markdown_pages(&self, py: Python<'_>) -> PyResult<&Vec<String>> {
             kept(&self.markdowns, || {
                 let password = password_candidates(py, self.password.clone())?;
-                let (pages, failures) = py.detach(|| {
+                let (pages, failures) = work(py, || {
                     let data = Arc::clone(&self.data);
                     in_new_thread(move || {
                         page_markdowns(&data, password.as_deref(), TableStrategy::Both)
                     })
                     .unwrap_or_else(|_| Err(damaged()))
-                })?;
+                })??;
                 for failure in &failures {
                     warn(py, failure, "text")?;
                 }
@@ -6231,7 +6298,7 @@ def saslprep(text):
         #[new]
         #[pyo3(signature = (path, *, password = None))]
         fn new(py: Python<'_>, path: Source, password: Option<String>) -> PyResult<Self> {
-            let data = py.detach(|| path.load())?;
+            let data = work(py, || path.load())??;
             let count = page_count(py, Source::Data(Arc::clone(&data)), password.clone())?;
             Ok(PdfDocument {
                 data,
@@ -6583,7 +6650,7 @@ def saslprep(text):
 
         /// Write the PDF to `output` as it is.
         fn save(&self, py: Python<'_>, output: PathBuf) -> PyResult<()> {
-            py.detach(|| write_file(&output, &self.data))
+            work(py, || write_file(&output, &self.data))?
         }
 
         /// Turn pages clockwise and save the result to `output`.

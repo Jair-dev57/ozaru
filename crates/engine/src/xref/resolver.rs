@@ -4,6 +4,7 @@ use std::sync::Arc;
 use super::{
     ObjectStream, XrefEntry, XrefTable, load_xref, parse_object_stream_data, rebuild_xref,
 };
+use crate::base::deadline;
 use crate::base::{DiagnosticKind, Diagnostics, Error, ErrorKind, Limit, Limits, Result};
 use crate::filters::{Decoded, decode_data};
 use crate::security::{FileKey, StandardSecurity};
@@ -198,6 +199,7 @@ impl<'a> Resolver<'a> {
         data: &[u8],
         offset: usize,
     ) -> Result<Decoded> {
+        deadline::check();
         let (limits, fair) = self.expansion_limits(data.len());
         let decoded = decode_data(dictionary, data, offset, limits)
             .map_err(|error| self.expansion_error(error, limits))?;
@@ -239,6 +241,7 @@ impl<'a> Resolver<'a> {
     /// with the stream: for data whose last filter is decoded elsewhere, as
     /// the filters of images are.
     pub fn decrypted_stream(&mut self, id: ObjectId) -> Result<(Arc<Object>, Vec<u8>)> {
+        deadline::check();
         let object = self.resolve(id)?;
         let offset = self.table.get(id.number).map_or(0, |e| self.offset_of(e));
         let Some(stream) = object.as_stream() else {
@@ -457,6 +460,7 @@ impl<'a> Resolver<'a> {
     }
 
     fn read_object_stream(&mut self, number: u32) -> Result<Arc<ObjectStream>> {
+        deadline::check();
         let offset = self
             .table
             .get(number)
