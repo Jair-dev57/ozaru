@@ -215,3 +215,65 @@ fn annotations_of_the_corpus_are_read_as_pypdf_reads_them() {
         }
     }
 }
+
+#[test]
+fn links_find_their_names_in_a_tree_with_limits() {
+    let link =
+        |name: &str| format!("<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /Dest ({name}) >>");
+    let page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>".to_string();
+    let data = file_with(&[
+        (
+            1,
+            "<< /Type /Catalog /Pages 2 0 R /Names << /Dests 6 0 R >> >>".to_string(),
+        ),
+        (
+            2,
+            "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>".to_string(),
+        ),
+        (
+            3,
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [{} {} {} {} {}] >>",
+                link("apple"),
+                link("pear"),
+                link("kiwi"),
+                link("plum"),
+                link("zucchini")
+            ),
+        ),
+        (4, page.clone()),
+        (5, page),
+        (6, "<< /Kids [7 0 R 8 0 R 9 0 R] >>".to_string()),
+        (
+            7,
+            "<< /Limits [(apple) (fig)] /Names [(apple) [4 0 R /Fit] (fig) [3 0 R /Fit]] >>"
+                .to_string(),
+        ),
+        // The limits of this one leave out its first name.
+        (
+            8,
+            "<< /Limits [(lemon) (pear)] /Names [(kiwi) [3 0 R /Fit] (pear) [5 0 R /Fit]] >>"
+                .to_string(),
+        ),
+        (
+            9,
+            "<< /Limits [1 2] /Names [(plum) [4 0 R /Fit]] >>".to_string(),
+        ),
+    ]);
+    let mut document = Document::open(&data).unwrap();
+    let links: Vec<_> = document
+        .annotations(0)
+        .into_iter()
+        .map(|a| a.link)
+        .collect();
+    assert_eq!(
+        links,
+        [
+            Some(Link::Page(1)),
+            Some(Link::Page(2)),
+            Some(Link::Page(0)),
+            Some(Link::Page(1)),
+            Some(Link::Other),
+        ]
+    );
+}

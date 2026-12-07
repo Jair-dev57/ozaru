@@ -29,6 +29,9 @@
 - `split` is faster on long documents: the check that keeps new objects clear of the numbers a damaged file refers
   to read the whole file again for every part, and is now made once per document. A 142-page file splits into its
   pages in 0.3 s instead of 4 s; the files written are the same.
+- `annotations` and `form_fields` are faster on a document with many links to named destinations: every link read
+  the whole name tree to find its name, and now follows the `/Limits` of the nodes (a tree whose limits are wrong
+  is still read whole). On a 142-page file with 2,958 links, `annotations` takes 0.08 s instead of 0.66 s.
 
 ## 0.14.5
 
