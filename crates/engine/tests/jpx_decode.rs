@@ -72,9 +72,12 @@ fn every_file_decodes_as_openjpeg_decodes_it() {
     assert_eq!(names.len(), 30);
 }
 
-// Found by fuzzing: a box whose long header ends after what holds it.
+// Found by fuzzing: a box whose long header ends after what holds it, and a
+// picture that starts between two samples of a subsampled component.
 #[test]
-fn a_box_header_past_the_end_is_not_read() {
-    let data = std::fs::read("tests/files/jpx/long-box-past-the-end").unwrap();
-    let _ = ozaru_engine::filters::decode_jpx(&data, Default::default());
+fn damaged_files_found_by_fuzzing_dont_panic() {
+    for name in ["long-box-past-the-end", "origin-between-samples"] {
+        let data = std::fs::read(format!("tests/files/jpx/{name}")).unwrap();
+        let _ = ozaru_engine::filters::decode_jpx(&data, Default::default());
+    }
 }

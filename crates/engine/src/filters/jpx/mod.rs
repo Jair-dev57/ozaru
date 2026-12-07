@@ -1007,10 +1007,14 @@ fn assemble(
             if component.dx == 1 && component.dy == 1 && planes[c].len() == width * height {
                 return planes[c].iter().map(|&v| to_whole(v)).collect();
             }
-            let columns: Vec<usize> = (0..width).map(|x| (xo + x) / component.dx - px0).collect();
+            // A picture that starts between two samples of a component takes the
+            // first one before it too, which is the component's first.
+            let columns: Vec<usize> = (0..width)
+                .map(|x| ((xo + x) / component.dx).saturating_sub(px0))
+                .collect();
             let mut out = Vec::with_capacity(width * height);
             for y in 0..height {
-                let row = ((yo + y) / component.dy - py0) * plane_width;
+                let row = ((yo + y) / component.dy).saturating_sub(py0) * plane_width;
                 for &sx in &columns {
                     out.push(to_whole(planes[c].get(row + sx).copied().unwrap_or(0.0)));
                 }
