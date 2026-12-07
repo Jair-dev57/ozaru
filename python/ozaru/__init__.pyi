@@ -14,6 +14,19 @@ def fetch(url: str, *, max_bytes: int = ..., timeout: float = ...) -> bytes:
     given, also one inside your network: check a URL from someone else first."""
     ...
 
+def set_limits(
+    *,
+    timeout: float | None = None,
+    max_image_pixels: int | None = None,
+    max_stream_bytes: int | None = None,
+    max_expansion: int | None = None,
+    max_pages: int | None = None,
+) -> None:
+    """Set the limits of everything ozaru reads after this call, in every thread.
+    What isn't given goes back to its default, so `set_limits()` undoes an
+    earlier call. Past `timeout` seconds a call raises `TimeoutError`."""
+    ...
+
 PageLabelStyle = Literal[
     "decimal", "roman", "roman_lower", "letters", "letters_lower", "D", "R", "r", "A", "a"
 ]

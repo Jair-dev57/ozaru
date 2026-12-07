@@ -7,8 +7,10 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
 
 use super::Loaded;
+use crate::base::deadline;
 use crate::base::{DiagnosticKind, Diagnostics, Error, ErrorKind, Limits};
 use crate::filters::{ImageFilter, decode_data, decode_image_data, deflate_zlib_parallel};
 use crate::syntax::{Dictionary, Name, Object, ObjectId};
@@ -100,6 +102,7 @@ pub(super) fn compress_streams(
         };
         smaller_stream(dictionary, data, options, limits)
     };
+    let deadline = deadline::current();
     let (mut results, large): (Vec<_>, Vec<usize>) = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..threads)
             .map(|_| {
@@ -107,6 +110,10 @@ pub(super) fn compress_streams(
                     let mut done = Vec::new();
                     let mut large = Vec::new();
                     while let Some(&index) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        // The others stop too, and `run` says the time is over.
+                        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+                            break;
+                        }
                         match attempt(index, small) {
                             Ok(Some((dictionary, data, change))) => {
                                 done.push((index, dictionary, data, change));
@@ -129,6 +136,7 @@ pub(super) fn compress_streams(
         (results, large)
     });
     for index in large {
+        deadline::check();
         // Data that grows more than that is as small as it needs to be.
         let size = shared[index].1.as_ref().map_or(0, |data| data.len());
         let alone = Limits {

@@ -1,6 +1,7 @@
 //! Building blocks shared by every part of the engine: errors, diagnostics and
 //! limits.
 
+pub mod deadline;
 mod diagnostics;
 mod error;
 mod limits;

@@ -34,6 +34,31 @@ a cloud's metadata service): if the URL comes from someone else, check it before
 It raises `ValueError` for another kind of URL, also one a server redirects to, and `OSError` if the server
 can't be reached or answers with an error.
 
+## `set_limits`
+
+```python
+ozaru.set_limits(*, timeout=None, max_image_pixels=None, max_stream_bytes=None, max_expansion=None, max_pages=None)
+```
+
+Sets the limits of everything ozaru reads after this call. They are for the whole process, every thread of it. What
+isn't given goes back to its default, so `ozaru.set_limits()` undoes an earlier call. A server that reads files
+from strangers may call it once when it starts:
+
+```python
+ozaru.set_limits(timeout=10, max_image_pixels=30_000_000, max_pages=2000)
+```
+
+| Argument | Meaning | Default |
+|---|---|---|
+| `timeout` | Seconds each call has. Past them it raises `TimeoutError` and writes no PDF; of `render_pages`, `split` and other calls that write several files, those already written stay. | no limit |
+| `max_image_pixels` | Pixels of an image of a PDF; a larger one is left out. | 150,000,000 |
+| `max_stream_bytes` | Bytes one stream can decode to, and the size of a drawn page. | 268,435,456 |
+| `max_expansion` | Bytes the streams of a document can decode to beyond a hundred times their size, all together. | 1,073,741,824 |
+| `max_pages` | Pages of a document; one with more can't be opened. | 1,000,000 |
+
+These limits don't cap the memory of the process: for that, use what your system has (a container's limit,
+`ulimit`). The time of `fetch` has its own argument.
+
 ## `extract_text`
 
 ```python

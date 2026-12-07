@@ -10,6 +10,7 @@ use super::path::{Path, flatten};
 use super::raster::{FillRule, IRect, Mask, fill_contours, rect_mask};
 use super::shading::{Shading, paint_shading, read_shading};
 use super::stroke::{StrokeStyle, stroke_contours};
+use crate::base::deadline;
 use crate::base::{Error, ErrorKind, Limit, Limits, Result};
 use crate::content::{
     ClipNode, Interpreter, Matrix, PageContent, PaintItem, PaintState, PatternRef, SoftMask,
@@ -313,6 +314,7 @@ impl Painter {
     ) {
         let mut next = start;
         while next < end {
+            deadline::check();
             let item = content.order[next];
             next += 1;
             match item {

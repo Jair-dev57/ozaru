@@ -1,9 +1,11 @@
 //! Cleaning the content of pages and forms: see [`Editor::clean_content`].
 
 use std::collections::HashSet;
+use std::panic::resume_unwind;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::Editor;
+use crate::base::deadline;
 use crate::base::{Limits, Result};
 use crate::syntax::{Dictionary, Name, Object, ObjectId};
 use crate::writer::clean::{CleanReport, UsedNames, clean_content};
@@ -300,25 +302,30 @@ pub(crate) fn parallel_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + 
     let threads = std::thread::available_parallelism()
         .map_or(1, |n| n.get())
         .min(items.len().max(1));
+    let deadline = deadline::current();
+    let (next, f) = (&next, &f);
     let mut results: Vec<(usize, R)> = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..threads)
             .map(|_| {
-                scope.spawn(|| {
-                    let mut done = Vec::new();
-                    loop {
-                        let index = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(item) = items.get(index) else {
-                            break;
-                        };
-                        done.push((index, f(item)));
-                    }
-                    done
+                scope.spawn(move || {
+                    deadline::within(deadline, || {
+                        let mut done = Vec::new();
+                        loop {
+                            deadline::check();
+                            let index = next.fetch_add(1, Ordering::Relaxed);
+                            let Some(item) = items.get(index) else {
+                                break;
+                            };
+                            done.push((index, f(item)));
+                        }
+                        done
+                    })
                 })
             })
             .collect();
         workers
             .into_iter()
-            .flat_map(|worker| worker.join().expect("a cleaning thread doesn't panic"))
+            .flat_map(|worker| worker.join().unwrap_or_else(|panic| resume_unwind(panic)))
             .collect()
     });
     results.sort_by_key(|(index, _)| *index);
