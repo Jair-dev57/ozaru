@@ -24,6 +24,8 @@
 - Fixed: `ozaru attachments -o` failed with an attachment named `..`, replaced files of the folder that had the name
   of an attachment, and could make hidden files. It saves with safe names now, as `notes-2.txt` if `notes.txt` is
   there, and prints the names without the control characters of a PDF.
+- Fixed: a bookmark that names its destination, as the ones LaTeX writes do, had no `page`. `bookmarks` looks the
+  name up now, as the links of a page already did.
 
 ## 0.14.5
 

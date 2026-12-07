@@ -67,7 +67,7 @@ pub fn read_outlines(
         if let Some(child) = children.filter(|_| level < MAX_DEPTH) {
             pending.push((child, level + 1));
         }
-        let (page, uri) = match read_link(resolver, item, pages, &Dictionary::new()) {
+        let (page, uri) = match read_link(resolver, item, pages, catalog) {
             Some(Link::Page(page)) => (Some(page), None),
             Some(Link::Uri(uri)) => (None, Some(uri)),
             _ => (None, None),
