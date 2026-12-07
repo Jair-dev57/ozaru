@@ -19,6 +19,11 @@
 - New `ozaru.set_limits(timeout=..., max_image_pixels=..., max_stream_bytes=..., max_expansion=..., max_pages=...)`:
   the limits of everything ozaru reads, to make them stricter on a server or larger for huge files. Past `timeout`
   seconds a call raises `TimeoutError`.
+- New `Attachment.safe_name`: a name to save an attachment with, as the ones in a PDF can be paths, hidden files or
+  names that a system keeps for itself.
+- Fixed: `ozaru attachments -o` failed with an attachment named `..`, replaced files of the folder that had the name
+  of an attachment, and could make hidden files. It saves with safe names now, as `notes-2.txt` if `notes.txt` is
+  there, and prints the names without the control characters of a PDF.
 
 ## 0.14.5
 

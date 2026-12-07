@@ -974,11 +974,13 @@ ozaru.attachments(path: PdfSource, *, password: str | None = None) -> list[ozaru
 
 Returns the files attached to the PDF. An `Attachment` has `name`, `filename`, `description`,
 `mime_type`, `size` (as the PDF says it), `creation_date`, `modification_date` and `data` (the
-contents, `None` if they can't be read), and `save(path)` writes it to a file.
+contents, `None` if they can't be read), `safe_name`, and `save(path)` writes it to a file.
 
 !!! warning "Don't trust the file name"
-    `filename` comes from the PDF and can be anything, such as `../../file`. Use only its last
-    part, or a name of your own, when you save a file. `ozaru attachments -o` does.
+    `name` and `filename` come from the PDF and can be anything, such as `../../file`. Save a file
+    with `safe_name`, or a name of your own: `attachment.save(folder / attachment.safe_name)`.
+    `safe_name` is never a path, a hidden file or a name Windows keeps for itself, but two
+    attachments can have the same one, and `save` replaces what is there.
 
 ## Writing the information, bookmarks, labels, attachments and pages
 

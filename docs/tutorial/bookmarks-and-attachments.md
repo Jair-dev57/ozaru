@@ -22,8 +22,9 @@ With a `Document` they are `pdf.bookmarks`, `pdf.page_labels`, `pdf.attachments`
 page, `page.label`.
 
 !!! warning "Don't trust the file name of an attachment"
-    The name comes from the PDF, so it can be `../../etc/passwd`. Save the file under a name
-    you choose, or use only the last part of its name. From the terminal,
-    `uvx ozaru attachments book.pdf -o folder` does that.
+    The name comes from the PDF, so it can be `../../etc/passwd` or `.bashrc`. Save the file
+    under a name you choose, or with `safe_name`: `attachment.save(folder / attachment.safe_name)`.
+    From the terminal, `uvx ozaru attachments book.pdf -o folder` does that, and doesn't
+    replace the files of the folder.
 
 Next: [read page by page](read-page-by-page.md).

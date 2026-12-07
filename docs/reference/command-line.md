@@ -37,7 +37,7 @@ Every command takes `-p PASSWORD` for protected PDFs.
 | `markdown FILE [--page-markers] [--strategy lines\|text\|both]` | the document as Markdown |
 | `bookmarks FILE [--json]` | the bookmarks, indented by level, with their pages |
 | `labels FILE` | the label of each page (`i`, `ii`, `1`, `A-1`...) |
-| `attachments FILE [-o FOLDER]` | lists the attached files, or saves them to a folder |
+| `attachments FILE [-o FOLDER]` | lists the attached files, or saves them to a folder, without replacing the files there |
 | `images FILE [-o FOLDER]` | saves the images to a folder (`images` by default) |
 | `render FILE PAGE -o OUT.png [--format png\|jpeg\|bmp\|pnm\|tiff] [--scale 2 \| --dpi 300] [--quality 85] [--gray] [--alpha] [--clip X0 Y0 X1 Y1] [--no-annotations]` | draws a page as a picture, in the format of the extension of OUT unless `--format`; `-o -` writes to the standard output |
 | `render-pages FILE -o FOLDER [--pages 1,3-5] [--prefix page] [--format ...] [--dpi ...] [--gray] [--alpha]` | draws pages as files `page-1.png`... in a folder, several at once |
