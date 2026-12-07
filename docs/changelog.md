@@ -37,7 +37,7 @@
   sections had almost no headings. In a size larger than the body text it is a heading now; a number alone, a
   bullet, numbered lines one under another and a numbered line at the size of the text are still items of a list.
 - Fixed: reading a damaged JPEG 2000 image could fail with an internal error, when one of its boxes said it had a
-  long header that didn't fit.
+  long header that didn't fit, or when it started between two samples of a component at a lower resolution.
 
 ## 0.14.5
 
