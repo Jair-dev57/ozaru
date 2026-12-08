@@ -26,7 +26,7 @@ as a normal space.
 
 ## Protect a PDF
 
-`ozaru.encrypt` saves a copy of a PDF protected with passwords, using AES-256:
+`ozaru.encrypt` saves a copy of a PDF protected with passwords, with AES-256:
 
 ```python
 import ozaru
@@ -53,8 +53,35 @@ names, or `None` if it isn't protected.
 
 `encrypt_metadata=False` leaves the XMP metadata readable, as some archives need.
 To protect a PDF that already has a password, pass it as `password`; the new passwords
-replace the old ones. The result is a PDF 2.0 file written whole: ozaru can't add
-to an encrypted file with `incremental=True`.
+replace the old ones. The result is written whole: ozaru can't add to an encrypted
+file with `incremental=True`.
+
+## For old readers
+
+AES-256 is part of PDF 2.0, and some old viewers, printers and programs can't open
+it. `algorithm` writes an older kind of encryption:
+
+```python
+import ozaru
+
+ozaru.encrypt("report.pdf", "protected.pdf", user_password="open sesame", algorithm="aes-128")
+```
+
+| `algorithm` | File | When |
+|---|---|---|
+| `aes-256` | PDF 2.0 | Always, unless a reader can't open it. |
+| `aes-128` | PDF 1.6 or later | Readers from Acrobat 7 (2005). |
+| `rc4-128` | PDF 1.4 or later | Only for readers that have nothing else. |
+
+!!! warning
+    RC4 is broken: don't count on `rc4-128` to keep anything secret.
+
+The passwords of `aes-128` and `rc4-128` can only have the characters of Western
+European languages (those of PDFDocEncoding), and only their first 32 count; ozaru
+raises `ValueError` for others. With `aes-256` any character works.
+Some programs encode the accented letters of an old password differently and then
+can't open the file with it: use only unaccented letters, digits and punctuation
+if you don't know which program will open it.
 
 ## When the password is missing or wrong
 

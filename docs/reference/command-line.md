@@ -67,7 +67,7 @@ Every command takes `-p PASSWORD` for protected PDFs.
 | `delete-annotations FILE -o OUT.pdf [--pages 1,2] [--subtype Highlight] [--author NAME] [--contains TEXT]` | removes the annotations that match (all, if none given) |
 | `add-image FILE PAGE X Y IMAGE -o OUT.pdf [--width 80] [--height 60] [--opacity 1] [--rotation 0]` | puts a picture (JPEG, PNG, BMP, GIF, TIFF, JPEG 2000) on a page, its top left corner at a position |
 | `add-text FILE PAGE X Y TEXT -o OUT.pdf [--size 12] [--color black] [--font NAME] [--rotation 0]` | writes a text at a position measured from the top left of the page |
-| `encrypt FILE -o OUT.pdf --user-password SECRET [--owner-password OTHER]` | protects it with AES-256 |
+| `encrypt FILE -o OUT.pdf --user-password SECRET [--owner-password OTHER] [--algorithm aes-256]` | protects it with AES-256, or `aes-128` or `rc4-128` for old readers |
 | `fill FILE name=value... -o OUT.pdf` | fills fields; `true` and `false` for check boxes |
 
 A problem is a line starting with `ozaru:` on the standard error and the exit code 1; wrong

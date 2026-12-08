@@ -1300,6 +1300,48 @@ def test_encrypt_can_start_from_a_protected_pdf(tmp_path):
         ozaru.encrypt(first, tmp_path / "c.pdf")
 
 
+@pytest.mark.parametrize("algorithm", ["aes-128", "rc4-128"])
+def test_encrypt_with_the_old_algorithms(tmp_path, algorithm):
+    out = tmp_path / "protected.pdf"
+    ozaru.encrypt(
+        REPORT,
+        out,
+        user_password="año €",
+        owner_password="dueño",
+        permissions=["print"],
+        algorithm=algorithm,
+    )
+
+    for password in ("año €", "an\u0303o €", "dueño"):
+        assert ozaru.permissions(out, password=password) == ["print"]
+        assert "Registration" in ozaru.extract_text(out, password=password)
+    with pytest.raises(ozaru.PasswordError):
+        ozaru.extract_text(out, password="wrong")
+    assert not out.read_bytes().startswith(b"%PDF-2.0")
+
+
+@pytest.mark.parametrize("algorithm", ["aes-128", "rc4-128"])
+def test_encrypt_refuses_a_password_the_old_algorithms_cant_hold(tmp_path, algorithm):
+    out = tmp_path / "out.pdf"
+    with pytest.raises(ValueError, match="aes-256"):
+        ozaru.encrypt(REPORT, out, user_password="clave 🔑", algorithm=algorithm)
+    assert not out.exists()
+
+
+def test_encrypt_refuses_an_unknown_algorithm(tmp_path):
+    out = tmp_path / "out.pdf"
+    with pytest.raises(ValueError, match="isn't an algorithm"):
+        ozaru.encrypt(REPORT, out, user_password="a", algorithm="des")
+    assert not out.exists()
+
+
+def test_encrypt_from_an_open_document_takes_the_algorithm(tmp_path):
+    out = tmp_path / "out.pdf"
+    ozaru.open(REPORT).encrypt(out, user_password="a", algorithm="rc4-128")
+    assert out.read_bytes().startswith(b"%PDF-1.")
+    assert "Registration" in ozaru.extract_text(out, password="a")
+
+
 def test_encrypt_refuses_unknown_permissions_and_makes_no_file(tmp_path):
     out = tmp_path / "out.pdf"
     with pytest.raises(ValueError, match='"fly" isn\'t a permission'):
