@@ -74,6 +74,7 @@ nav:
       - Read the annotations: tutorial/read-annotations.md
       - Read and fill forms: tutorial/fill-forms.md
       - Protected PDFs: tutorial/protected-pdfs.md
+      - Read digital signatures: tutorial/read-signatures.md
       - Open a document once: tutorial/open-a-document.md
       - Search, tables and Markdown: tutorial/search-tables-and-markdown.md
       - Bookmarks and attachments: tutorial/bookmarks-and-attachments.md

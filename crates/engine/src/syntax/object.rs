@@ -311,6 +311,11 @@ impl Dictionary {
         self.entries.iter().map(|(name, value)| (name, value))
     }
 
+    /// The entries, to change the values in place, in the order of their keys.
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (&Name, &mut Object)> {
+        self.entries.iter_mut().map(|(name, value)| (&*name, value))
+    }
+
     /// The values, to change them in place, in the order of their keys.
     pub fn values_mut(&mut self) -> impl Iterator<Item = &mut Object> {
         self.entries.iter_mut().map(|(_, value)| value)

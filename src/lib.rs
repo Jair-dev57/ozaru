@@ -34,6 +34,10 @@ mod ozaru {
     use ozaru_engine::render::{
         PictureFormat, PictureOptions, RenderOptions, render_page as draw_page,
     };
+    use ozaru_engine::signatures::{
+        Certificate as EngineCertificate, Name as CertificateName, Signature as EngineSignature,
+        read_signatures,
+    };
     use ozaru_engine::text::{
         PageProblem, RegionKind, TableStrategy, TextBlock, document_blocks,
         document_blocks_colored, document_markdown, document_structure, document_tables,
@@ -2877,6 +2881,212 @@ def saslprep(text):
             safe.insert(0, '_');
         }
         safe
+    }
+
+    /// A certificate carried by a signature, as it says: nothing is verified.
+    #[pyclass(frozen, module = "ozaru")]
+    struct Certificate {
+        /// Whom it names: the common name, or else the organization or email.
+        #[pyo3(get)]
+        name: Option<String>,
+        /// The attributes of its subject, such as `CN`, `O` and `C`.
+        #[pyo3(get)]
+        subject: HashMap<String, String>,
+        /// Who issued it.
+        #[pyo3(get)]
+        issuer_name: Option<String>,
+        #[pyo3(get)]
+        issuer: HashMap<String, String>,
+        /// In hexadecimal.
+        #[pyo3(get)]
+        serial_number: String,
+        #[pyo3(get)]
+        not_before: Option<Py<PyAny>>,
+        #[pyo3(get)]
+        not_after: Option<Py<PyAny>>,
+        /// The kind of its public key, such as `RSA 2048`.
+        #[pyo3(get)]
+        key: String,
+        encoded: Vec<u8>,
+    }
+
+    #[pymethods]
+    impl Certificate {
+        /// The certificate as it is encoded (DER).
+        #[getter]
+        fn der<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+            PyBytes::new(py, &self.encoded)
+        }
+
+        fn __repr__(&self) -> String {
+            format!(
+                "Certificate(name={:?}, issuer_name={:?})",
+                self.name.as_deref().unwrap_or(""),
+                self.issuer_name.as_deref().unwrap_or("")
+            )
+        }
+    }
+
+    /// A digital signature of a PDF, as the file says: nothing is verified.
+    #[pyclass(frozen, module = "ozaru")]
+    struct Signature {
+        /// The name of its form field.
+        #[pyo3(get)]
+        field: String,
+        /// The page that shows it, from 1.
+        #[pyo3(get)]
+        page: Option<usize>,
+        /// Who signed: the name in the certificate, or else the one the
+        /// signing program wrote.
+        #[pyo3(get)]
+        signer: Option<String>,
+        #[pyo3(get)]
+        reason: Option<String>,
+        #[pyo3(get)]
+        location: Option<String>,
+        #[pyo3(get)]
+        contact: Option<String>,
+        /// When the signer's computer says it was signed.
+        #[pyo3(get)]
+        date: Option<Py<PyAny>>,
+        /// Whether it carries the time stamp of an authority.
+        #[pyo3(get)]
+        timestamped: bool,
+        /// The time that authority gives.
+        #[pyo3(get)]
+        timestamp: Option<Py<PyAny>>,
+        /// Whether it is a time stamp of the document, not a signature.
+        #[pyo3(get)]
+        is_document_timestamp: bool,
+        /// For a certification, what may still change: `no_changes`, `forms`
+        /// or `annotations`.
+        #[pyo3(get)]
+        certification: Option<&'static str>,
+        /// Whether it covers the whole file. If not, the file changed after
+        /// signing.
+        #[pyo3(get)]
+        covers_whole_file: bool,
+        /// How many bytes of the file it covers.
+        #[pyo3(get)]
+        signed_length: Option<usize>,
+        /// The format, such as `adbe.pkcs7.detached`.
+        #[pyo3(get)]
+        format: String,
+        /// The hash used, such as `SHA-256`.
+        #[pyo3(get)]
+        digest: Option<String>,
+        /// The signer's certificate.
+        #[pyo3(get)]
+        certificate: Option<Py<Certificate>>,
+        all: Vec<Py<Certificate>>,
+    }
+
+    #[pymethods]
+    impl Signature {
+        /// Every certificate the signature carries.
+        #[getter]
+        fn certificates(&self, py: Python<'_>) -> Vec<Py<Certificate>> {
+            self.all.iter().map(|c| c.clone_ref(py)).collect()
+        }
+
+        fn __repr__(&self) -> String {
+            format!(
+                "Signature(field={:?}, signer={:?}, covers_whole_file={})",
+                self.field,
+                self.signer.as_deref().unwrap_or(""),
+                if self.covers_whole_file {
+                    "True"
+                } else {
+                    "False"
+                }
+            )
+        }
+    }
+
+    fn to_certificate(py: Python<'_>, found: &EngineCertificate) -> PyResult<Py<Certificate>> {
+        let attributes = |name: &CertificateName| name.attributes.iter().cloned().collect();
+        let date = |date: Option<Date>| date.map(|date| to_datetime(py, date)).transpose();
+        Py::new(
+            py,
+            Certificate {
+                name: found.subject.common_name().map(str::to_string),
+                subject: attributes(&found.subject),
+                issuer_name: found.issuer.common_name().map(str::to_string),
+                issuer: attributes(&found.issuer),
+                serial_number: found.serial.iter().map(|b| format!("{b:02x}")).collect(),
+                not_before: date(found.not_before)?,
+                not_after: date(found.not_after)?,
+                key: found.key.clone(),
+                encoded: found.der.clone(),
+            },
+        )
+    }
+
+    fn to_signature(py: Python<'_>, found: EngineSignature) -> PyResult<Signature> {
+        let date = |date: Option<Date>| date.map(|date| to_datetime(py, date)).transpose();
+        let all = found
+            .certificates
+            .iter()
+            .map(|certificate| to_certificate(py, certificate))
+            .collect::<PyResult<Vec<_>>>()?;
+        let signer = found
+            .signer_certificate()
+            .and_then(|certificate| certificate.subject.common_name())
+            .map(str::to_string)
+            .or_else(|| found.name.clone());
+        Ok(Signature {
+            signer,
+            certificate: found
+                .signer
+                .and_then(|index| all.get(index))
+                .map(|certificate| certificate.clone_ref(py)),
+            all,
+            date: date(found.date.or(found.signing_time))?,
+            timestamp: date(found.timestamp)?,
+            timestamped: found.timestamped,
+            is_document_timestamp: found.is_document_timestamp,
+            certification: found.certification.map(|level| match level {
+                1 => "no_changes",
+                3 => "annotations",
+                _ => "forms",
+            }),
+            covers_whole_file: found.covers_whole_file,
+            signed_length: found.signed_length,
+            format: found.subfilter,
+            digest: found.digest,
+            field: found.field,
+            page: found.page.map(|page| page + 1),
+            reason: found.reason,
+            location: found.location,
+            contact: found.contact,
+        })
+    }
+
+    /// Return the digital signatures of the PDF, in the order they were made.
+    /// Empty if it isn't signed.
+    ///
+    /// Nothing is verified: this is what the file says. A signature listed here
+    /// may be forged, and its certificate made by anyone.
+    #[pyfunction]
+    #[pyo3(signature = (path, *, password = None))]
+    fn signatures(
+        py: Python<'_>,
+        path: Source,
+        password: Option<String>,
+    ) -> PyResult<Vec<Signature>> {
+        let password = password_candidates(py, password)?;
+        let found = work(py, || {
+            let data = path.load()?;
+            in_new_thread(move || {
+                let mut document = unlocked_document(&data, password.as_deref())?;
+                Ok(read_signatures(&mut document))
+            })
+            .unwrap_or_else(|_| Err(damaged()))
+        })??;
+        found
+            .into_iter()
+            .map(|signature| to_signature(py, signature))
+            .collect()
     }
 
     /// A file attached to the PDF.
@@ -6610,6 +6820,15 @@ def saslprep(text):
         #[pyo3(signature = (*, strategy = "both"))]
         fn find_tables(&self, py: Python<'_>, strategy: &str) -> PyResult<Vec<Table>> {
             extract_tables(py, self.source(), strategy, self.password.clone())
+        }
+
+        /// The digital signatures, unverified.
+        #[getter]
+        fn signatures(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+            Ok(signatures(py, self.source(), self.password.clone())?
+                .into_pyobject(py)?
+                .into_any()
+                .unbind())
         }
 
         /// The fields of the form.

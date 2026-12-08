@@ -1,0 +1,181 @@
+//! X.509 certificates (RFC 5280): who they name, who issued them and when they
+//! are valid. Nothing is verified here.
+
+use super::asn1::{self, Value, context};
+use crate::document::Date;
+
+// The most attributes read of a name.
+const MAX_ATTRIBUTES: usize = 100;
+
+/// The name of a person or organization in a certificate: its attributes in the
+/// order written, each as a short name, such as `CN` or `O`, or the object
+/// identifier of one without it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Name {
+    pub attributes: Vec<(String, String)>,
+}
+
+impl Name {
+    /// The value of the last attribute called `key`.
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.attributes
+            .iter()
+            .rev()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value.as_str())
+    }
+
+    /// What the name is best called by: its common name, or else its
+    /// organization or email address.
+    pub fn common_name(&self) -> Option<&str> {
+        ["CN", "O", "emailAddress"]
+            .iter()
+            .find_map(|key| self.get(key))
+    }
+
+    fn read(value: Value<'_>) -> Self {
+        let attributes = value
+            .children()
+            .flat_map(|set| set.children())
+            .take(MAX_ATTRIBUTES)
+            .filter_map(|pair| {
+                let mut parts = pair.children();
+                let kind = parts.next()?.oid()?;
+                let text = parts.next()?.text()?;
+                let kind = match kind.as_str() {
+                    "2.5.4.3" => "CN",
+                    "2.5.4.4" => "SN",
+                    "2.5.4.5" => "serialNumber",
+                    "2.5.4.6" => "C",
+                    "2.5.4.7" => "L",
+                    "2.5.4.8" => "ST",
+                    "2.5.4.9" => "street",
+                    "2.5.4.10" => "O",
+                    "2.5.4.11" => "OU",
+                    "2.5.4.12" => "title",
+                    "2.5.4.42" => "GN",
+                    "2.5.4.97" => "organizationIdentifier",
+                    "1.2.840.113549.1.9.1" => "emailAddress",
+                    "0.9.2342.19200300.100.1.1" => "UID",
+                    "0.9.2342.19200300.100.1.25" => "DC",
+                    _ => return Some((kind, text)),
+                };
+                Some((kind.to_string(), text))
+            })
+            .collect();
+        Self { attributes }
+    }
+}
+
+/// A certificate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Certificate {
+    pub subject: Name,
+    pub issuer: Name,
+    /// The serial number the issuer gave it, as bytes, most significant first.
+    pub serial: Vec<u8>,
+    pub not_before: Option<Date>,
+    pub not_after: Option<Date>,
+    /// The kind of its public key, such as `RSA 2048` or `ECDSA P-256`.
+    pub key: String,
+    /// The certificate as it is encoded.
+    pub der: Vec<u8>,
+    // What a signature may name it by, besides the issuer and the serial.
+    pub(super) issuer_der: Vec<u8>,
+    pub(super) key_identifier: Option<Vec<u8>>,
+}
+
+impl Certificate {
+    /// Reads a certificate in DER, `None` if it isn't one.
+    pub fn read(der: &[u8]) -> Option<Self> {
+        let (certificate, _) = asn1::read(der)?;
+        Self::from_value(certificate)
+    }
+
+    pub(super) fn from_value(certificate: Value<'_>) -> Option<Self> {
+        if certificate.tag != asn1::SEQUENCE {
+            return None;
+        }
+        let body = certificate.children().next()?;
+        let mut parts = body.children().peekable();
+        // The version, left out by version 1.
+        parts.next_if(|part| part.tag == context(0));
+        let serial = parts.next().filter(|part| part.tag == asn1::INTEGER)?;
+        let _signature_algorithm = parts.next()?;
+        let issuer = parts.next()?;
+        let mut validity = parts.next()?.children();
+        let not_before = validity.next().and_then(|time| time.time());
+        let not_after = validity.next().and_then(|time| time.time());
+        let subject = parts.next()?;
+        let key = key_kind(parts.next()?);
+        let key_identifier = parts
+            .find(|part| part.tag == context(3))
+            .and_then(subject_key_identifier);
+        // The leading zero that keeps a positive integer positive isn't part
+        // of the number.
+        let serial = match serial.content {
+            [0, rest @ ..] if !rest.is_empty() => rest,
+            all => all,
+        };
+        Some(Self {
+            subject: Name::read(subject),
+            issuer: Name::read(issuer),
+            serial: serial.to_vec(),
+            not_before,
+            not_after,
+            key,
+            der: certificate.raw.to_vec(),
+            issuer_der: issuer.raw.to_vec(),
+            key_identifier,
+        })
+    }
+}
+
+// What a SubjectPublicKeyInfo holds.
+fn key_kind(info: Value<'_>) -> String {
+    let mut parts = info.children();
+    let mut algorithm = parts.next().map(|a| a.children()).into_iter().flatten();
+    let kind = algorithm.next().and_then(|oid| oid.oid());
+    let parameter = algorithm.next().and_then(|oid| oid.oid());
+    match kind.as_deref() {
+        Some("1.2.840.113549.1.1.1" | "1.2.840.113549.1.1.10") => {
+            match parts.next().and_then(modulus_bits) {
+                Some(bits) => format!("RSA {bits}"),
+                None => "RSA".to_string(),
+            }
+        }
+        Some("1.2.840.10045.2.1") => match parameter.as_deref() {
+            Some("1.2.840.10045.3.1.7") => "ECDSA P-256".to_string(),
+            Some("1.3.132.0.34") => "ECDSA P-384".to_string(),
+            Some("1.3.132.0.35") => "ECDSA P-521".to_string(),
+            _ => "ECDSA".to_string(),
+        },
+        Some("1.3.101.112") => "Ed25519".to_string(),
+        Some("1.3.101.113") => "Ed448".to_string(),
+        Some("1.2.840.10040.4.1") => "DSA".to_string(),
+        Some(other) => other.to_string(),
+        None => "unknown".to_string(),
+    }
+}
+
+// The bits of the modulus of an RSA key, in the bit string of its info.
+fn modulus_bits(bits: Value<'_>) -> Option<usize> {
+    let (key, _) = asn1::read(bits.content.get(1..)?)?;
+    let modulus = key.children().next()?.content;
+    let start = modulus.iter().position(|&byte| byte != 0)?;
+    let leading = modulus[start].leading_zeros() as usize;
+    Some((modulus.len() - start) * 8 - leading)
+}
+
+fn subject_key_identifier(extensions: Value<'_>) -> Option<Vec<u8>> {
+    let list = extensions.children().next()?;
+    list.children().take(MAX_ATTRIBUTES).find_map(|extension| {
+        let mut parts = extension.children();
+        if parts.next()?.oid()? != "2.5.29.14" {
+            return None;
+        }
+        let value = parts.find(|part| part.tag != asn1::BOOLEAN)?.octets();
+        let (identifier, _) = asn1::read(&value)?;
+        Some(identifier.content.to_vec())
+    })
+}

@@ -105,4 +105,4 @@ Many protected PDFs only encrypt their text, not the list of their pages, so
 `page_count` and `page_info` usually work without the password. `extract_text`
 and `metadata` always need it, since the text and the metadata are encrypted.
 
-Next: [read page by page](read-page-by-page.md).
+Next: [read digital signatures](read-signatures.md).

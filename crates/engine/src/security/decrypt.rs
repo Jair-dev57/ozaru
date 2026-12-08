@@ -74,7 +74,16 @@ impl StandardSecurity {
                     string.set_bytes(plain);
                 }
                 Object::Array(items) => pending.extend(items.iter_mut()),
-                Object::Dictionary(dictionary) => pending.extend(dictionary.values_mut()),
+                Object::Dictionary(dictionary) => {
+                    // The signature of a signature dictionary is never
+                    // encrypted (section 7.6.2).
+                    let signature = dictionary.contains_key("ByteRange");
+                    let values = dictionary
+                        .iter_mut()
+                        .filter(|(name, _)| !signature || name.as_bytes() != b"Contents")
+                        .map(|(_, value)| value);
+                    pending.extend(values);
+                }
                 Object::Stream(stream) => pending.extend(stream.dictionary_mut().values_mut()),
                 _ => {}
             }
