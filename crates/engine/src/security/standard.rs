@@ -59,7 +59,7 @@ pub enum CryptMethod {
 
 /// The key that decrypts a file, derived from a correct password.
 #[derive(Clone, PartialEq, Eq)]
-pub struct FileKey(Vec<u8>);
+pub struct FileKey(pub(crate) Vec<u8>);
 
 impl FileKey {
     pub fn as_bytes(&self) -> &[u8] {
@@ -329,6 +329,53 @@ impl StandardSecurity {
     }
 }
 
+/// What a file saved with revision 3 or 4 holds for its passwords: the file
+/// key, `/O` and `/U` (algorithms 2, 3 and 5). The passwords are bytes in
+/// PDFDocEncoding; only their first 32 count. Without an owner password, the
+/// user password takes its place.
+pub(crate) fn legacy_entries(
+    revision: u8,
+    user_password: &[u8],
+    owner_password: &[u8],
+    permissions: u32,
+    file_id: &[u8],
+    encrypt_metadata: bool,
+) -> (FileKey, Vec<u8>, Vec<u8>) {
+    let owner_password = if owner_password.is_empty() {
+        user_password
+    } else {
+        owner_password
+    };
+    let mut digest = Md5::digest(&padded(owner_password));
+    for _ in 0..50 {
+        digest = Md5::digest(&digest);
+    }
+    let owner = (0..=19u8).fold(padded(user_password).to_vec(), |value, round| {
+        let round_key: Vec<u8> = digest.iter().map(|byte| byte ^ round).collect();
+        rc4(&round_key, &value)
+    });
+
+    let mut security = StandardSecurity {
+        version: if revision >= 4 { 4 } else { 2 },
+        revision,
+        key_length: 16,
+        stream_method: CryptMethod::Identity,
+        string_method: CryptMethod::Identity,
+        owner,
+        user: Vec::new(),
+        user_key: Vec::new(),
+        owner_key: Vec::new(),
+        permissions,
+        encrypt_metadata,
+        file_id: file_id.to_vec(),
+    };
+    let key = security.file_key(user_password);
+    // The 16 bytes after the hash are arbitrary.
+    security.user = security.user_entry(&key);
+    security.user.extend_from_slice(&PADDING[..16]);
+    (FileKey(key), security.owner, security.user)
+}
+
 // The method of the crypt filter named by `key` (/StmF or /StrF) from version 4 on:
 // /Identity by default, or an entry of /CF with its /CFM.
 fn crypt_filter(encrypt: &Dictionary, key: &str, offset: usize) -> Result<CryptMethod> {
@@ -368,7 +415,7 @@ fn padded(password: &[u8]) -> [u8; 32] {
     padded
 }
 
-pub(super) fn rc4(key: &[u8], data: &[u8]) -> Vec<u8> {
+pub(crate) fn rc4(key: &[u8], data: &[u8]) -> Vec<u8> {
     let mut output = data.to_vec();
     Rc4::new(key).apply(&mut output);
     output

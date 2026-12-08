@@ -54,6 +54,17 @@ const HIGH: [char; 33] = [
     'ﬁ', 'ﬂ', 'Ł', 'Œ', 'Š', 'Ÿ', 'Ž', 'ı', 'ł', 'œ', 'š', 'ž', '\u{FFFD}', '€',
 ];
 
+/// `text` in PDFDocEncoding (ISO 32000-2, annex D), one byte a character, or
+/// `None` if it has a character the encoding lacks. It is how the passwords of
+/// AES-128 and RC4 are written.
+pub fn encode_pdf_doc(text: &str) -> Option<Vec<u8>> {
+    text.chars()
+        .map(|c| {
+            (0..=u8::MAX).find(|&byte| c != char::REPLACEMENT_CHARACTER && pdf_doc_char(byte) == c)
+        })
+        .collect()
+}
+
 fn pdf_doc_char(byte: u8) -> char {
     match byte {
         0x18..=0x1F => DIACRITICS[usize::from(byte - 0x18)],

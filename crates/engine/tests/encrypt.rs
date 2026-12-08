@@ -1,8 +1,8 @@
-//! Saving with a password: AES-256, user and owner passwords, permissions.
+//! Saving with a password: AES-256, AES-128 and RC4, user and owner passwords, permissions.
 
 use ozaru_engine::base::ErrorKind;
 use ozaru_engine::text::document_text;
-use ozaru_engine::writer::{Editor, Encryption, RANDOM_BYTES};
+use ozaru_engine::writer::{Algorithm, Editor, Encryption, RANDOM_BYTES};
 use ozaru_engine::{Document, OpenOptions};
 
 mod common;
@@ -15,6 +15,16 @@ fn random(start: u8) -> Vec<u8> {
 }
 
 fn encrypted(user: &[u8], owner: &[u8], permissions: u32, metadata: bool) -> Vec<u8> {
+    encrypted_with(Algorithm::Aes256, user, owner, permissions, metadata)
+}
+
+fn encrypted_with(
+    algorithm: Algorithm,
+    user: &[u8],
+    owner: &[u8],
+    permissions: u32,
+    metadata: bool,
+) -> Vec<u8> {
     let data = one_page("BT /F1 12 Tf 72 700 Td (Secret text) Tj ET", "");
     let mut document = Document::open(&data).unwrap();
     let mut editor = Editor::new(&mut document).unwrap();
@@ -23,6 +33,7 @@ fn encrypted(user: &[u8], owner: &[u8], permissions: u32, metadata: bool) -> Vec
         owner_password: owner,
         permissions,
         encrypt_metadata: metadata,
+        algorithm,
     };
     editor.save_encrypted(&encryption, &random(1)).unwrap()
 }
@@ -89,6 +100,7 @@ fn too_few_random_bytes_is_an_error() {
         owner_password: b"",
         permissions: 0,
         encrypt_metadata: true,
+        algorithm: Algorithm::Aes256,
     };
     let error = editor.save_encrypted(&encryption, &[1; 10]).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::NotEnoughRandom);
@@ -108,6 +120,7 @@ fn an_encrypted_file_can_be_saved_again_with_other_passwords() {
         owner_password: b"four",
         permissions: 0,
         encrypt_metadata: true,
+        algorithm: Algorithm::Aes256,
     };
     let again = editor.save_encrypted(&encryption, &random(9)).unwrap();
     assert!(text_with(&again, Some(b"one")).is_none());
@@ -116,4 +129,47 @@ fn an_encrypted_file_can_be_saved_again_with_other_passwords() {
             .unwrap()
             .contains("Secret text")
     );
+}
+
+#[test]
+fn the_old_algorithms_open_with_both_passwords_and_no_other() {
+    let cases = [
+        (Algorithm::Aes128, true, "%PDF-1.", "/AESV2", "/R 4"),
+        (Algorithm::Aes128, false, "%PDF-1.", "/AESV2", "/R 4"),
+        (Algorithm::Rc4, true, "%PDF-1.", "/V 2", "/R 3"),
+        (Algorithm::Rc4, false, "%PDF-1.", "/CFM /V2", "/R 4"),
+    ];
+    for (algorithm, metadata, header, method, revision) in cases {
+        let case = format!("{algorithm:?}, metadata {metadata}");
+        let file = encrypted_with(algorithm, b"user", b"owner", 4, metadata);
+        let written = String::from_utf8_lossy(&file);
+        assert!(written.starts_with(header), "{case}");
+        assert!(written.contains(method), "{case}");
+        assert!(written.contains(revision), "{case}");
+        assert!(!written.contains("Secret text"), "{case}");
+        for password in [&b"user"[..], b"owner"] {
+            let text = text_with(&file, Some(password)).expect(&case);
+            assert!(text.contains("Secret text"), "{case}");
+        }
+        assert!(text_with(&file, Some(b"nope")).is_none(), "{case}");
+        assert!(text_with(&file, None).is_none(), "{case}");
+    }
+}
+
+#[test]
+fn without_an_owner_password_the_old_algorithms_use_the_user_one() {
+    for algorithm in [Algorithm::Aes128, Algorithm::Rc4] {
+        let file = encrypted_with(algorithm, b"user", b"", 0, true);
+        assert!(text_with(&file, Some(b"user")).is_some());
+        assert!(text_with(&file, None).is_none());
+    }
+}
+
+#[test]
+fn the_old_algorithms_save_the_permissions() {
+    for algorithm in [Algorithm::Aes128, Algorithm::Rc4] {
+        let file = encrypted_with(algorithm, b"", b"owner", 4 | 16, true);
+        let document = Document::open(&file).unwrap();
+        assert_eq!(document.permissions().unwrap() & 0xFFF, 4 | 16 | 0xC0);
+    }
 }

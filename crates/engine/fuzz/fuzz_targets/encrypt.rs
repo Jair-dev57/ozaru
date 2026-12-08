@@ -1,7 +1,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use ozaru_engine::writer::{Editor, Encryption, RANDOM_BYTES};
+use ozaru_engine::writer::{Algorithm, Editor, Encryption, RANDOM_BYTES};
 use ozaru_engine::{Document, OpenOptions};
 
 // Opens the input as a PDF and saves it encrypted, with the first bytes of the
@@ -26,6 +26,7 @@ fuzz_target!(|data: &[u8]| {
         owner_password: &password[password.len() / 2..],
         permissions: u32::from(data.first().copied().unwrap_or(0)) << 2,
         encrypt_metadata: data.len() % 2 == 0,
+        algorithm: [Algorithm::Aes256, Algorithm::Aes128, Algorithm::Rc4][data.len() % 3],
     };
     let _ = editor.save_encrypted(&encryption, &[7; RANDOM_BYTES]);
 });

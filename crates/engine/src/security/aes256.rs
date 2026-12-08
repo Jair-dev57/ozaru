@@ -71,11 +71,11 @@ pub(crate) fn wrap_key(intermediate: &[u8; 32], key: &[u8; 32]) -> Vec<u8> {
 
 /// `data` encrypted in CBC mode with PKCS#7 padding, after the 16 bytes of
 /// `iv`, as strings and streams are written (ISO 32000-2, section 7.6.3).
-pub(crate) fn encrypt_cbc(key: &[u8; 32], iv: &[u8; 16], data: &[u8]) -> Vec<u8> {
+pub(crate) fn encrypt_cbc(key: &[u8], iv: &[u8; 16], data: &[u8]) -> Vec<u8> {
     let padding = 16 - data.len() % 16;
     let mut padded = data.to_vec();
     padded.extend(std::iter::repeat_n(padding as u8, padding));
-    let aes = Aes::new(key).expect("the key is 32 bytes");
+    let aes = Aes::new(key).expect("AES keys are 16 or 32 bytes");
     cbc_encrypt(&aes, iv, &mut padded);
     let mut out = iv.to_vec();
     out.extend_from_slice(&padded);

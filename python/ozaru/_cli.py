@@ -578,6 +578,7 @@ def _encrypt(args: argparse.Namespace) -> None:
         args.output,
         user_password=args.user_password,
         owner_password=args.owner_password,
+        algorithm=args.algorithm,
     )
     print(args.output)
 
@@ -830,10 +831,16 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("--color", default="black")
     sub.add_argument("--opacity", type=float, default=1.0)
     sub.add_argument("--rotation", type=float, default=0.0)
-    sub = command("encrypt", "protect a PDF with a password (AES-256)", _encrypt)
+    sub = command("encrypt", "protect a PDF with a password", _encrypt)
     sub.add_argument("-o", "--output", required=True)
     sub.add_argument("--user-password", default="", help="password to open it")
     sub.add_argument("--owner-password", help="password to change it (default: the user's)")
+    sub.add_argument(
+        "--algorithm",
+        choices=("aes-256", "aes-128", "rc4-128"),
+        default="aes-256",
+        help="aes-128 and rc4-128 are for old readers; rc4-128 is broken",
+    )
     sub = command("fill", "fill form fields: name=value, and true or false for check boxes", _fill)
     sub.add_argument("values", nargs="+", metavar="name=value")
     sub.add_argument("-o", "--output", required=True)

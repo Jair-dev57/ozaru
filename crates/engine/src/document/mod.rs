@@ -25,5 +25,5 @@ pub use navigation::{
 pub use open::{Document, OpenOptions};
 pub use pages::{Page, Rectangle, read_pages, rebuild_pages};
 pub use resources::Resources;
-pub use text::decode_text_string;
+pub use text::{decode_text_string, encode_pdf_doc};
 pub use xmp::{Xmp, parse_xmp_date, read_xmp};

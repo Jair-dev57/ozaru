@@ -687,10 +687,10 @@ appearance again. See [Read and fill forms](../tutorial/fill-forms.md).
 ## `encrypt`
 
 ```python
-ozaru.encrypt(path: PdfSource, output: str | os.PathLike[str], *, user_password: str = "", owner_password: str | None = None, permissions: Collection[str] | None = None, encrypt_metadata: bool = True, password: str | None = None) -> None
+ozaru.encrypt(path: PdfSource, output: str | os.PathLike[str], *, user_password: str = "", owner_password: str | None = None, permissions: Collection[str] | None = None, encrypt_metadata: bool = True, password: str | None = None, algorithm: str = "aes-256") -> None
 ```
 
-Protects the PDF with passwords, using AES-256, and saves the result to another
+Protects the PDF with passwords and saves the result to another
 file. See [Protected PDFs](../tutorial/protected-pdfs.md#protect-a-pdf).
 
 **Parameters**
@@ -704,6 +704,7 @@ file. See [Protected PDFs](../tutorial/protected-pdfs.md#protect-a-pdf).
 | `permissions` | collection of `str` or `None` | What to allow: `print`, `modify`, `copy`, `annotate`, `fill_forms`, `accessibility`, `assemble`, `print_high_quality`. `None` allows all |
 | `encrypt_metadata` | `bool` | Whether the XMP metadata is encrypted too. `True` by default |
 | `password` | `str` or `None` | The password of the PDF, if it is protected already |
+| `algorithm` | `str` | `aes-256`, the default, or `aes-128` or `rc4-128` for [old readers](../tutorial/protected-pdfs.md#for-old-readers) |
 
 **Warns**
 
@@ -711,8 +712,8 @@ file. See [Protected PDFs](../tutorial/protected-pdfs.md#protect-a-pdf).
 
 **Raises**
 
-- `ValueError` if a permission isn't one of the names, a password has characters
-  PDF doesn't allow, or the file is damaged or not a PDF.
+- `ValueError` if a permission or the algorithm isn't one of the names, a password has characters
+  the algorithm doesn't allow, or the file is damaged or not a PDF.
 - `ozaru.PasswordError` (a `ValueError`) if the PDF is protected and the password
   is missing or wrong.
 - `OSError` subclasses if a file can't be read or written.
