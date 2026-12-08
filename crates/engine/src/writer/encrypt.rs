@@ -252,9 +252,13 @@ impl Encrypter {
             }
             Object::Array(items) => items.iter_mut().for_each(|item| self.strings(id, item)),
             Object::Dictionary(dictionary) => {
-                let mut values: Vec<&mut Object> = dictionary.values_mut().collect();
-                for value in values.iter_mut() {
-                    self.strings(id, value);
+                // The signature of a signature dictionary is never encrypted
+                // (section 7.6.2).
+                let signature = dictionary.contains_key("ByteRange");
+                for (name, value) in dictionary.iter_mut() {
+                    if !signature || name.as_bytes() != b"Contents" {
+                        self.strings(id, value);
+                    }
                 }
             }
             Object::Stream(stream) => {

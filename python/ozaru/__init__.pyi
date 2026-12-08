@@ -786,6 +786,81 @@ class Annotation:
     def has_appearance(self) -> bool:
         """Whether the annotation has a drawing that `render_page` shows."""
 
+class Certificate:
+    """A certificate carried by a signature, as it says: nothing is verified."""
+
+    @property
+    def name(self) -> str | None:
+        """Whom it names: the common name, or else the organization or email."""
+    @property
+    def subject(self) -> dict[str, str]:
+        """The attributes of its subject, such as `CN`, `O` and `C`."""
+    @property
+    def issuer_name(self) -> str | None: ...
+    @property
+    def issuer(self) -> dict[str, str]: ...
+    @property
+    def serial_number(self) -> str:
+        """In hexadecimal."""
+    @property
+    def not_before(self) -> datetime | None: ...
+    @property
+    def not_after(self) -> datetime | None: ...
+    @property
+    def key(self) -> str:
+        """The kind of its public key, such as `RSA 2048` or `ECDSA P-256`."""
+    @property
+    def der(self) -> bytes: ...
+
+class Signature:
+    """A digital signature, as the file says: nothing is verified."""
+
+    @property
+    def field(self) -> str: ...
+    @property
+    def page(self) -> int | None:
+        """The page that shows it, from 1."""
+    @property
+    def signer(self) -> str | None:
+        """The name in the certificate, or else the one the signing program wrote."""
+    @property
+    def reason(self) -> str | None: ...
+    @property
+    def location(self) -> str | None: ...
+    @property
+    def contact(self) -> str | None: ...
+    @property
+    def date(self) -> datetime | None:
+        """When the signer's computer says it was signed."""
+    @property
+    def timestamped(self) -> bool:
+        """Whether it carries the time stamp of an authority."""
+    @property
+    def timestamp(self) -> datetime | None: ...
+    @property
+    def is_document_timestamp(self) -> bool: ...
+    @property
+    def certification(self) -> Literal["no_changes", "forms", "annotations"] | None:
+        """For a certification, what may still change."""
+    @property
+    def covers_whole_file(self) -> bool:
+        """False if the file changed after signing."""
+    @property
+    def signed_length(self) -> int | None: ...
+    @property
+    def format(self) -> str:
+        """Such as `adbe.pkcs7.detached` or `ETSI.CAdES.detached`."""
+    @property
+    def digest(self) -> str | None: ...
+    @property
+    def certificate(self) -> Certificate | None:
+        """The signer's certificate."""
+    @property
+    def certificates(self) -> list[Certificate]: ...
+
+def signatures(path: PdfSource, *, password: str | None = None) -> list[Signature]:
+    """The digital signatures of the PDF, unverified, in the order they were made."""
+
 class FormField:
     """A field of the form of a PDF: a text box, a check box, a list..."""
 

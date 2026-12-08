@@ -19,6 +19,7 @@ pub mod functions;
 pub mod images;
 pub mod render;
 pub mod security;
+pub mod signatures;
 pub mod syntax;
 pub mod text;
 pub mod validate;
