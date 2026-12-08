@@ -496,3 +496,24 @@ fn every_editor_of_a_document_numbers_new_objects_after_the_missing_ones() {
         assert_eq!(id.number, 10);
     }
 }
+
+#[test]
+fn new_objects_get_their_own_numbers_in_a_file_that_names_huge_ones() {
+    for huge in ["4294967295", "8888888821"] {
+        let file = file_with(&[
+            (1, "<< /Type /Catalog /Pages 2 0 R >>".to_string()),
+            (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string()),
+            (
+                3,
+                format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1 1] /Next {huge} 0 R >>"),
+            ),
+        ]);
+        let mut document = Document::open(&file).unwrap();
+        let mut editor = Editor::new(&mut document).unwrap();
+
+        let first = editor.add(Object::Integer(1));
+        let second = editor.add(Object::Integer(2));
+
+        assert_ne!(first, second, "{huge}");
+    }
+}

@@ -98,12 +98,18 @@ impl<'d, 'a> Editor<'d, 'a> {
             return Err(Error::new(ErrorKind::PasswordRequired, 0));
         }
         let resolver = document.resolver();
-        let highest = resolver.table().iter().map(|(number, _)| number).max();
+        let highest = resolver
+            .table()
+            .iter()
+            .map(|(number, _)| number)
+            .filter(|&number| number <= HIGHEST_NUMBER)
+            .max();
         let size = resolver
             .trailer()
             .get("Size")
             .and_then(Object::as_integer)
             .and_then(|size| u32::try_from(size).ok())
+            .filter(|&size| size <= HIGHEST_NUMBER)
             .unwrap_or(0);
         let next_number = highest.map_or(1, |n| n.saturating_add(1)).max(size).max(1);
         let pages = (0..document.page_count())
@@ -242,7 +248,9 @@ impl<'d, 'a> Editor<'d, 'a> {
                             references(object.as_ref(), &mut found);
                         }
                     }
-                    highest = highest.max(found.iter().map(|id| id.number).max().unwrap_or(0));
+                    let packed = found.iter().map(|id| id.number);
+                    let packed = packed.filter(|&number| number <= HIGHEST_NUMBER).max();
+                    highest = highest.max(packed.unwrap_or(0));
                     self.document.highest_reference = Some(highest);
                     highest
                 }
@@ -1134,6 +1142,7 @@ impl<'d, 'a> Editor<'d, 'a> {
             .get("Size")
             .and_then(Object::as_integer)
             .and_then(|size| u32::try_from(size).ok())
+            .filter(|&size| size <= HIGHEST_NUMBER)
             .unwrap_or(0);
 
         let mut writer = FileWriter::update(file, layout, startxref.offset, size);
@@ -1265,6 +1274,11 @@ fn file_version(document: &mut Document<'_>) -> Option<(u8, u8)> {
     header.max(catalog)
 }
 
+// The highest object number a file is taken at its word for. Only a damaged or
+// hostile file has larger ones, and counting new numbers from them would run
+// out, giving every new object the same one.
+const HIGHEST_NUMBER: u32 = i32::MAX as u32;
+
 // The highest object number written in `file` as a reference, `n g R`, a
 // token of its own. Streams are read as they are, so a number in their data
 // may count too: that only skips numbers.
@@ -1297,8 +1311,12 @@ fn highest_reference(file: &[u8]) -> u32 {
                 .fold(0, |value, &digit| value * 10 + u64::from(digit - b'0'));
         }
         let starts = index == 0 || delimiter(file[index - 1]);
-        if valid && starts {
-            highest = highest.max(u32::try_from(parts[1]).unwrap_or(u32::MAX));
+        if valid
+            && starts
+            && let Ok(number) = u32::try_from(parts[1])
+            && number <= HIGHEST_NUMBER
+        {
+            highest = highest.max(number);
         }
     }
     highest
