@@ -718,6 +718,31 @@ file. See [Protected PDFs](../tutorial/protected-pdfs.md#protect-a-pdf).
   is missing or wrong.
 - `OSError` subclasses if a file can't be read or written.
 
+## `signatures`
+
+```python
+ozaru.signatures(path: PdfSource, *, password: str | None = None) -> list[ozaru.Signature]
+```
+
+Returns the digital signatures of the PDF, in the order they were made, or an empty
+list. **Nothing is verified**: this is what the file says. See
+[Read digital signatures](../tutorial/read-signatures.md). Also `Document.signatures`.
+
+A `Signature` has `field`, `page`, `signer`, `reason`, `location`, `contact`, `date`,
+`timestamped`, `timestamp`, `is_document_timestamp`, `certification`,
+`covers_whole_file`, `signed_length`, `format`, `digest`, `certificate` and
+`certificates`.
+
+A `Certificate` has `name`, `subject`, `issuer_name`, `issuer`, `serial_number`,
+`not_before`, `not_after`, `key` and `der`.
+
+**Raises**
+
+- `ValueError` if the file is damaged or not a PDF.
+- `ozaru.PasswordError` (a `ValueError`) if the PDF is protected and the password
+  is missing or wrong.
+- `OSError` subclasses if the file can't be read.
+
 ## `permissions`
 
 ```python

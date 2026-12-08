@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.2
+
+- New `ozaru.signatures`, `Document.signatures` and `ozaru signatures`: the digital signatures of a PDF, with who
+  signed by their certificate, when, the reason and place, time stamps, what a certification allows, and whether
+  the file changed after signing. **They are read, not verified**: don't trust a document because it lists one.
+- Fixed: the signature of a protected PDF was decrypted as any other text, which damaged it, and saving with a
+  password encrypted it, which the standard says not to.
+
 ## 0.15.1
 
 - `encrypt` takes `algorithm`, and `ozaru encrypt` takes `--algorithm`: besides `aes-256`, which stays the default,

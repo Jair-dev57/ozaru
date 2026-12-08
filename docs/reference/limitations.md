@@ -12,6 +12,7 @@ the current limitations (checked again at 0.12.4):
 | `extract_pages`, `split` and `merge` leave out the bookmarks, forms, named links, page labels and accessibility tags of the document. `insert_pages`, `replace_pages` and `move_pages` keep the document and its bookmarks, but the bookmarks of inserted pages aren't brought. | Coming in later versions. |
 | `rotate`, `extract_pages`, `split` and `merge` save a protected PDF without its password, and write the whole file again, which breaks digital signatures and the fast web view of a PDF. | For `rotate`, pass `incremental=True` to keep the original bytes. Use `encrypt` to protect the result again. |
 | `incremental=True` doesn't work on protected or damaged PDFs. | Save a whole new file with `incremental=False`, or protect the PDF with `encrypt` as the last step. |
+| `signatures` reads what signatures say but doesn't verify them, and ozaru can't sign. | Verifying and signing come in the next versions. |
 | `redact` removes text and images from the pages, not what is outside them: bookmarks, form values, tags, metadata and attachments, or the glyphs of Type 3 fonts and what tiling patterns paint. | Run `sanitize(..., everything=True)` on the result. |
 | `redact` removes a JPEG 2000 or stencil image under an area whole, and writes a blanked image as 8-bit gray or RGB. | Coming in later versions. |
 | Text you draw has no kerning, ligatures or shaping of complex scripts (Arabic, Indic), and form fields and text boxes use Helvetica. | Use a font of your own for text; fields in other alphabets come later. |

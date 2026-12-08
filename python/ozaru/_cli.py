@@ -150,6 +150,36 @@ def _labels(args: argparse.Namespace) -> None:
         print(f"{page}\t{label}")
 
 
+def _signatures(args: argparse.Namespace) -> None:
+    pdf = _native.open(_source(args.file), password=args.password)
+    found = pdf.signatures
+    if args.json:
+        names = ("field", "page", "signer", "reason", "location", "contact", "date", "timestamped",
+                 "timestamp", "certification", "covers_whole_file", "format", "digest")
+        _print_json(
+            [
+                {
+                    **_record(signature, names),
+                    "issuer": signature.certificate and signature.certificate.issuer_name,
+                }
+                for signature in found
+            ]
+        )
+        return
+    if not found:
+        print("No signatures.")
+        return
+    for signature in found:
+        parts = [
+            _printable(signature.field),
+            _printable(signature.signer or "unknown signer"),
+            signature.date.isoformat() if signature.date else "",
+            "covers the whole file" if signature.covers_whole_file else "the file changed after signing",
+        ]
+        print("\t".join(parts))
+    print("Not verified: this is what the file says.", file=sys.stderr)
+
+
 def _attachments(args: argparse.Namespace) -> None:
     pdf = _native.open(_source(args.file), password=args.password)
     folder = Path(args.output) if args.output else None
@@ -644,6 +674,8 @@ def _parser() -> argparse.ArgumentParser:
     sub = command("bookmarks", "print the bookmarks, indented by level", _bookmarks)
     sub.add_argument("--json", action="store_true", help="JSON instead of an outline")
     command("labels", "print the label of each page (i, ii, 1, A-1...)", _labels)
+    sub = command("signatures", "list the digital signatures, without verifying them", _signatures)
+    sub.add_argument("--json", action="store_true", help="everything read, as JSON")
     sub = command("attachments", "list the attached files, or save them with -o", _attachments)
     sub.add_argument("-o", "--output", help="folder to save them into")
     sub = command("images", "save the images to a folder", _images)

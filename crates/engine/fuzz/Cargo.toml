@@ -378,3 +378,17 @@ path = "fuzz_targets/validate.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "signatures"
+path = "fuzz_targets/signatures.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "signed_data"
+path = "fuzz_targets/signed_data.rs"
+test = false
+doc = false
+bench = false
