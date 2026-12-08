@@ -34,7 +34,8 @@ def fetch(url: str, *, max_bytes: int = 256 * 1024 * 1024, timeout: float = 60) 
     """
     if not _is_web(url):
         raise ValueError(f"Only http and https URLs are downloaded, not {url!r}")
-    deadline = time.monotonic() + timeout
+    # On Windows before Python 3.13, `monotonic` moves in steps of 16 ms.
+    deadline = time.perf_counter() + timeout
     request = urllib.request.Request(url, headers={"User-Agent": "ozaru"})
     data = bytearray()
     with urllib.request.build_opener(_WebRedirects).open(request, timeout=timeout) as response:
@@ -44,6 +45,6 @@ def fetch(url: str, *, max_bytes: int = 256 * 1024 * 1024, timeout: float = 60) 
             data += chunk
             if len(data) > max_bytes:
                 raise ValueError(f"The file at the URL is larger than {max_bytes} bytes")
-            if time.monotonic() > deadline:
+            if time.perf_counter() > deadline:
                 raise TimeoutError(f"Downloading took longer than {timeout} seconds")
     return bytes(data)
