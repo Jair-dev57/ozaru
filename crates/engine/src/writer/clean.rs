@@ -227,6 +227,7 @@ pub fn clean_content(data: &[u8], limits: Limits) -> Option<CleanedContent> {
 
     let mut out = Vec::with_capacity(data.len());
     let mut removed = 0;
+    let mut inline_images = false;
     for item in &items {
         if !item.kept {
             removed += 1;
@@ -244,8 +245,14 @@ pub fn clean_content(data: &[u8], limits: Limits) -> Option<CleanedContent> {
             };
             set.insert(name.clone());
         }
+        inline_images |= item.bytes.starts_with(b"BI");
         out.extend_from_slice(&item.bytes);
         out.push(b'\n');
+    }
+    // Where the data of an inline image ends is told by what comes after it,
+    // which cleaning moves closer: what was written must read the same.
+    if inline_images && !reads_as(&out, items.len() - removed, limits) {
+        return None;
     }
     out.shrink_to_fit();
     Some(CleanedContent {
@@ -253,6 +260,23 @@ pub fn clean_content(data: &[u8], limits: Limits) -> Option<CleanedContent> {
         removed,
         names,
     })
+}
+
+// Whether `data` reads as `count` operations without problems, and no inline
+// image could end at more than one place.
+fn reads_as(data: &[u8], count: usize, limits: Limits) -> bool {
+    let mut parser = ContentParser::new(data, limits);
+    let mut found = 0;
+    while let Some(operation) = parser.next_operation() {
+        deadline::check();
+        found += 1;
+        if let Some(image) = &operation.inline_image
+            && image.data.windows(2).any(|pair| pair == b"EI")
+        {
+            return false;
+        }
+    }
+    found == count && parser.take_diagnostics().is_empty()
 }
 
 // An operation of the stream, written in its shortest form.
