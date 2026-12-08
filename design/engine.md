@@ -459,7 +459,7 @@ the numbers follow the rule of the last digit up to 5:
    downloading takes an explicit call (no fetching of URLs a user typed: SSRF), memory reserved from what a file claims
    checked in every reader, a budget of decoded bytes per document, limits of time and memory that a server can set
    (the base of a mode for untrusted files), outputs never placed by names inside a PDF, longer fuzzing, and a
-   `SECURITY.md` that says what is protected; then RC4 and AES-128 written; reading, validating and then making digital signatures (own
+   `SECURITY.md` that says what is protected; then RC4 and AES-128 written (0.15.1, done: MuPDF, pypdf and qpdf open the files); reading, validating and then making digital signatures (own
    ASN.1, RSA, ECDSA and X.509: the biggest piece).
 7. **Standards and structure** (0.16.x): reading and writing the structure tree and tags, PDF/UA and PDF/A checks
    and what they need to be met, and optional content (layers).
