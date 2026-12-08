@@ -150,7 +150,7 @@ fn decrypt_blocks(key: &[u8], iv: &[u8; AES_BLOCK], blocks: &[u8]) -> Vec<u8> {
 // Algorithm 1: each object has its own key, the MD5 of the file key, the object
 // number (3 bytes) and its generation (2 bytes), and "sAlT" for AES. It's at most
 // 16 bytes long.
-fn object_key(key: &FileKey, id: ObjectId, aes: bool) -> Vec<u8> {
+pub(crate) fn object_key(key: &FileKey, id: ObjectId, aes: bool) -> Vec<u8> {
     let key = key.as_bytes();
     let mut hash = Md5::new();
     hash.update(key);

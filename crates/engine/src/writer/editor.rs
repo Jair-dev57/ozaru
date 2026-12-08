@@ -19,7 +19,7 @@ pub use subset::FontReport;
 pub use structure::{NewAttachment, PageLabel};
 
 use super::compress::{SaveOptions, SaveReport};
-use super::encrypt::{Encrypter, Encryption};
+use super::encrypt::{Encrypter, Encryption, RANDOM_BYTES};
 use super::file::{FileWriter, Layout};
 use crate::base::{DiagnosticKind, Error, ErrorKind, Result};
 use crate::crypto::Md5;
@@ -895,13 +895,16 @@ impl<'d, 'a> Editor<'d, 'a> {
         encryption: &Encryption<'_>,
         random: &[u8],
     ) -> Result<Vec<u8>> {
-        let encrypter = Encrypter::new(encryption, random)?;
-        Ok(self.save_with(Some(encrypter), &SaveOptions::default())?.0)
+        if random.len() < RANDOM_BYTES {
+            return Err(Error::new(ErrorKind::NotEnoughRandom, 0));
+        }
+        let encryption = Some((encryption, random));
+        Ok(self.save_with(encryption, &SaveOptions::default())?.0)
     }
 
     fn save_with(
         &mut self,
-        mut encrypter: Option<(Encrypter, Dictionary)>,
+        encryption: Option<(&Encryption<'_>, &[u8])>,
         options: &SaveOptions,
     ) -> Result<(Vec<u8>, SaveReport)> {
         // The file is written as the original was, unless the options say
@@ -909,8 +912,8 @@ impl<'d, 'a> Editor<'d, 'a> {
         let packed = options
             .object_streams
             .unwrap_or_else(|| uses_object_streams(self.document) || self.imported_object_streams);
-        let linearized = options.linearize && encrypter.is_none();
-        let layout = if encrypter.is_none() && packed && !linearized {
+        let linearized = options.linearize && encryption.is_none();
+        let layout = if encryption.is_none() && packed && !linearized {
             Layout::Compressed
         } else {
             Layout::Classic
@@ -921,8 +924,9 @@ impl<'d, 'a> Editor<'d, 'a> {
         if layout == Layout::Compressed {
             version = version.max((1, 5));
         }
-        if encrypter.is_some() {
-            version = version.max((2, 0));
+        if let Some((encryption, _)) = encryption {
+            let needed = encryption.algorithm.version(encryption.encrypt_metadata);
+            version = version.max(needed);
         }
         let version = format!("{}.{}", version.0, version.1);
         let info = self.info;
@@ -1043,6 +1047,34 @@ impl<'d, 'a> Editor<'d, 'a> {
             }
         }
 
+        let original_id = match self.document.resolver().trailer().get("ID") {
+            Some(Object::Array(id))
+                if id.len() == 2 && id.iter().all(|i| i.as_string().is_some()) =>
+            {
+                Some(id.clone())
+            }
+            _ => None,
+        };
+        // The keys of some algorithms come from the identifier, so an encrypted
+        // file has it before it is written. A new one is made from the random
+        // bytes, which says nothing about the content.
+        let (mut encrypter, original_id) = match encryption {
+            Some((encryption, random)) => {
+                let id = original_id.unwrap_or_else(|| {
+                    let mut digest = Md5::new();
+                    digest.update(b"ID");
+                    digest.update(random);
+                    let hash = digest.finalize().to_vec();
+                    let hash = Object::String(PdfString::new(hash, StringFormat::Hexadecimal));
+                    vec![hash.clone(), hash]
+                });
+                let first = id[0].as_string().map_or(&[][..], PdfString::as_bytes);
+                let encrypter = Encrypter::new(encryption, random, first)?;
+                (Some(encrypter), Some(id))
+            }
+            None => (None, original_id),
+        };
+
         let mut file = FileWriter::new(&version, layout);
         let written = loaded.len();
         for (index, (object, data)) in loaded.into_iter().enumerate() {
@@ -1050,7 +1082,9 @@ impl<'d, 'a> Editor<'d, 'a> {
             let number = index_number(index);
             let data = data.map(|data| data.as_ref().clone());
             let data = match encrypter.as_mut() {
-                Some((encrypter, _)) => encrypter.encrypt_object(&mut object, data),
+                Some((encrypter, _)) => {
+                    encrypter.encrypt_object(ObjectId::new(number, 0), &mut object, data)
+                }
                 None => data,
             };
             file.add(ObjectId::new(number, 0), &object, data.as_deref());
@@ -1073,15 +1107,11 @@ impl<'d, 'a> Editor<'d, 'a> {
                 Object::Reference(ObjectId::new(numbers[&info], 0)),
             );
         }
-        let id = match self.document.resolver().trailer().get("ID") {
-            Some(Object::Array(id))
-                if id.len() == 2 && id.iter().all(|i| i.as_string().is_some()) =>
-            {
-                Object::Array(id.clone())
-            }
+        let id = match original_id {
+            Some(id) => Object::Array(id),
             // A new file gets an identifier made from its content (section
             // 14.4).
-            _ => {
+            None => {
                 let mut digest = Md5::new();
                 file.bytes().for_each(|bytes| digest.update(bytes));
                 let hash = PdfString::new(digest.finalize().to_vec(), StringFormat::Hexadecimal);

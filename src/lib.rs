@@ -39,12 +39,12 @@ mod ozaru {
         document_text, line_text, page_search, page_spans, table_markdown,
     };
     use ozaru_engine::writer::{
-        AnnotationChanges, AnnotationFilter, AnnotationShape, Canvas, CleanReport, Editor,
-        EmbeddedFont, EmbeddedImage, Encryption, FontReport, GraphicsMode, ImageMode, ImageOptions,
-        ImageReport, ImagesToPdf, LineCap, LineJoin, LinkTarget, MarkupKind, NewAnnotation,
-        NewAttachment, NewButton, NewField, NewFieldKind, Orientation, PageLabel, PageSize,
-        RANDOM_BYTES, RedactArea, RedactOptions, SanitizeOptions, SaveOptions, fill_field,
-        images_to_pdf as engine_images_to_pdf, text_width,
+        Algorithm, AnnotationChanges, AnnotationFilter, AnnotationShape, Canvas, CleanReport,
+        Editor, EmbeddedFont, EmbeddedImage, Encryption, FontReport, GraphicsMode, ImageMode,
+        ImageOptions, ImageReport, ImagesToPdf, LineCap, LineJoin, LinkTarget, MarkupKind,
+        NewAnnotation, NewAttachment, NewButton, NewField, NewFieldKind, Orientation, PageLabel,
+        PageSize, RANDOM_BYTES, RedactArea, RedactOptions, SanitizeOptions, SaveOptions,
+        fill_field, images_to_pdf as engine_images_to_pdf, text_width,
     };
     use ozaru_engine::xref::Resolver;
     use ozaru_engine::{Document, OpenOptions};
@@ -1415,6 +1415,7 @@ def saslprep(text):
                     owner_password: &owner,
                     permissions,
                     encrypt_metadata,
+                    algorithm: Algorithm::Aes256,
                 };
                 encrypt_and_save(&data, password.as_deref(), &encryption, &random)
             })
