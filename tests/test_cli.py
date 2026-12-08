@@ -143,6 +143,10 @@ def test_edit_commands(tmp_path):
     run("encrypt", PDF, "-o", tmp_path / "x.pdf", "--user-password", "a")
     assert run("count", tmp_path / "x.pdf", "-p", "a").stdout == b"3\n"
     assert run("text", tmp_path / "x.pdf", "-p", "a").stdout
+    old = tmp_path / "old.pdf"
+    run("encrypt", PDF, "-o", old, "--user-password", "a", "--algorithm", "aes-128")
+    assert b"/AESV2" in old.read_bytes()
+    assert run("count", old, "-p", "a").stdout == b"3\n"
 
 
 def test_images(tmp_path):

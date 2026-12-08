@@ -26,7 +26,8 @@ mod ozaru {
     use ozaru_engine::compare::{CompareOptions, PageStatus, compare_documents, diff_image};
     use ozaru_engine::document::{
         Annotation as EngineAnnotation, Bookmark as EngineBookmark, Date, FieldKind, FieldValue,
-        FormField as EngineField, Info, Link, Page, Rectangle, Xmp, read_catalog, read_xmp,
+        FormField as EngineField, Info, Link, Page, Rectangle, Xmp, encode_pdf_doc, read_catalog,
+        read_xmp,
     };
     use ozaru_engine::fonts::StandardFont;
     use ozaru_engine::images::{ImageFormat, document_images};
@@ -39,12 +40,12 @@ mod ozaru {
         document_text, line_text, page_search, page_spans, table_markdown,
     };
     use ozaru_engine::writer::{
-        AnnotationChanges, AnnotationFilter, AnnotationShape, Canvas, CleanReport, Editor,
-        EmbeddedFont, EmbeddedImage, Encryption, FontReport, GraphicsMode, ImageMode, ImageOptions,
-        ImageReport, ImagesToPdf, LineCap, LineJoin, LinkTarget, MarkupKind, NewAnnotation,
-        NewAttachment, NewButton, NewField, NewFieldKind, Orientation, PageLabel, PageSize,
-        RANDOM_BYTES, RedactArea, RedactOptions, SanitizeOptions, SaveOptions, fill_field,
-        images_to_pdf as engine_images_to_pdf, text_width,
+        Algorithm, AnnotationChanges, AnnotationFilter, AnnotationShape, Canvas, CleanReport,
+        Editor, EmbeddedFont, EmbeddedImage, Encryption, FontReport, GraphicsMode, ImageMode,
+        ImageOptions, ImageReport, ImagesToPdf, LineCap, LineJoin, LinkTarget, MarkupKind,
+        NewAnnotation, NewAttachment, NewButton, NewField, NewFieldKind, Orientation, PageLabel,
+        PageSize, RANDOM_BYTES, RedactArea, RedactOptions, SanitizeOptions, SaveOptions,
+        fill_field, images_to_pdf as engine_images_to_pdf, text_width,
     };
     use ozaru_engine::xref::Resolver;
     use ozaru_engine::{Document, OpenOptions};
@@ -311,9 +312,17 @@ def saslprep(text):
     return text
 "#;
 
+    // `password` with each accented letter as one character, however it was
+    // typed.
+    fn composed(py: Python<'_>, password: &str) -> PyResult<String> {
+        py.import("unicodedata")?
+            .call_method1("normalize", ("NFC", password))?
+            .extract()
+    }
+
     // The bytes to try for `password`, most likely first: its UTF-8 as given,
-    // after SASLprep for revisions 5 and 6, and in Latin-1, close to the
-    // PDFDocEncoding of revisions 2 to 4.
+    // after SASLprep for revisions 5 and 6, and in Latin-1 and PDFDocEncoding
+    // for revisions 2 to 4.
     fn password_candidates(
         py: Python<'_>,
         password: Option<String>,
@@ -322,6 +331,7 @@ def saslprep(text):
             return Ok(None);
         };
         let mut candidates = vec![password.as_bytes().to_vec()];
+        let legacy = encode_pdf_doc(&composed(py, &password)?);
         let module = PyModule::from_code(py, SASLPREP, c"saslprep.py", c"ozaru_saslprep")?;
         let prepared: Option<String> = module.call_method1("saslprep", (&password,))?.extract()?;
         if let Some(prepared) = prepared {
@@ -332,6 +342,7 @@ def saslprep(text):
             .map(|c| u8::try_from(u32::from(c)).ok())
             .collect();
         candidates.extend(latin_1);
+        candidates.extend(legacy);
         let mut unique: Vec<Vec<u8>> = Vec::new();
         for candidate in candidates {
             if !unique.contains(&candidate) {
@@ -1351,12 +1362,32 @@ def saslprep(text):
     }
 
     // A password to protect a file with, as PDF 2.0 stores it: UTF-8 after SASLprep.
-    fn new_password(py: Python<'_>, password: &str) -> PyResult<Vec<u8>> {
+    // The bytes `password` has in a file encrypted with `algorithm`.
+    fn new_password(py: Python<'_>, password: &str, algorithm: Algorithm) -> PyResult<Vec<u8>> {
+        if algorithm != Algorithm::Aes256 {
+            return encode_pdf_doc(&composed(py, password)?).ok_or_else(|| {
+                PyValueError::new_err(
+                    "AES-128 and RC4 passwords can only have the characters of Western \
+                     European languages: use aes-256 for others",
+                )
+            });
+        }
         let module = PyModule::from_code(py, SASLPREP, c"saslprep.py", c"ozaru_saslprep")?;
         let prepared: Option<String> = module.call_method1("saslprep", (password,))?.extract()?;
         prepared.map(String::into_bytes).ok_or_else(|| {
             PyValueError::new_err("The password has characters that PDF passwords can't have")
         })
+    }
+
+    fn encryption_algorithm(name: &str) -> PyResult<Algorithm> {
+        match name {
+            "aes-256" => Ok(Algorithm::Aes256),
+            "aes-128" => Ok(Algorithm::Aes128),
+            "rc4-128" => Ok(Algorithm::Rc4),
+            _ => Err(PyValueError::new_err(format!(
+                "\"{name}\" isn't an algorithm: use aes-256, aes-128 or rc4-128"
+            ))),
+        }
     }
 
     fn encrypt_and_save(
@@ -1374,8 +1405,7 @@ def saslprep(text):
         Ok((saved, damaged))
     }
 
-    /// Protect the PDF with passwords and save the result to another file, with
-    /// AES-256.
+    /// Protect the PDF with passwords and save the result to another file.
     ///
     /// Anyone who knows `user_password` can open the file, but only as the
     /// `permissions` allow; the owner password opens it with all of them.
@@ -1383,8 +1413,11 @@ def saslprep(text):
     /// `copy`, `annotate`, `fill_forms`, `accessibility`, `assemble` and
     /// `print_high_quality`. By default all are allowed. Readers are the ones to
     /// enforce them.
+    ///
+    /// `algorithm` is `aes-256`, the safe one, or for old readers `aes-128` or
+    /// `rc4-128`, which is broken.
     #[pyfunction]
-    #[pyo3(signature = (path, output, *, user_password = "", owner_password = None, permissions = None, encrypt_metadata = true, password = None))]
+    #[pyo3(signature = (path, output, *, user_password = "", owner_password = None, permissions = None, encrypt_metadata = true, password = None, algorithm = "aes-256"))]
     #[allow(clippy::too_many_arguments)]
     fn encrypt(
         py: Python<'_>,
@@ -1395,11 +1428,13 @@ def saslprep(text):
         permissions: Option<Vec<String>>,
         encrypt_metadata: bool,
         password: Option<String>,
+        algorithm: &str,
     ) -> PyResult<()> {
         let permissions = permission_bits(permissions)?;
-        let user = new_password(py, user_password)?;
+        let algorithm = encryption_algorithm(algorithm)?;
+        let user = new_password(py, user_password, algorithm)?;
         let owner = match owner_password {
-            Some(owner) => new_password(py, owner)?,
+            Some(owner) => new_password(py, owner, algorithm)?,
             None => user.clone(),
         };
         let random: Vec<u8> = py
@@ -1415,6 +1450,7 @@ def saslprep(text):
                     owner_password: &owner,
                     permissions,
                     encrypt_metadata,
+                    algorithm,
                 };
                 encrypt_and_save(&data, password.as_deref(), &encryption, &random)
             })
@@ -6776,7 +6812,8 @@ def saslprep(text):
         }
 
         /// Save the PDF to `output` protected with passwords.
-        #[pyo3(signature = (output, *, user_password = "", owner_password = None, permissions = None, encrypt_metadata = true))]
+        #[pyo3(signature = (output, *, user_password = "", owner_password = None, permissions = None, encrypt_metadata = true, algorithm = "aes-256"))]
+        #[allow(clippy::too_many_arguments)]
         fn encrypt(
             &self,
             py: Python<'_>,
@@ -6785,6 +6822,7 @@ def saslprep(text):
             owner_password: Option<&str>,
             permissions: Option<Vec<String>>,
             encrypt_metadata: bool,
+            algorithm: &str,
         ) -> PyResult<()> {
             encrypt(
                 py,
@@ -6795,6 +6833,7 @@ def saslprep(text):
                 permissions,
                 encrypt_metadata,
                 self.password.clone(),
+                algorithm,
             )
         }
 

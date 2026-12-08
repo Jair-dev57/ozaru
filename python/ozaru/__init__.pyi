@@ -1437,6 +1437,7 @@ class Document:
         owner_password: str | None = None,
         permissions: Collection[str] | None = None,
         encrypt_metadata: bool = True,
+        algorithm: Literal["aes-256", "aes-128", "rc4-128"] = "aes-256",
     ) -> None: ...
 
 def open(path: PdfSource, *, password: str | None = None) -> Document:
@@ -1704,8 +1705,10 @@ def encrypt(
     permissions: Collection[str] | None = None,
     encrypt_metadata: bool = True,
     password: str | None = None,
+    algorithm: Literal["aes-256", "aes-128", "rc4-128"] = "aes-256",
 ) -> None:
-    """Protect the PDF with passwords and permissions, using AES-256, and save it."""
+    """Protect the PDF with passwords and permissions, and save it. Use
+    `aes-128` or `rc4-128` (which is broken) only for readers without AES-256."""
     ...
 
 def permissions(path: PdfSource, *, password: str | None = None) -> list[str] | None:

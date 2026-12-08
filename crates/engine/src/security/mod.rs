@@ -11,4 +11,7 @@ pub(crate) mod aes256;
 mod decrypt;
 mod standard;
 
+pub(crate) use decrypt::object_key;
+pub(crate) use standard::{legacy_entries, rc4};
+
 pub use standard::{CryptMethod, FileKey, StandardSecurity};

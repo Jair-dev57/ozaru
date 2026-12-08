@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.1
+
+- `encrypt` takes `algorithm`, and `ozaru encrypt` takes `--algorithm`: besides `aes-256`, which stays the default,
+  it writes `aes-128` and `rc4-128`, for readers that can't open PDF 2.0. RC4 is broken: use it only if nothing
+  else works.
+- A password with characters such as `€` now opens a file protected with AES-128 or RC4 that another program made.
+
 ## 0.15.0
 
 - **Breaking:** ozaru no longer downloads a string that looks like a URL. A string is always the path of a file,
