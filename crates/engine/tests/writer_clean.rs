@@ -310,6 +310,27 @@ fn new_objects_dont_take_the_numbers_of_missing_ones() {
 }
 
 #[test]
+fn content_whose_inline_image_would_no_longer_end_is_left_as_it_is() {
+    // The spaces keep the bytes of the text out of what the reader looks at
+    // to see that `EI` ends the image.
+    let mut content = b"BI /W 1 /H 1 /BPC 8 /CS /G ID x EI".to_vec();
+    content.extend_from_slice(&[b' '; 40]);
+    content.extend_from_slice("BT (ñandú) Tj ET".as_bytes());
+    assert!(clean_content(&content, Limits::default()).is_none());
+    // With plain text after it, it is cleaned.
+    let plain = b"BI /W 1 /H 1 /BPC 8 /CS /G ID x EI    BT (a) Tj ET";
+    assert!(clean_content(plain, Limits::default()).is_some());
+}
+
+#[test]
+fn content_whose_inline_image_could_end_at_two_places_is_left_as_it_is() {
+    // The first `EI` isn't taken for the end because of the bytes after it,
+    // which cleaning could change.
+    let content = b"BI /W 1 /H 1 /BPC 8 /CS /G ID x EI \x80 EI Q";
+    assert!(clean_content(content, Limits::default()).is_none());
+}
+
+#[test]
 fn content_of_too_many_operations_is_left_as_it_is() {
     let limits = Limits {
         max_content_operations: 40,
