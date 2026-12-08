@@ -38,6 +38,8 @@
   bullet, numbered lines one under another and a numbered line at the size of the text are still items of a list.
 - Fixed: reading a damaged JPEG 2000 image could fail with an internal error, when one of its boxes said it had a
   long header that didn't fit, or when it started between two samples of a component at a lower resolution.
+- Fixed: saving a damaged file that names objects with enormous numbers could give every new object the same
+  one, and lose pages.
 - Fixed: `compress` could damage a page with a small image written inside its content, followed by text in bytes
   above ASCII: cleaning it brought them close enough that the end of the image wasn't found. Such content is left
   as it is.
