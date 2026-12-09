@@ -132,8 +132,8 @@ pub fn triple_des_cbc_decrypt(key: &[u8; 24], iv: &[u8; 8], data: &mut [u8]) {
         Des::new(&key[16..]),
     );
     let mut previous = u64::from_be_bytes(*iv);
-    for chunk in data.chunks_exact_mut(8) {
-        let cipher = u64::from_be_bytes(chunk.try_into().unwrap_or([0; 8]));
+    for chunk in data.as_chunks_mut::<8>().0 {
+        let cipher = u64::from_be_bytes(*chunk);
         let plain = a.block(b.block(c.block(cipher, true), false), true) ^ previous;
         chunk.copy_from_slice(&plain.to_be_bytes());
         previous = cipher;
@@ -178,15 +178,19 @@ pub fn rc2_cbc_decrypt(key: &[u8], effective: usize, iv: &[u8; 8], data: &mut [u
         l[i] = PI_TABLE[usize::from(l[i + 1] ^ l[i + t8])];
     }
     let k: Vec<u16> = l
-        .chunks_exact(2)
-        .map(|pair| u16::from(pair[0]) | u16::from(pair[1]) << 8)
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&pair| u16::from_le_bytes(pair))
         .collect();
     let mut previous = *iv;
-    for chunk in data.chunks_exact_mut(8) {
-        let cipher: [u8; 8] = chunk.try_into().unwrap_or([0; 8]);
+    for chunk in data.as_chunks_mut::<8>().0 {
+        let cipher = *chunk;
         let mut r: Vec<u16> = cipher
-            .chunks_exact(2)
-            .map(|pair| u16::from(pair[0]) | u16::from(pair[1]) << 8)
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&pair| u16::from_le_bytes(pair))
             .collect();
         let mix_back = |r: &mut Vec<u16>, i: usize| {
             for (j, shift) in [(3usize, 5u32), (2, 3), (1, 2), (0, 1)] {

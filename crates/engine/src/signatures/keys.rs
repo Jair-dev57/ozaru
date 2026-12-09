@@ -380,26 +380,7 @@ fn decrypt(algorithm: &Value<'_>, password: &str, data: &[u8]) -> Result<Vec<u8>
                 return Err(KeyError::Damaged);
             }
             let key = pbkdf2(hash, password.as_bytes(), &salt, iterations, key_length);
-            if cipher == "1.2.840.113549.3.7" {
-                let iv: [u8; 8] = iv.try_into().map_err(|_| KeyError::Damaged)?;
-                if data.len() % 8 != 0 {
-                    return Err(KeyError::Damaged);
-                }
-                triple_des_cbc_decrypt(
-                    &key.try_into().map_err(|_| KeyError::Damaged)?,
-                    &iv,
-                    &mut data,
-                );
-                unpad(data, 8)
-            } else {
-                let iv: [u8; 16] = iv.try_into().map_err(|_| KeyError::Damaged)?;
-                if data.len() % 16 != 0 || data.is_empty() {
-                    return Err(KeyError::Damaged);
-                }
-                let aes = Aes::new(&key).ok_or(KeyError::Damaged)?;
-                cbc_decrypt(&aes, &iv, &mut data);
-                unpad(data, 16)
-            }
+            open_cbc(cipher == "1.2.840.113549.3.7", &key, iv, data)
         }
         // The ciphers of PKCS #12 itself, with its own derivation from SHA-1.
         "1.2.840.113549.1.12.1.3"
@@ -419,7 +400,7 @@ fn decrypt(algorithm: &Value<'_>, password: &str, data: &[u8]) -> Result<Vec<u8>
             if iterations == 0 || iterations > MAX_ITERATIONS {
                 return Err(KeyError::Unsupported(format!("{iterations} rounds")));
             }
-            if data.len() % 8 != 0 || data.is_empty() {
+            if data.is_empty() || !data.len().is_multiple_of(8) {
                 return Err(KeyError::Damaged);
             }
             let password = bmp(password);
@@ -433,19 +414,15 @@ fn decrypt(algorithm: &Value<'_>, password: &str, data: &[u8]) -> Result<Vec<u8>
                     if length == 16 {
                         key.extend_from_within(..8);
                     }
-                    triple_des_cbc_decrypt(
-                        &key.try_into().map_err(|_| KeyError::Damaged)?,
-                        &iv,
-                        &mut data,
-                    );
+                    open_cbc(true, &key, &iv, data)
                 }
                 _ => {
                     let length = if oid.ends_with(".5") { 16 } else { 5 };
                     let key = pkcs12_key(Hash::Sha1, 1, &password, salt, iterations, length);
                     rc2_cbc_decrypt(&key, length * 8, &iv, &mut data);
+                    unpad(data, 8)
                 }
             }
-            unpad(data, 8)
         }
         "1.2.840.113549.1.12.1.1" | "1.2.840.113549.1.12.1.2" => {
             Err(KeyError::Unsupported("RC4".into()))
@@ -771,27 +748,25 @@ fn open_traditional(data: &[u8], info: &str, password: &str) -> Result<Vec<u8>> 
         key.extend_from_slice(&previous);
     }
     key.truncate(length);
-    let mut data = data.to_vec();
-    if cipher == "DES-EDE3-CBC" {
+    open_cbc(cipher == "DES-EDE3-CBC", &key, &iv, data.to_vec())
+}
+
+// Decrypts with Triple DES or AES in CBC mode, and removes the padding.
+fn open_cbc(triple_des: bool, key: &[u8], iv: &[u8], mut data: Vec<u8>) -> Result<Vec<u8>> {
+    let block = if triple_des { 8 } else { 16 };
+    if data.is_empty() || !data.len().is_multiple_of(block) || iv.len() != block {
+        return Err(KeyError::Damaged);
+    }
+    if triple_des {
+        let key: [u8; 24] = key.try_into().map_err(|_| KeyError::Damaged)?;
         let iv: [u8; 8] = iv.try_into().map_err(|_| KeyError::Damaged)?;
-        if data.len() % 8 != 0 {
-            return Err(KeyError::Damaged);
-        }
-        triple_des_cbc_decrypt(
-            &key.try_into().map_err(|_| KeyError::Damaged)?,
-            &iv,
-            &mut data,
-        );
-        unpad(data, 8)
+        triple_des_cbc_decrypt(&key, &iv, &mut data);
     } else {
         let iv: [u8; 16] = iv.try_into().map_err(|_| KeyError::Damaged)?;
-        if data.len() % 16 != 0 || data.is_empty() {
-            return Err(KeyError::Damaged);
-        }
-        let aes = Aes::new(&key).ok_or(KeyError::Damaged)?;
+        let aes = Aes::new(key).ok_or(KeyError::Damaged)?;
         cbc_decrypt(&aes, &iv, &mut data);
-        unpad(data, 16)
     }
+    unpad(data, block)
 }
 
 /// Decodes base 64, skipping white space. `None` if anything else is wrong.
