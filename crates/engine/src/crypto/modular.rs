@@ -3,7 +3,7 @@
 //! Numbers are limbs of 64 bits, the least significant first, as many as the
 //! modulus has, and products are in Montgomery's form. It is only used with
 //! public values: it takes no care to run in constant time, so it must never
-//! hold a private key.
+//! hold a private key without the blinding that its callers add.
 
 /// An odd modulus and what multiplying modulo it takes.
 #[derive(Debug, Clone)]
@@ -40,6 +40,40 @@ pub(crate) fn to_bytes(limbs: &[u64], length: usize) -> Vec<u8> {
                 .map_or(0, |limb| (limb >> (index % 8 * 8)) as u8)
         })
         .collect()
+}
+
+/// `a * b`, as `a.len() + b.len()` limbs.
+pub(crate) fn mul_plain(a: &[u64], b: &[u64]) -> Vec<u64> {
+    let mut out = vec![0u64; a.len() + b.len()];
+    for (i, &x) in a.iter().enumerate() {
+        let mut carry = 0u128;
+        for (j, &y) in b.iter().enumerate() {
+            let sum = u128::from(out[i + j]) + u128::from(x) * u128::from(y) + carry;
+            out[i + j] = sum as u64;
+            carry = sum >> 64;
+        }
+        out[i + b.len()] = carry as u64;
+    }
+    out
+}
+
+/// `a + b`, with one limb more than the longer.
+pub(crate) fn add_plain(a: &[u64], b: &[u64]) -> Vec<u64> {
+    let length = a.len().max(b.len());
+    let mut out = Vec::with_capacity(length + 1);
+    let mut carry = false;
+    for index in 0..length {
+        let (first, over) = a
+            .get(index)
+            .copied()
+            .unwrap_or(0)
+            .overflowing_add(b.get(index).copied().unwrap_or(0));
+        let (second, again) = first.overflowing_add(u64::from(carry));
+        out.push(second);
+        carry = over || again;
+    }
+    out.push(u64::from(carry));
+    out
 }
 
 pub(crate) fn is_zero(a: &[u64]) -> bool {

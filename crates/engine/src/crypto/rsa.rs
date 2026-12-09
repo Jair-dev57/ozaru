@@ -1,7 +1,7 @@
 //! Checking RSA signatures (RFC 8017), with the paddings PKCS #1 v1.5 and PSS.
 
 use super::Hash;
-use super::modular::{Modulus, from_bytes, less, to_bytes};
+use super::modular::{Modulus, add_plain, from_bytes, less, mul_plain, to_bytes};
 
 // The smallest keys accepted, as shorter ones can be broken, and the largest,
 // which bounds the work a file can ask for.
@@ -119,5 +119,81 @@ impl RsaKey<'_> {
         }
         let expected = hash.digest(&[&[0; 8], digest, &db[zeros + 1..]]);
         expected == seed
+    }
+}
+
+/// A private key, with the parts that PKCS #1 keeps.
+pub struct RsaPrivateKey<'a> {
+    pub modulus: &'a [u8],
+    pub public_exponent: &'a [u8],
+    pub private_exponent: &'a [u8],
+    pub prime1: &'a [u8],
+    pub prime2: &'a [u8],
+}
+
+impl RsaPrivateKey<'_> {
+    /// The signature of `digest`, made with `hash`, with the padding of PKCS #1
+    /// v1.5. `random` hides the exponent from timing and power measurements: at
+    /// least 8 bytes. The signature is checked with the public key before it is
+    /// returned, so a fault never gives out a wrong one that would show the
+    /// primes. `None` if the key isn't a good RSA key.
+    pub fn sign_pkcs1(&self, hash: Hash, digest: &[u8], random: &[u8]) -> Option<Vec<u8>> {
+        let modulus = Modulus::new(self.modulus)?;
+        let bits = modulus.bits();
+        if !(MIN_BITS..=MAX_BITS).contains(&bits) || random.len() < 8 {
+            return None;
+        }
+        let size = bits.div_ceil(8);
+        let oid = hash.oid();
+        let algorithm = 2 + oid.len() + 2;
+        let mut info = vec![
+            0x30,
+            (2 + algorithm + 2 + digest.len()) as u8,
+            0x30,
+            algorithm as u8,
+        ];
+        info.extend([0x06, oid.len() as u8]);
+        info.extend_from_slice(oid);
+        info.extend([0x05, 0x00, 0x04, digest.len() as u8]);
+        info.extend_from_slice(digest);
+        let filler = size.checked_sub(info.len() + 3)?;
+        if filler < 8 {
+            return None;
+        }
+        let mut block = vec![0x00, 0x01];
+        block.extend(std::iter::repeat_n(0xFF, filler));
+        block.push(0);
+        block.extend(info);
+
+        // d + k (p - 1)(q - 1) acts as d does, and changes with every signature.
+        let words = modulus.len();
+        let p = from_bytes(self.prime1, words)?;
+        let q = from_bytes(self.prime2, words)?;
+        let sub_one = |value: &[u64]| -> Vec<u64> {
+            let mut value = value.to_vec();
+            // The primes are odd, so one is taken from the lowest limb.
+            value[0] &= !1;
+            value
+        };
+        if p[0] & 1 == 0 || q[0] & 1 == 0 {
+            return None;
+        }
+        let phi = mul_plain(&sub_one(&p), &sub_one(&q));
+        let k = u64::from_be_bytes(random[..8].try_into().ok()?) | 1 << 63;
+        let d = from_bytes(self.private_exponent, words)?;
+        let blinded = add_plain(&d, &mul_plain(&phi, &[k]));
+        let exponent = to_bytes(&blinded, blinded.len() * 8);
+
+        let message = from_bytes(&block, words)?;
+        let signature = modulus.leave(&modulus.pow(&modulus.enter(&message), &exponent));
+        let signature = to_bytes(&signature, size);
+
+        let public = RsaKey {
+            modulus: self.modulus,
+            exponent: self.public_exponent,
+        };
+        public
+            .verify_pkcs1(hash, digest, &signature)
+            .then_some(signature)
     }
 }

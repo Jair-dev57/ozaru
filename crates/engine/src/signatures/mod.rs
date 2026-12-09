@@ -6,7 +6,9 @@
 //! file and leads to a certificate the caller trusts.
 
 mod asn1;
+mod build;
 mod cms;
+mod keys;
 mod verify;
 mod x509;
 
@@ -17,6 +19,8 @@ use crate::base::deadline;
 use crate::document::{Date, Document, FieldKind, decode_text_string, parse_date};
 use crate::syntax::{Dictionary, Object, ObjectId};
 
+pub use build::{SignedDataRequest, signature_algorithm, signed_attributes, signed_data};
+pub use keys::{KeyError, KeyFile, PrivateKey, read_key_file};
 pub use verify::{Verification, verify_signature};
 pub use x509::{Certificate, Name};
 

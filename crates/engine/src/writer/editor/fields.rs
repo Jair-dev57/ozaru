@@ -286,7 +286,7 @@ impl Editor<'_, '_> {
 
     // The form of the document, made with its default appearance and fonts
     // if it has none, and with the fonts the new fields use.
-    fn ensure_form(&mut self) -> Result<()> {
+    pub(super) fn ensure_form(&mut self) -> Result<()> {
         let (id, mut form) = self.acro_form()?;
         if !form.contains_key("Fields") {
             form.insert(Name::from("Fields"), Object::Array(Vec::new()));
@@ -332,7 +332,7 @@ impl Editor<'_, '_> {
         })
     }
 
-    fn save_form(&mut self, id: Option<ObjectId>, form: Dictionary) -> Result<()> {
+    pub(super) fn save_form(&mut self, id: Option<ObjectId>, form: Dictionary) -> Result<()> {
         match id {
             Some(id) => self.set(id, Object::Dictionary(form)),
             None => {
@@ -357,7 +357,7 @@ impl Editor<'_, '_> {
     }
 
     // Whether a field of the top of the form has this partial name.
-    fn form_has_field(&mut self, wanted: &str) -> Result<bool> {
+    pub(super) fn form_has_field(&mut self, wanted: &str) -> Result<bool> {
         let (_, form) = self.acro_form()?;
         for root in self.form_fields_list(&form)? {
             let dictionary = match root {
@@ -378,7 +378,7 @@ impl Editor<'_, '_> {
     }
 
     // Puts a field in the form, and its widget on the page.
-    fn register_field(
+    pub(super) fn register_field(
         &mut self,
         page_id: ObjectId,
         field: ObjectId,
