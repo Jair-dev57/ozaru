@@ -221,6 +221,18 @@ pub fn sign_document(
         }
         None => None,
     };
+    // After a certification, a new field that shows is a change of the page,
+    // which readers take for a change it doesn't allow.
+    if existing_field.is_none()
+        && options.rect.is_some()
+        && existing.iter().any(|s| s.certification.is_some())
+    {
+        return Err(SignError::Invalid(
+            "the document is certified, and a new signature that shows would be a change it \
+             doesn't allow: sign one of its empty signature fields, or leave out the box"
+                .into(),
+        ));
+    }
     if existing_field.is_none() && options.page >= document.page_count() {
         return Err(SignError::Pdf(Error::new(
             crate::base::ErrorKind::PageNotFound,

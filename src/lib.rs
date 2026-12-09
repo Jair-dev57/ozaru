@@ -24,6 +24,7 @@ mod ozaru {
     use ozaru_engine::base::ErrorKind as EngineError;
     use ozaru_engine::base::{Diagnostics, Limits, deadline};
     use ozaru_engine::compare::{CompareOptions, PageStatus, compare_documents, diff_image};
+    use ozaru_engine::crypto::Hash;
     use ozaru_engine::document::{
         Annotation as EngineAnnotation, Bookmark as EngineBookmark, Date, FieldKind, FieldValue,
         FormField as EngineField, Info, Link, Page, Rectangle, Xmp, encode_pdf_doc, read_catalog,
@@ -35,8 +36,8 @@ mod ozaru {
         PictureFormat, PictureOptions, RenderOptions, render_page as draw_page,
     };
     use ozaru_engine::signatures::{
-        Certificate as EngineCertificate, Name as CertificateName, Signature as EngineSignature,
-        read_signatures, verify_signature,
+        Certificate as EngineCertificate, KeyError as EngineKeyError, Name as CertificateName,
+        Signature as EngineSignature, read_key_file, read_signatures, verify_signature,
     };
     use ozaru_engine::text::{
         PageProblem, RegionKind, TableStrategy, TextBlock, document_blocks,
@@ -48,8 +49,9 @@ mod ozaru {
         Editor, EmbeddedFont, EmbeddedImage, Encryption, FontReport, GraphicsMode, ImageMode,
         ImageOptions, ImageReport, ImagesToPdf, LineCap, LineJoin, LinkTarget, MarkupKind,
         NewAnnotation, NewAttachment, NewButton, NewField, NewFieldKind, Orientation, PageLabel,
-        PageSize, RANDOM_BYTES, RedactArea, RedactOptions, SanitizeOptions, SaveOptions,
-        fill_field, images_to_pdf as engine_images_to_pdf, text_width,
+        PageSize, RANDOM_BYTES, RedactArea, RedactOptions, SanitizeOptions, SaveOptions, SignError,
+        SignatureOptions, fill_field, images_to_pdf as engine_images_to_pdf, sign_document,
+        text_width,
     };
     use ozaru_engine::xref::Resolver;
     use ozaru_engine::{Document, OpenOptions};
@@ -3150,7 +3152,7 @@ def saslprep(text):
         } else {
             trusted.try_iter()?.collect::<PyResult<_>>()?
         };
-        let invalid = || PyValueError::new_err("A trusted certificate can't be read");
+        let invalid = || PyValueError::new_err("A certificate can't be read");
         let decode = py.import("base64")?.getattr("b64decode")?;
         let mut certificates = Vec::new();
         for item in items {
@@ -3241,6 +3243,263 @@ def saslprep(text):
                 })
             })
             .collect()
+    }
+
+    // A file given as its bytes or its path.
+    fn bytes_or_path(item: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
+        match item.cast::<PyBytes>() {
+            Ok(bytes) => Ok(bytes.as_bytes().to_vec()),
+            Err(_) => {
+                let path: PathBuf = item.extract()?;
+                std::fs::read(&path).map_err(|e| io_error(e, &path, "read"))
+            }
+        }
+    }
+
+    fn key_error(error: EngineKeyError) -> PyErr {
+        match error {
+            EngineKeyError::NeedsPassword => password_error(
+                "The key is protected with a password: pass it with the key_password argument",
+            ),
+            EngineKeyError::WrongPassword => password_error("The password of the key is incorrect"),
+            other => PyValueError::new_err(format!("The key can't be read: {other}")),
+        }
+    }
+
+    fn sign_error(error: SignError) -> PyErr {
+        match error {
+            SignError::Pdf(error) => match error.kind() {
+                EngineError::EncryptedUpdate => PyValueError::new_err(
+                    "The PDF is protected with a password, and ozaru can't sign protected PDFs \
+                     yet: remove the protection first",
+                ),
+                EngineError::DamagedUpdate => PyValueError::new_err(
+                    "The PDF is damaged, so a signature can't be added to it: repair it first \
+                     by saving it with ozaru",
+                ),
+                _ => save_error(error),
+            },
+            other => {
+                let text = other.to_string();
+                let mut chars = text.chars();
+                let first = chars.next().map(|c| c.to_uppercase().collect::<String>());
+                PyValueError::new_err(format!("{}{}", first.unwrap_or_default(), chars.as_str()))
+            }
+        }
+    }
+
+    /// Sign the PDF with a certificate and save the result to `output`.
+    ///
+    /// The signature is added at the end of the file, so the original bytes,
+    /// and any signature they have, stay as they were.
+    ///
+    /// - `key`: the private key, as the bytes or the path of a `.p12` or
+    ///   `.pfx` file, or of a PEM or DER file of the key (PKCS #8, PKCS #1 or
+    ///   SEC 1), with `key_password` if it is protected. RSA and ECDSA keys
+    ///   (P-256, P-384 and P-521) can sign.
+    /// - `certificate`: the signer's certificate, if the key file doesn't have
+    ///   it; `chain`: the certificates that lead from it to an authority, one
+    ///   or several, as bytes or paths in PEM or DER. Those in the key file are
+    ///   sent too.
+    /// - `signer`: instead of `key`, a function that signs: it is given the
+    ///   bytes to sign and returns their signature, made with `hash`: for RSA
+    ///   with PKCS #1 v1.5, for ECDSA in DER. With it the key can stay in a
+    ///   token, a smart card or a cloud service. It needs `certificate`.
+    /// - `field`: the name of the signature field: an empty one of the form,
+    ///   or a new one, by default `Signature1` or the next free number.
+    /// - `page` and `rect`: where a new field shows, counted from 1, and its
+    ///   box `(x0, y0, x1, y1)` in points from the top left corner of the
+    ///   page. Without `rect` the signature is invisible. `text` is what the
+    ///   box shows: by default who signed, when, and the reason and location.
+    /// - `reason`, `location`, `contact` and `name`: what the signature says.
+    /// - `certify`: certify the document, saying what may change afterwards:
+    ///   `"no_changes"`, `"forms"` (filling in forms and signing) or
+    ///   `"annotations"` (that and annotations). Only the first signature can.
+    /// - `pades`: a PAdES signature (`ETSI.CAdES.detached`), as the European
+    ///   rules for electronic signatures ask, instead of `adbe.pkcs7.detached`.
+    /// - `hash`: `"sha256"`, `"sha384"` or `"sha512"`.
+    ///
+    /// The private key is used by ozaru's own code, which isn't hardened
+    /// against attackers who time it or measure its power from close by. That
+    /// is fine on your own computer; a server that signs for others with a
+    /// valuable key should use `signer` with a hardware token or a key service.
+    #[pyfunction]
+    #[pyo3(signature = (path, output, *, key = None, key_password = None, certificate = None, chain = None, signer = None, field = None, page = 1, rect = None, reason = None, location = None, contact = None, name = None, text = None, certify = None, pades = false, hash = "sha256"))]
+    #[allow(clippy::too_many_arguments)]
+    fn sign(
+        py: Python<'_>,
+        path: Source,
+        output: PathBuf,
+        key: Option<&Bound<'_, PyAny>>,
+        key_password: Option<String>,
+        certificate: Option<&Bound<'_, PyAny>>,
+        chain: Option<&Bound<'_, PyAny>>,
+        signer: Option<Py<PyAny>>,
+        field: Option<String>,
+        page: usize,
+        rect: Option<(f64, f64, f64, f64)>,
+        reason: Option<String>,
+        location: Option<String>,
+        contact: Option<String>,
+        name: Option<String>,
+        text: Option<String>,
+        certify: Option<&str>,
+        pades: bool,
+        hash: &str,
+    ) -> PyResult<()> {
+        let hash = match hash {
+            "sha256" => Hash::Sha256,
+            "sha384" => Hash::Sha384,
+            "sha512" => Hash::Sha512,
+            other => {
+                return Err(PyValueError::new_err(format!(
+                    "\"{other}\" isn't a hash for signing: use sha256, sha384 or sha512"
+                )));
+            }
+        };
+        let certify = match certify {
+            None => None,
+            Some("no_changes") => Some(1),
+            Some("forms") => Some(2),
+            Some("annotations") => Some(3),
+            Some(other) => {
+                return Err(PyValueError::new_err(format!(
+                    "certify must be \"no_changes\", \"forms\" or \"annotations\", not \"{other}\""
+                )));
+            }
+        };
+        if page == 0 {
+            return Err(PyValueError::new_err("Pages are counted from 1"));
+        }
+        if let Some(callable) = &signer
+            && !callable.bind(py).is_callable()
+        {
+            return Err(pyo3::exceptions::PyTypeError::new_err(
+                "signer must be a function that takes bytes and returns their signature",
+            ));
+        }
+
+        // The key, and the certificates: the given one first, then the key
+        // file's, then the chain, each once.
+        let mut certificates: Vec<Vec<u8>> = trusted_certificates(py, certificate)?
+            .into_iter()
+            .map(|c| c.der)
+            .collect();
+        let private = match (key, &signer) {
+            (Some(_), Some(_)) => {
+                return Err(PyValueError::new_err("Give either key or signer, not both"));
+            }
+            (None, None) => {
+                return Err(PyValueError::new_err(
+                    "Give the key to sign with, or a signer function",
+                ));
+            }
+            (None, Some(_)) => None,
+            (Some(key), None) => {
+                let data = bytes_or_path(key)?;
+                let read = read_key_file(&data, key_password.as_deref()).map_err(key_error)?;
+                let private = read.key.ok_or_else(|| {
+                    PyValueError::new_err("The key file has no private key, only certificates")
+                })?;
+                certificates.extend(read.certificates);
+                Some(private)
+            }
+        };
+        certificates.extend(trusted_certificates(py, chain)?.into_iter().map(|c| c.der));
+        let mut unique: Vec<Vec<u8>> = Vec::new();
+        for der in certificates {
+            if !unique.contains(&der) {
+                unique.push(der);
+            }
+        }
+        let mut certificates = unique;
+        if let Some(private) = &private {
+            let at = certificates
+                .iter()
+                .position(|der| private.matches_certificate(der))
+                .ok_or_else(|| {
+                    PyValueError::new_err(if certificates.is_empty() {
+                        "The key file has no certificate: pass it with the certificate argument"
+                    } else {
+                        "The private key isn't the one of the certificate"
+                    })
+                })?;
+            let own = certificates.remove(at);
+            certificates.insert(0, own);
+        } else if certificates.is_empty() {
+            return Err(PyValueError::new_err(
+                "A signer function needs the signer's certificate: pass it with the certificate \
+                 argument",
+            ));
+        }
+
+        let random: Vec<u8> = py.import("os")?.call_method1("urandom", (32,))?.extract()?;
+        let mut options = SignatureOptions::new(now_in_utc(py)?);
+        options.field = field;
+        options.page = page - 1;
+        options.reason = reason;
+        options.location = location;
+        options.contact = contact;
+        options.name = name;
+        options.text = text.map(|t| t.lines().map(str::to_string).collect());
+        options.certify = certify;
+        options.pades = pades;
+        options.hash = hash;
+        // A Python exception of the signer function, raised again as it was.
+        let raised: Arc<Mutex<Option<PyErr>>> = Arc::new(Mutex::new(None));
+        let caught = raised.clone();
+        work(py, move || {
+            let data = path.load()?;
+            let signed = in_new_thread(move || {
+                let mut document = unlocked_document(&data, None)?;
+                if let Some((x0, y0, x1, y1)) = rect {
+                    let pages = document.pages();
+                    let area = pages.get(options.page).map(Page::crop_box).ok_or_else(|| {
+                        PyIndexError::new_err(format!(
+                            "There is no page {}: the PDF has {} pages",
+                            options.page + 1,
+                            pages.len()
+                        ))
+                    })?;
+                    options.rect = Some([
+                        area.left + x0.min(x1),
+                        area.top - y0.max(y1),
+                        area.left + x0.max(x1),
+                        area.top - y0.min(y1),
+                    ]);
+                }
+                let mut sign_with = |bytes: &[u8]| -> Result<Vec<u8>, String> {
+                    match (&private, &signer) {
+                        (Some(private), _) => private
+                            .sign(hash, bytes, &random)
+                            .ok_or_else(|| "the key can't sign".to_string()),
+                        (None, Some(callable)) => Python::attach(|py| {
+                            let result = callable
+                                .call1(py, (PyBytes::new(py, bytes),))
+                                .and_then(|value| value.extract::<Vec<u8>>(py));
+                            result.map_err(|error| {
+                                let text = error.to_string();
+                                *caught.lock().unwrap_or_else(PoisonError::into_inner) =
+                                    Some(error);
+                                text
+                            })
+                        }),
+                        (None, None) => Err("nothing to sign with".to_string()),
+                    }
+                };
+                sign_document(&mut document, &certificates, &options, &mut sign_with)
+                    .map_err(sign_error)
+            })
+            .unwrap_or_else(|_| Err(damaged()))?;
+            write_file(&output, &signed)
+        })?
+        .map_err(|error| {
+            raised
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take()
+                .unwrap_or(error)
+        })
     }
 
     /// A file attached to the PDF.
@@ -7196,6 +7455,53 @@ def saslprep(text):
                 values,
                 self.password.clone(),
                 incremental,
+            )
+        }
+
+        /// Sign the PDF and save the result to `output`: see `ozaru.sign`.
+        #[pyo3(signature = (output, *, key = None, key_password = None, certificate = None, chain = None, signer = None, field = None, page = 1, rect = None, reason = None, location = None, contact = None, name = None, text = None, certify = None, pades = false, hash = "sha256"))]
+        #[allow(clippy::too_many_arguments)]
+        fn sign(
+            &self,
+            py: Python<'_>,
+            output: PathBuf,
+            key: Option<&Bound<'_, PyAny>>,
+            key_password: Option<String>,
+            certificate: Option<&Bound<'_, PyAny>>,
+            chain: Option<&Bound<'_, PyAny>>,
+            signer: Option<Py<PyAny>>,
+            field: Option<String>,
+            page: usize,
+            rect: Option<(f64, f64, f64, f64)>,
+            reason: Option<String>,
+            location: Option<String>,
+            contact: Option<String>,
+            name: Option<String>,
+            text: Option<String>,
+            certify: Option<&str>,
+            pades: bool,
+            hash: &str,
+        ) -> PyResult<()> {
+            sign(
+                py,
+                self.source(),
+                output,
+                key,
+                key_password,
+                certificate,
+                chain,
+                signer,
+                field,
+                page,
+                rect,
+                reason,
+                location,
+                contact,
+                name,
+                text,
+                certify,
+                pades,
+                hash,
             )
         }
 

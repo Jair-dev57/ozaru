@@ -1,4 +1,4 @@
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from datetime import datetime
 from os import PathLike
 from pathlib import Path
@@ -890,6 +890,35 @@ def verify_signatures(
     """Check the signatures against the certificates you trust, in PEM or DER.
     Whether a certificate was revoked isn't checked."""
 
+def sign(
+    path: PdfSource,
+    output: str | PathLike[str],
+    *,
+    key: str | PathLike[str] | bytes | None = None,
+    key_password: str | None = None,
+    certificate: str | PathLike[str] | bytes | None = None,
+    chain: _Certificates | None = None,
+    signer: Callable[[bytes], bytes] | None = None,
+    field: str | None = None,
+    page: int = 1,
+    rect: tuple[float, float, float, float] | None = None,
+    reason: str | None = None,
+    location: str | None = None,
+    contact: str | None = None,
+    name: str | None = None,
+    text: str | None = None,
+    certify: Literal["no_changes", "forms", "annotations"] | None = None,
+    pades: bool = False,
+    hash: Literal["sha256", "sha384", "sha512"] = "sha256",
+) -> None:
+    """Sign the PDF with a certificate and save the result to `output`, as an
+    incremental update. `key` is a `.p12`/`.pfx` file or a PEM or DER key, with
+    `key_password` if protected; or `signer`, a function that signs the bytes it
+    is given with `hash`, keeps the key elsewhere and needs `certificate`.
+    Without `rect` the signature is invisible. `certify` makes it a
+    certification, and `pades` a PAdES signature. The key is used by ozaru's
+    own code, which isn't hardened against timing or power measurements."""
+
 class FormField:
     """A field of the form of a PDF: a text box, a check box, a list..."""
 
@@ -1534,6 +1563,27 @@ class Document:
         incremental: bool = False,
     ) -> None: ...
     def verify_signatures(self, *, trusted: _Certificates | None = None) -> list[SignatureCheck]: ...
+    def sign(
+        self,
+        output: str | PathLike[str],
+        *,
+        key: str | PathLike[str] | bytes | None = None,
+        key_password: str | None = None,
+        certificate: str | PathLike[str] | bytes | None = None,
+        chain: _Certificates | None = None,
+        signer: Callable[[bytes], bytes] | None = None,
+        field: str | None = None,
+        page: int = 1,
+        rect: tuple[float, float, float, float] | None = None,
+        reason: str | None = None,
+        location: str | None = None,
+        contact: str | None = None,
+        name: str | None = None,
+        text: str | None = None,
+        certify: Literal["no_changes", "forms", "annotations"] | None = None,
+        pades: bool = False,
+        hash: Literal["sha256", "sha384", "sha512"] = "sha256",
+    ) -> None: ...
     def encrypt(
         self,
         output: str | PathLike[str],
