@@ -861,6 +861,35 @@ class Signature:
 def signatures(path: PdfSource, *, password: str | None = None) -> list[Signature]:
     """The digital signatures of the PDF, unverified, in the order they were made."""
 
+class SignatureCheck:
+    """What checking a signature found."""
+
+    @property
+    def signature(self) -> Signature: ...
+    @property
+    def ok(self) -> bool:
+        """Intact, trusted and covering the whole file. Revocation isn't checked."""
+    @property
+    def intact(self) -> bool:
+        """The signed bytes are unchanged, and the signer's key signed them."""
+    @property
+    def trusted(self) -> bool:
+        """The signer's certificate leads to one you trust."""
+    @property
+    def covers_whole_file(self) -> bool: ...
+    @property
+    def timestamp_trusted(self) -> bool: ...
+    @property
+    def problems(self) -> list[str]: ...
+
+_Certificates = bytes | str | PathLike[str] | Collection[bytes | str | PathLike[str]]
+
+def verify_signatures(
+    path: PdfSource, *, trusted: _Certificates | None = None, password: str | None = None
+) -> list[SignatureCheck]:
+    """Check the signatures against the certificates you trust, in PEM or DER.
+    Whether a certificate was revoked isn't checked."""
+
 class FormField:
     """A field of the form of a PDF: a text box, a check box, a list..."""
 
@@ -1504,6 +1533,7 @@ class Document:
         *,
         incremental: bool = False,
     ) -> None: ...
+    def verify_signatures(self, *, trusted: _Certificates | None = None) -> list[SignatureCheck]: ...
     def encrypt(
         self,
         output: str | PathLike[str],

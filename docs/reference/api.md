@@ -726,7 +726,7 @@ ozaru.signatures(path: PdfSource, *, password: str | None = None) -> list[ozaru.
 
 Returns the digital signatures of the PDF, in the order they were made, or an empty
 list. **Nothing is verified**: this is what the file says. See
-[Read digital signatures](../tutorial/read-signatures.md). Also `Document.signatures`.
+[Read and verify signatures](../tutorial/read-signatures.md). Also `Document.signatures`.
 
 A `Signature` has `field`, `page`, `signer`, `reason`, `location`, `contact`, `date`,
 `timestamped`, `timestamp`, `is_document_timestamp`, `certification`,
@@ -742,6 +742,28 @@ A `Certificate` has `name`, `subject`, `issuer_name`, `issuer`, `serial_number`,
 - `ozaru.PasswordError` (a `ValueError`) if the PDF is protected and the password
   is missing or wrong.
 - `OSError` subclasses if the file can't be read.
+
+## `verify_signatures`
+
+```python
+ozaru.verify_signatures(path: PdfSource, *, trusted=None, password: str | None = None) -> list[ozaru.SignatureCheck]
+```
+
+Checks each signature against the certificates you trust. `trusted` is one
+certificate or a collection of them, each as `bytes` or a path, in PEM or DER; a PEM
+file may hold several. Also `Document.verify_signatures(trusted=...)`. See
+[Verify them](../tutorial/read-signatures.md#verify-them).
+
+A `SignatureCheck` has `signature`, `ok`, `intact`, `trusted`, `covers_whole_file`,
+`timestamp_trusted` and `problems`. **Revocation of certificates isn't checked.**
+
+**Raises**
+
+- `ValueError` if a trusted certificate can't be read, or the file is damaged or not
+  a PDF.
+- `ozaru.PasswordError` (a `ValueError`) if the PDF is protected and the password
+  is missing or wrong.
+- `OSError` subclasses if a file can't be read.
 
 ## `permissions`
 

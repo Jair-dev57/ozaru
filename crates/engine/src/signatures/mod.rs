@@ -1,12 +1,13 @@
 //! The digital signatures of a document (ISO 32000-2, section 12.8): who signed,
 //! when, and how much of the file each signature covers.
 //!
-//! **Nothing is verified.** What is read is what the file says: whether the
-//! signature really matches the file and the certificate is to be trusted is
-//! another question.
+//! Reading verifies nothing: what [`read_signatures`] gives is what the file
+//! says. [`verify_signature`] checks whether a signature really matches the
+//! file and leads to a certificate the caller trusts.
 
 mod asn1;
 mod cms;
+mod verify;
 mod x509;
 
 use std::collections::{HashMap, HashSet};
@@ -16,6 +17,7 @@ use crate::base::deadline;
 use crate::document::{Date, Document, FieldKind, decode_text_string, parse_date};
 use crate::syntax::{Dictionary, Object, ObjectId};
 
+pub use verify::{Verification, verify_signature};
 pub use x509::{Certificate, Name};
 
 // The most signatures read, and the most steps up the tree of fields.
@@ -67,6 +69,9 @@ pub struct Signature {
     pub covers_whole_file: bool,
     /// `/Contents`, the signature itself, with the zeros that fill its space.
     pub contents: Vec<u8>,
+    // The two pieces `/ByteRange` says are signed, as start and end, if the
+    // gap between them holds this signature and nothing else.
+    ranges: Option<[(usize, usize); 2]>,
 }
 
 impl Signature {
@@ -190,7 +195,11 @@ fn read_one(document: &mut Document<'_>, value: &Object) -> Option<Signature> {
 
     let date = text(document, dictionary, "M").and_then(|date| parse_date(&date));
     let byte_range = entry(document, dictionary, "ByteRange");
-    let (signed_length, covers_whole_file) = coverage(document, &byte_range, &contents);
+    let Coverage {
+        signed_length,
+        covers_whole_file,
+        ranges,
+    } = coverage(document, &byte_range, &contents);
     Some(Signature {
         field: String::new(),
         page: None,
@@ -209,37 +218,46 @@ fn read_one(document: &mut Document<'_>, value: &Object) -> Option<Signature> {
         digest: signed.digest,
         signed_length,
         covers_whole_file,
+        ranges,
         contents,
         subfilter,
     })
 }
 
+#[derive(Default)]
+struct Coverage {
+    signed_length: Option<usize>,
+    covers_whole_file: bool,
+    ranges: Option<[(usize, usize); 2]>,
+}
+
 // How far `/ByteRange`, `[0 a b c]`, reaches, and whether it is the whole file
 // but the `/Contents` string between its two pieces. Anything else hidden in
 // that gap would not be signed.
-fn coverage(
-    document: &mut Document<'_>,
-    byte_range: &Object,
-    contents: &[u8],
-) -> (Option<usize>, bool) {
-    let numbers: Vec<usize> = byte_range
-        .as_array()
-        .unwrap_or_default()
+fn coverage(document: &mut Document<'_>, byte_range: &Object, contents: &[u8]) -> Coverage {
+    let items = byte_range.as_array().unwrap_or_default();
+    if items.len() != 4 {
+        return Coverage::default();
+    }
+    let numbers: Vec<usize> = items
         .iter()
-        .take(5)
         .filter_map(|n| usize::try_from(resolved(document, n).as_integer()?).ok())
         .collect();
     let &[start, first, second, length] = numbers.as_slice() else {
-        return (None, false);
+        return Coverage::default();
     };
     let file = document.resolver().file();
     let end = second.checked_add(length).filter(|&end| end <= file.len());
     let Some(end) = end.filter(|_| start == 0 && first < second) else {
-        return (None, false);
+        return Coverage::default();
     };
     let rest_is_blank = file[end..].iter().all(u8::is_ascii_whitespace);
-    let whole = rest_is_blank && is_hex_string_of(&file[first..second], contents);
-    (Some(end), whole)
+    let placed = is_hex_string_of(&file[first..second], contents);
+    Coverage {
+        signed_length: Some(end),
+        covers_whole_file: rest_is_blank && placed,
+        ranges: placed.then_some([(0, first), (second, end)]),
+    }
 }
 
 // Whether `gap` is `contents` written as a hexadecimal string.

@@ -1,4 +1,4 @@
-# Read digital signatures
+# Read and verify signatures
 
 `ozaru.signatures` tells who signed a PDF, when, and whether it changed
 afterwards:
@@ -12,11 +12,9 @@ for signature in ozaru.signatures("contract.pdf"):
         print("The file changed after this signature.")
 ```
 
-!!! warning "Nothing is verified yet"
-    ozaru reads what the file says. It doesn't check that the signature matches
-    the file, nor that the certificate is trustworthy: anyone can make a
-    certificate with any name. Don't rely on this to accept a document.
-    Verifying signatures comes in a later version.
+!!! warning "Reading is not verifying"
+    `signatures` gives what the file says: anyone can write a signature with any
+    name. To accept a document, [verify its signatures](#verify-them).
 
 A PDF with several signatures gives them in the order they were made. A field
 still waiting to be signed isn't listed; see it with `form_fields`.
@@ -49,6 +47,53 @@ From the command line:
 $ ozaru signatures contract.pdf
 Signature1	Ada Peña	2026-03-04T10:06:07-05:00	covers the whole file
 ```
+
+## Verify them
+
+`ozaru.verify_signatures` checks the mathematics and the certificates. You say
+which authorities you trust, with their certificates in PEM or DER:
+
+```python
+import ozaru
+
+for check in ozaru.verify_signatures("contract.pdf", trusted=["root.pem"]):
+    print(check.signature.signer, check.ok)
+    for problem in check.problems:
+        print(" ", problem)
+```
+
+| Attribute | True when |
+|---|---|
+| `intact` | What was signed hasn't changed, and the holder of the certificate's key signed it. |
+| `trusted` | The certificate leads to one in `trusted`, and every certificate on the way is valid. |
+| `covers_whole_file` | Nothing was added to the file after signing. |
+| `ok` | All three. |
+| `timestamp_trusted` | The time stamp is correct and from an authority you trust. |
+
+ozaru brings **no list of authorities**: without `trusted`, no signature is
+trusted. Get the root certificate from whoever you expect to sign, or from your
+country's or organization's list of certification authorities. You can also trust
+a person's own certificate directly.
+
+Certificates are checked at the time of a trusted time stamp, or else **now**: a
+signature without a stamp stops being trusted when its certificate expires.
+
+!!! warning "What isn't checked"
+    - **Revocation:** a certificate that its authority cancelled, for instance
+      because its key was stolen, still passes.
+    - **What changed after signing:** `covers_whole_file` says that something
+      was added, not whether it is harmless. In a file signed several times, the
+      earlier signatures don't cover the later ones, so their `ok` is `False`.
+
+ozaru checks RSA (PKCS #1 v1.5 and PSS, 1024 to 8192 bits) and ECDSA on P-256,
+P-384 and P-521, with SHA-1 and SHA-2. Other kinds are reported as problems.
+
+```console
+$ ozaru verify contract.pdf --trust root.pem
+Signature1	Ada Peña	intact, trusted, covers the whole file
+```
+
+The command ends with status 1 unless every signature is `ok`.
 
 ## Keep signatures valid
 

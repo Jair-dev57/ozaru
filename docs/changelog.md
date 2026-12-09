@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.3
+
+- New `ozaru.verify_signatures`, `Document.verify_signatures` and `ozaru verify`: check that what a signature signs
+  hasn't changed, that the signer's key signed it, and that its certificate leads to one you trust, with time stamps.
+  RSA (PKCS #1 v1.5 and PSS) and ECDSA (P-256, P-384, P-521), written for ozaru and checked against thousands of
+  signatures made by OpenSSL. **Revocation of certificates isn't checked.**
+
 ## 0.15.2
 
 - New `ozaru.signatures`, `Document.signatures` and `ozaru signatures`: the digital signatures of a PDF, with who
