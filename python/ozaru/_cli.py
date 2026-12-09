@@ -180,6 +180,40 @@ def _signatures(args: argparse.Namespace) -> None:
     print("Not verified: this is what the file says.", file=sys.stderr)
 
 
+def _verify(args: argparse.Namespace) -> None:
+    pdf = _native.open(_source(args.file), password=args.password)
+    checks = pdf.verify_signatures(trusted=args.trust or None)
+    if args.json:
+        _print_json(
+            [
+                {
+                    "field": check.signature.field,
+                    "signer": check.signature.signer,
+                    **_record(check, ("ok", "intact", "trusted", "covers_whole_file", "timestamp_trusted",
+                                      "problems")),
+                }
+                for check in checks
+            ]
+        )
+    elif not checks:
+        print("No signatures.")
+    else:
+        for check in checks:
+            state = [
+                "intact" if check.intact else "NOT INTACT",
+                "trusted" if check.trusted else "NOT TRUSTED",
+                "covers the whole file" if check.covers_whole_file else "THE FILE CHANGED AFTER SIGNING",
+            ]
+            name = check.signature.signer or "unknown signer"
+            print("\t".join([_printable(check.signature.field), _printable(name), ", ".join(state)]))
+            for problem in check.problems:
+                print(f"\t{_printable(problem)}")
+        print("Revocation of certificates isn't checked.", file=sys.stderr)
+    # 1 unless every signature is good, as a check in a script expects.
+    if not checks or not all(check.ok for check in checks):
+        raise SystemExit(1)
+
+
 def _attachments(args: argparse.Namespace) -> None:
     pdf = _native.open(_source(args.file), password=args.password)
     folder = Path(args.output) if args.output else None
@@ -676,6 +710,9 @@ def _parser() -> argparse.ArgumentParser:
     command("labels", "print the label of each page (i, ii, 1, A-1...)", _labels)
     sub = command("signatures", "list the digital signatures, without verifying them", _signatures)
     sub.add_argument("--json", action="store_true", help="everything read, as JSON")
+    sub = command("verify", "check the digital signatures", _verify)
+    sub.add_argument("--trust", action="append", metavar="CERT", help="a certificate you trust, PEM or DER")
+    sub.add_argument("--json", action="store_true")
     sub = command("attachments", "list the attached files, or save them with -o", _attachments)
     sub.add_argument("-o", "--output", help="folder to save them into")
     sub = command("images", "save the images to a folder", _images)

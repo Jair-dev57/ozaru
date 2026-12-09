@@ -6,8 +6,11 @@ use super::x509::Certificate;
 use crate::document::Date;
 
 const SIGNED_DATA: &str = "1.2.840.113549.1.7.2";
-const TIME_STAMP_INFO: &str = "1.2.840.113549.1.9.16.1.4";
+pub(super) const DATA: &str = "1.2.840.113549.1.7.1";
+pub(super) const TIME_STAMP_INFO: &str = "1.2.840.113549.1.9.16.1.4";
 const SIGNING_TIME: &str = "1.2.840.113549.1.9.5";
+const MESSAGE_DIGEST: &str = "1.2.840.113549.1.9.4";
+const CONTENT_TYPE: &str = "1.2.840.113549.1.9.3";
 const TIME_STAMP_TOKEN: &str = "1.2.840.113549.1.9.16.2.14";
 
 // The most certificates and attributes read.
@@ -27,6 +30,25 @@ pub(super) struct SignedData {
     pub stamped: bool,
     /// When that authority says it saw it.
     pub stamp_time: Option<Date>,
+    /// How many signers it has; only the first is read.
+    pub signers: usize,
+    /// The object identifier of what is signed.
+    pub content_type: String,
+    /// What is signed, if it is inside.
+    pub content: Option<Vec<u8>>,
+    /// The object identifier of the signer's hash.
+    pub digest_oid: String,
+    /// The signed attributes, encoded as the set that was signed.
+    pub signed_attributes: Option<Vec<u8>>,
+    /// The hash of the content that the signed attributes give.
+    pub message_digest: Option<Vec<u8>>,
+    /// The type of content that the signed attributes give.
+    pub attribute_type: Option<String>,
+    /// The signature's AlgorithmIdentifier, and the signature.
+    pub algorithm: Vec<u8>,
+    pub signature: Vec<u8>,
+    /// The time stamp token that comes with the signature, as encoded.
+    pub stamp_token: Option<Vec<u8>>,
 }
 
 /// Reads the signed data in `bytes`, which may have padding after it. `None`
@@ -36,6 +58,17 @@ pub(super) fn read(bytes: &[u8]) -> Option<SignedData> {
     let parts = signed_data(content)?;
     let mut data = SignedData::default();
     let mut signer_info = None;
+    if let Some(encapsulated) = parts.children().nth(2) {
+        let mut encapsulated = encapsulated.children();
+        data.content_type = encapsulated
+            .next()
+            .and_then(|oid| oid.oid())
+            .unwrap_or_default();
+        data.content = encapsulated
+            .next()
+            .and_then(|content| content.children().next())
+            .map(|content| content.octets());
+    }
     for part in parts.children().skip(3) {
         if part.tag == context(0) {
             data.certificates = part
@@ -44,6 +77,7 @@ pub(super) fn read(bytes: &[u8]) -> Option<SignedData> {
                 .filter_map(Certificate::from_value)
                 .collect();
         } else if part.tag == asn1::SET {
+            data.signers = part.children().take(MAX_ITEMS).count();
             signer_info = part.children().next();
         }
     }
@@ -54,6 +88,14 @@ pub(super) fn read(bytes: &[u8]) -> Option<SignedData> {
         read_signer(info, &mut data);
     }
     Some(data)
+}
+
+/// The hash and the digest that a TSTInfo says it saw.
+pub(super) fn imprint(info: &[u8]) -> Option<(String, Vec<u8>)> {
+    let (info, _) = asn1::read(info)?;
+    let mut imprint = info.children().nth(2)?.children();
+    let algorithm = imprint.next()?.children().next()?.oid()?;
+    Some((algorithm, imprint.next()?.octets()))
 }
 
 // The SignedData inside a ContentInfo.
@@ -100,15 +142,33 @@ fn read_signer(info: Value<'_>, data: &mut SignedData) {
                 .position(|certificate| certificate.key_identifier.as_deref() == Some(&key[..]))
         };
     }
-    data.digest = parts
+    data.digest_oid = parts
         .next()
         .and_then(|algorithm| algorithm.children().next())
         .and_then(|oid| oid.oid())
+        .unwrap_or_default();
+    data.digest = Some(data.digest_oid.clone())
+        .filter(|oid| !oid.is_empty())
         .map(digest_name);
     for part in parts {
+        // The signature's algorithm and value, between the attributes.
+        if part.tag == asn1::SEQUENCE {
+            data.algorithm = part.raw.to_vec();
+            continue;
+        }
+        if part.tag & !0x20 == 0x04 {
+            data.signature = part.octets();
+            continue;
+        }
         // The signed attributes, and the ones added afterwards.
         if part.tag != context(0) && part.tag != context(1) {
             continue;
+        }
+        if part.tag == context(0) {
+            // What is signed is the attributes with the tag of a set.
+            let mut set = part.raw.to_vec();
+            set[0] = asn1::SET;
+            data.signed_attributes = Some(set);
         }
         for attribute in part.children().take(MAX_ITEMS) {
             let mut pair = attribute.children();
@@ -118,9 +178,14 @@ fn read_signer(info: Value<'_>, data: &mut SignedData) {
             };
             match kind.as_deref() {
                 Some(SIGNING_TIME) if part.tag == context(0) => data.signing_time = value.time(),
+                Some(MESSAGE_DIGEST) if part.tag == context(0) => {
+                    data.message_digest = Some(value.octets());
+                }
+                Some(CONTENT_TYPE) if part.tag == context(0) => data.attribute_type = value.oid(),
                 Some(TIME_STAMP_TOKEN) if part.tag == context(1) => {
                     data.stamped = true;
                     data.stamp_time = signed_data(value).and_then(stamp_time);
+                    data.stamp_token = Some(value.raw.to_vec());
                 }
                 _ => {}
             }
