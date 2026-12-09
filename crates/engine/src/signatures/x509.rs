@@ -82,6 +82,8 @@ pub struct Certificate {
     pub der: Vec<u8>,
     // What a signature may name it by, besides the issuer and the serial.
     pub(super) issuer_der: Vec<u8>,
+    // The serial number as it is written, sign and all.
+    pub(super) serial_der: Vec<u8>,
     pub(super) key_identifier: Option<Vec<u8>>,
     // What checking it takes.
     pub(super) subject_der: Vec<u8>,
@@ -127,7 +129,8 @@ impl Certificate {
         let mut parts = body.children().peekable();
         // The version, left out by version 1.
         parts.next_if(|part| part.tag == context(0));
-        let serial = parts.next().filter(|part| part.tag == asn1::INTEGER)?;
+        let serial_value = parts.next().filter(|part| part.tag == asn1::INTEGER)?;
+        let serial = serial_value;
         let _signature_algorithm = parts.next()?;
         let issuer = parts.next()?;
         let mut validity = parts.next()?.children();
@@ -155,6 +158,7 @@ impl Certificate {
             key,
             der: certificate.raw.to_vec(),
             issuer_der: issuer.raw.to_vec(),
+            serial_der: serial_value.raw.to_vec(),
             key_identifier,
             subject_der: subject.raw.to_vec(),
             signed: body.raw.to_vec(),

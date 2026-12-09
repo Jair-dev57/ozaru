@@ -11,6 +11,8 @@ mod images;
 pub(crate) use clean::parallel_map;
 pub use flatten::FlattenReport;
 mod redact;
+mod sign;
+pub(crate) use sign::{BYTE_RANGE_PLACEHOLDER, Placeholder};
 mod sanitize;
 mod structure;
 mod subset;

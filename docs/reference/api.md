@@ -765,6 +765,44 @@ A `SignatureCheck` has `signature`, `ok`, `intact`, `trusted`, `covers_whole_fil
   is missing or wrong.
 - `OSError` subclasses if a file can't be read.
 
+## `sign`
+
+```python
+ozaru.sign(path: PdfSource, output, *, key=None, key_password=None, certificate=None, chain=None,
+           signer=None, field=None, page=1, rect=None, reason=None, location=None, contact=None,
+           name=None, text=None, certify=None, pades=False, hash="sha256") -> None
+```
+
+Signs the PDF and saves the result to `output`, adding the signature at the end of
+the file. Also `Document.sign(output, ...)`. See [Sign a PDF](../tutorial/sign.md).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `key` | path or `bytes` | A `.p12` or `.pfx` file, or a PEM or DER private key (PKCS #8, PKCS #1, SEC 1). RSA, or ECDSA on P-256, P-384 or P-521. |
+| `key_password` | `str` | The password of `key`, if it has one. |
+| `certificate` | path or `bytes` | The signer's certificate, in PEM or DER, if `key` doesn't have it. |
+| `chain` | path, `bytes` or a collection of them | Certificates between the signer's and the authority, sent with the signature. |
+| `signer` | `Callable[[bytes], bytes]` | Instead of `key`: signs the bytes it is given with `hash` (RSA PKCS #1 v1.5, or ECDSA in DER). Needs `certificate`. |
+| `field` | `str` | An empty signature field to sign, or the name of a new one. By default a new `Signature1`, `Signature2`... |
+| `page`, `rect` | `int`, `(x0, y0, x1, y1)` | Where a new field shows: page from 1, box in points from the top left corner. Invisible without `rect`. |
+| `reason`, `location`, `contact`, `name` | `str` | What the signature says. |
+| `text` | `str` | The lines the box shows, instead of who signed, when, why and where. |
+| `certify` | `"no_changes"`, `"forms"`, `"annotations"` | Certifies the document, saying what may change afterwards. Only the first signature can. |
+| `pades` | `bool` | A PAdES signature (`ETSI.CAdES.detached`) instead of `adbe.pkcs7.detached`. |
+| `hash` | `"sha256"`, `"sha384"`, `"sha512"` | The hash of the signature. |
+
+**Raises**
+
+- `ozaru.PasswordError` (a `ValueError`) if `key` needs a password and none was
+  given, or it is wrong.
+- `ValueError` if the key or a certificate can't be read, the key isn't the
+  certificate's, the field is already signed or isn't a signature field, the
+  document is certified against more signatures or a new box, the PDF is
+  protected or damaged, or an argument is wrong.
+- `IndexError` if `page` doesn't exist.
+- Whatever `signer` raises.
+- `OSError` subclasses if a file can't be read or written.
+
 ## `permissions`
 
 ```python

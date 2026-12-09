@@ -427,7 +427,7 @@ The checklist, from the user's list of what a PDF library does. Done is what 0.1
 | 5 | Analysis | Tables, columns, rows, headings, forms and fields, blocks and regions | Done (0.12.3: `extract_headings` and `extract_regions`) |
 | 6 | OCR | After 1.0.0 | Not started |
 | 7 | Editing and annotations | Highlight, underline, notes, links, drawing, annotations edited, real redaction, flatten forms, create form fields | Done (0.11.x); what redaction and flattening leave for block 3 is in the review |
-| 8 | Security | Passwords, permissions, AES-256 and AES-128 and RC4 written, digital signatures (read, verify, sign), safety against malicious files | Missing: RC4 and AES-128 written, signatures |
+| 8 | Security | Passwords, permissions, AES-256 and AES-128 and RC4 written, digital signatures (read, verify, sign), safety against malicious files | Missing: time stamps and revocation |
 | 9 | Optimizing and repairing | Compress, optimize images, drop unused objects, repair, validate integrity, sanitize | Repair and dropping done; the rest missing |
 | 10 | Standards and accessibility | XMP, tags and structure tree read and written, PDF/UA and PDF/A checked | XMP done; the rest missing |
 
@@ -459,8 +459,9 @@ the numbers follow the rule of the last digit up to 5:
    downloading takes an explicit call (no fetching of URLs a user typed: SSRF), memory reserved from what a file claims
    checked in every reader, a budget of decoded bytes per document, limits of time and memory that a server can set
    (the base of a mode for untrusted files), outputs never placed by names inside a PDF, longer fuzzing, and a
-   `SECURITY.md` that says what is protected; then RC4 and AES-128 written (0.15.1, done: MuPDF, pypdf and qpdf open the files); reading (0.15.2, done: own ASN.1, certificates and signed data, tested on files signed by pyHanko and OpenSSL), validating (0.15.3, done: own RSA and ECDSA checked against OpenSSL, certificate chains to the caller's trusted ones, time stamps; revocation left for 0.15.5) and then making digital signatures (own
-   ASN.1, RSA, ECDSA and X.509: the biggest piece).
+   `SECURITY.md` that says what is protected; then RC4 and AES-128 written (0.15.1, done: MuPDF, pypdf and qpdf open the files); reading (0.15.2, done: own ASN.1, certificates and signed data, tested on files signed by pyHanko and OpenSSL), validating (0.15.3, done: own RSA and ECDSA checked against OpenSSL, certificate chains to the caller's trusted ones, time stamps; revocation left for 0.15.5) and then making digital signatures (0.15.4, done: own
+   key files, RSA and ECDSA signing, CMS, incremental signature fields, PAdES and certification, checked by pyHanko,
+   OpenSSL and Poppler; time stamps, revocation data and the review of the block in 0.15.5).
 7. **Standards and structure** (0.16.x): reading and writing the structure tree and tags, PDF/UA and PDF/A checks
    and what they need to be met, and optional content (layers).
 8. **Extraction parity** (0.17.x), what PyMuPDF gives that ozaru doesn't: the vector graphics of a page
@@ -580,6 +581,26 @@ Files of a few kilobytes made to hurt were run against each function, with the m
 
 Left as it is: the memory of the whole process isn't capped, and the deadline waits for the stream or image being
 decoded to end. Encrypting with the old methods and signatures are the rest of the block.
+
+### Signing (0.15.4)
+
+The key files are read by the engine: PKCS #12 (RFC 7292) with its own key derivation and MAC, or PBMAC1, and the
+ciphers of today (PBES2: PBKDF2 with AES or Triple DES) and of old programs (Triple DES and 40- or 128-bit RC2);
+PKCS #8, PKCS #1 and SEC 1 keys in PEM or DER, with OpenSSL's traditional PEM encryption too. A wrong password is
+told apart from a damaged file by the MAC, or else by the padding and the DER inside.
+
+RSA signs with PKCS #1 v1.5 and ECDSA with the nonce of RFC 6979, so a poor source of random numbers can't leak
+the key. The arithmetic is the one written for checking, which doesn't run in constant time; random numbers hide
+the work instead: the RSA exponent gets a random multiple of `(p - 1)(q - 1)` added, and the ECDSA nonce a random
+multiple of the order. Every signature is checked with the public key before it leaves, so a fault can't give out
+one that shows the primes. This is meant for signing on one's own computer: a service that signs with a valuable
+key should keep it in hardware, which `signer` allows.
+
+A signature is an incremental update: the field and widget (or the empty field it fills), the signature
+dictionary with `/ByteRange` of fixed-width numbers and `/Contents` of zeros, then the ranges written in, the bytes
+around `/Contents` hashed, and the DER of the CMS SignedData written in hexadecimal. The room left is the size of
+the certificates plus 8 KiB. After a certification, a new field that shows is refused: pyHanko and Acrobat take
+it for a change the certification doesn't allow.
 
 ### Review of block 5 (0.14.0 to 0.14.5)
 

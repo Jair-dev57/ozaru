@@ -1,7 +1,8 @@
 //! Checking ECDSA signatures (FIPS 186-5) on the NIST curves P-256, P-384 and
 //! P-521.
 
-use super::modular::{Modulus, from_bytes, is_zero, less};
+use super::modular::{Modulus, add_plain, from_bytes, is_zero, less, mul_plain, to_bytes};
+use super::{Hash, hmac};
 
 /// A curve `y^2 = x^3 - 3x + b` over the integers modulo a prime.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,6 +137,21 @@ impl Field {
     }
 }
 
+// The leftmost bits of `digest`, as many as the order has, as a number.
+fn bits_to_integer(digest: &[u8], order: &Modulus) -> Option<Vec<u64>> {
+    let words = order.len();
+    let digest = &digest[..digest.len().min(order.bits().div_ceil(8))];
+    let mut e = from_bytes(digest, words)?;
+    let spare = (digest.len() * 8).saturating_sub(order.bits());
+    if spare > 0 {
+        for index in 0..words {
+            let above = e.get(index + 1).copied().unwrap_or(0);
+            e[index] = e[index] >> spare | above << (64 - spare);
+        }
+    }
+    Some(e)
+}
+
 impl Curve {
     fn parameters(self) -> &'static Parameters {
         match self {
@@ -189,16 +205,7 @@ impl Curve {
                 return Some(false);
             }
         }
-        // The leftmost bits of the digest, as many as the order has.
-        let digest = &digest[..digest.len().min(order.bits().div_ceil(8))];
-        let mut e = from_bytes(digest, words)?;
-        let spare = (digest.len() * 8).saturating_sub(order.bits());
-        if spare > 0 {
-            for index in 0..words {
-                let above = e.get(index + 1).copied().unwrap_or(0);
-                e[index] = e[index] >> spare | above << (64 - spare);
-            }
-        }
+        let mut e = bits_to_integer(digest, &order)?;
         if !less(&e, order.limbs()) {
             e = order.sub(&e, order.limbs());
         }
@@ -248,5 +255,149 @@ impl Curve {
             x = order.sub(&x, order.limbs());
         }
         Some(x == r)
+    }
+}
+
+impl Curve {
+    // The base point, in Montgomery's form.
+    fn base(self, field: &Field) -> Option<Point> {
+        let parameters = self.parameters();
+        let length = field.p.len();
+        let mut one = vec![0u64; length];
+        one[0] = 1;
+        Some(Point {
+            x: field.p.enter(&from_bytes(&hex(parameters.x), length)?),
+            y: field.p.enter(&from_bytes(&hex(parameters.y), length)?),
+            z: field.p.enter(&one),
+        })
+    }
+
+    // `scalar` times `point`, with the scalar's bits taken from the top.
+    fn multiply(field: &Field, point: &Point, scalar: &[u64]) -> Point {
+        let mut result = field.infinity();
+        for bit in (0..scalar.len() * 64).rev() {
+            result = field.double(&result);
+            if scalar[bit / 64] >> (bit % 64) & 1 == 1 {
+                result = field.add(&result, point);
+            }
+        }
+        result
+    }
+
+    // The coordinates of a point, as plain numbers, or `None` at infinity.
+    fn affine(field: &Field, point: &Point) -> Option<(Vec<u64>, Vec<u64>)> {
+        let p = &field.p;
+        if is_zero(&point.z) {
+            return None;
+        }
+        let length = p.len();
+        let exponent = to_bytes(&p.sub(p.limbs(), &from_bytes(&[2], length)?), length * 8);
+        let inverse = p.pow(&point.z, &exponent);
+        let square = p.mul(&inverse, &inverse);
+        let x = p.leave(&p.mul(&point.x, &square));
+        let y = p.leave(&p.mul(&point.y, &p.mul(&square, &inverse)));
+        Some((x, y))
+    }
+
+    /// The public key of a private key, written uncompressed. `None` unless the
+    /// private key is from 1 to the order less one.
+    pub fn public_key(self, private: &[u8]) -> Option<Vec<u8>> {
+        let parameters = self.parameters();
+        let field = Field {
+            p: Modulus::new(&hex(parameters.p))?,
+        };
+        let order = Modulus::new(&hex(parameters.n))?;
+        let d = from_bytes(private, order.len())?;
+        if is_zero(&d) || !less(&d, order.limbs()) {
+            return None;
+        }
+        let point = Self::multiply(&field, &self.base(&field)?, &d);
+        let (x, y) = Self::affine(&field, &point)?;
+        let bytes = field.p.bits().div_ceil(8);
+        let mut out = vec![4];
+        out.extend(to_bytes(&x, bytes));
+        out.extend(to_bytes(&y, bytes));
+        Some(out)
+    }
+
+    /// The signature `(r, s)` of `digest` by a private key, each as many bytes
+    /// as the order has. The nonce is made from the key and the digest, as RFC
+    /// 6979 says, so a poor source of random numbers can't leak the key;
+    /// `random` only hides the work from timing and power measurements. The
+    /// signature is checked before it is returned.
+    pub fn sign(
+        self,
+        private: &[u8],
+        hash: Hash,
+        digest: &[u8],
+        random: &[u8],
+    ) -> Option<(Vec<u8>, Vec<u8>)> {
+        let parameters = self.parameters();
+        let field = Field {
+            p: Modulus::new(&hex(parameters.p))?,
+        };
+        let order = Modulus::new(&hex(parameters.n))?;
+        let words = order.len();
+        let size = order.bits().div_ceil(8);
+        let d = from_bytes(private, words)?;
+        if is_zero(&d) || !less(&d, order.limbs()) {
+            return None;
+        }
+        let mut e = bits_to_integer(digest, &order)?;
+        if !less(&e, order.limbs()) {
+            e = order.sub(&e, order.limbs());
+        }
+
+        // The nonce of RFC 6979, section 3.2.
+        let secret = to_bytes(&d, size);
+        let hashed = to_bytes(&e, size);
+        let hlen = hash.digest(&[&[]]).len();
+        let mut v = vec![1u8; hlen];
+        let mut key = vec![0u8; hlen];
+        for marker in [0u8, 1] {
+            key = hmac(hash, &key, &[&v, &[marker], &secret, &hashed]);
+            v = hmac(hash, &key, &[&v]);
+        }
+        let (k, r) = loop {
+            let mut stream = Vec::new();
+            while stream.len() < size {
+                v = hmac(hash, &key, &[&v]);
+                stream.extend_from_slice(&v);
+            }
+            let k = bits_to_integer(&stream, &order)?;
+            if !is_zero(&k) && less(&k, order.limbs()) {
+                // k + r n is the same point, with other bits to work through.
+                let mut blinded = k.clone();
+                if random.len() >= 8 {
+                    let extra = u64::from_be_bytes(random[..8].try_into().ok()?);
+                    blinded = add_plain(&k, &mul_plain(order.limbs(), &[extra]));
+                }
+                let point = Self::multiply(&field, &self.base(&field)?, &blinded);
+                let (x, _) = Self::affine(&field, &point)?;
+                // x is below p, which is less than twice the order.
+                let mut reduced = from_bytes(&to_bytes(&x, field.p.len() * 8), words)?;
+                while !less(&reduced, order.limbs()) {
+                    reduced = order.sub(&reduced, order.limbs());
+                }
+                if !is_zero(&reduced) {
+                    break (k, reduced);
+                }
+            }
+            key = hmac(hash, &key, &[&v, &[0]]);
+            v = hmac(hash, &key, &[&v]);
+        };
+        // s = (e + r d) / k.
+        let two = from_bytes(&[2], words)?;
+        let exponent = to_bytes(&order.sub(order.limbs(), &two), words * 8);
+        let inverse = order.pow(&order.enter(&k), &exponent);
+        let rd = order.mul(&order.enter(&r), &d);
+        let sum = order.add(&e, &rd);
+        let s = order.mul(&inverse, &sum);
+        if is_zero(&s) {
+            return None;
+        }
+        let (r, s) = (to_bytes(&r, size), to_bytes(&s, size));
+        let public = self.public_key(private)?;
+        self.verify(&public, digest, &r, &s).then_some((r, s))
     }
 }

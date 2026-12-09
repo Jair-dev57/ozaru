@@ -647,6 +647,37 @@ def _encrypt(args: argparse.Namespace) -> None:
     print(args.output)
 
 
+def _sign(args: argparse.Namespace) -> None:
+    import getpass
+    import os
+
+    password = args.key_password if args.key_password is not None else os.environ.get("OZARU_KEY_PASSWORD")
+    options = {
+        "key": args.key,
+        "certificate": args.certificate,
+        "chain": args.chain,
+        "field": args.field,
+        "page": args.page,
+        "rect": tuple(args.rect) if args.rect else None,
+        "reason": args.reason,
+        "location": args.location,
+        "contact": args.contact,
+        "name": args.name,
+        "certify": args.certify,
+        "pades": args.pades,
+        "hash": args.hash,
+    }
+    pdf = _native.open(_source(args.file), password=args.password)
+    try:
+        pdf.sign(args.output, key_password=password, **options)
+    except _native.PasswordError:
+        # Asked for, when it can be, rather than written where others see it.
+        if password is not None or not sys.stdin.isatty():
+            raise
+        pdf.sign(args.output, key_password=getpass.getpass("Password of the key: "), **options)
+    print(args.output)
+
+
 def _fill(args: argparse.Namespace) -> None:
     values: dict[str, Any] = {}
     for item in args.values:
@@ -910,6 +941,28 @@ def _parser() -> argparse.ArgumentParser:
         default="aes-256",
         help="aes-128 and rc4-128 are for old readers; rc4-128 is broken",
     )
+    sub = command("sign", "sign with a certificate", _sign)
+    sub.add_argument("-o", "--output", required=True)
+    sub.add_argument("--key", required=True, help="a .p12 or .pfx file, or a PEM or DER key")
+    sub.add_argument(
+        "--key-password",
+        help="its password; safer in the OZARU_KEY_PASSWORD variable, or asked for if neither is given",
+    )
+    sub.add_argument("--certificate", help="the signer's certificate, if the key file doesn't have it")
+    sub.add_argument("--chain", action="append", metavar="CERT", help="a certificate between it and the authority")
+    sub.add_argument("--field", help="the signature field: an empty one, or a new one")
+    sub.add_argument("--page", type=int, default=1, help="the page of a visible signature (default: 1)")
+    sub.add_argument(
+        "--rect", type=float, nargs=4, metavar=("X0", "Y0", "X1", "Y1"),
+        help="its box, in points from the top left corner; invisible without it",
+    )
+    sub.add_argument("--reason")
+    sub.add_argument("--location")
+    sub.add_argument("--contact")
+    sub.add_argument("--name")
+    sub.add_argument("--certify", choices=("no_changes", "forms", "annotations"), help="what may change afterwards")
+    sub.add_argument("--pades", action="store_true", help="a PAdES signature (ETSI.CAdES.detached)")
+    sub.add_argument("--hash", choices=("sha256", "sha384", "sha512"), default="sha256")
     sub = command("fill", "fill form fields: name=value, and true or false for check boxes", _fill)
     sub.add_argument("values", nargs="+", metavar="name=value")
     sub.add_argument("-o", "--output", required=True)

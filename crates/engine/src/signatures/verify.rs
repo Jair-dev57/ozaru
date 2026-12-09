@@ -372,7 +372,7 @@ fn check_chain(
 }
 
 // The modulus and exponent of an RSA SubjectPublicKeyInfo.
-fn rsa_key(info: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+pub(super) fn rsa_key(info: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
     let (info, _) = asn1::read(info)?;
     let bits = info.children().nth(1)?;
     let (key, _) = asn1::read(bits.content.get(1..)?)?;
@@ -479,7 +479,7 @@ fn check_math(
 }
 
 // The curve and the point of an ECDSA SubjectPublicKeyInfo.
-fn ec_key(info: &[u8]) -> Option<(Curve, Vec<u8>)> {
+pub(super) fn ec_key(info: &[u8]) -> Option<(Curve, Vec<u8>)> {
     let (info, _) = asn1::read(info)?;
     let mut parts = info.children();
     let mut algorithm = parts.next()?.children();
