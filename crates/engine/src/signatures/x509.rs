@@ -83,6 +83,29 @@ pub struct Certificate {
     // What a signature may name it by, besides the issuer and the serial.
     pub(super) issuer_der: Vec<u8>,
     pub(super) key_identifier: Option<Vec<u8>>,
+    // What checking it takes.
+    pub(super) subject_der: Vec<u8>,
+    // The part the issuer signed, how, and the signature.
+    pub(super) signed: Vec<u8>,
+    pub(super) signature_algorithm: Vec<u8>,
+    pub(super) signature: Vec<u8>,
+    pub(super) public_key: Vec<u8>,
+    pub(super) extensions: Extensions,
+}
+
+// What the extensions say about the use of a certificate.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct Extensions {
+    // Whether it may issue certificates, and how many may hang below it.
+    pub authority: bool,
+    pub path_length: Option<usize>,
+    // The bits of keyUsage, bit 0 first, if it has the extension.
+    pub key_usage: Option<u16>,
+    // The purposes of extendedKeyUsage, if it has the extension.
+    pub purposes: Option<Vec<String>>,
+    // Whether it has a critical extension this engine doesn't understand, which
+    // means it can't be trusted (RFC 5280, section 4.2).
+    pub unknown_critical: bool,
 }
 
 impl Certificate {
@@ -96,7 +119,11 @@ impl Certificate {
         if certificate.tag != asn1::SEQUENCE {
             return None;
         }
-        let body = certificate.children().next()?;
+        let mut outer = certificate.children();
+        let body = outer.next()?;
+        let signature_algorithm = outer.next()?.raw.to_vec();
+        // A bit string: first the number of unused bits, none here.
+        let signature = outer.next()?.content.get(1..)?.to_vec();
         let mut parts = body.children().peekable();
         // The version, left out by version 1.
         parts.next_if(|part| part.tag == context(0));
@@ -107,10 +134,12 @@ impl Certificate {
         let not_before = validity.next().and_then(|time| time.time());
         let not_after = validity.next().and_then(|time| time.time());
         let subject = parts.next()?;
-        let key = key_kind(parts.next()?);
-        let key_identifier = parts
+        let public_key = parts.next()?;
+        let key = key_kind(public_key);
+        let (extensions, key_identifier) = parts
             .find(|part| part.tag == context(3))
-            .and_then(subject_key_identifier);
+            .map(read_extensions)
+            .unwrap_or_default();
         // The leading zero that keeps a positive integer positive isn't part
         // of the number.
         let serial = match serial.content {
@@ -127,6 +156,12 @@ impl Certificate {
             der: certificate.raw.to_vec(),
             issuer_der: issuer.raw.to_vec(),
             key_identifier,
+            subject_der: subject.raw.to_vec(),
+            signed: body.raw.to_vec(),
+            signature_algorithm,
+            signature,
+            public_key: public_key.raw.to_vec(),
+            extensions,
         })
     }
 }
@@ -167,15 +202,63 @@ fn modulus_bits(bits: Value<'_>) -> Option<usize> {
     Some((modulus.len() - start) * 8 - leading)
 }
 
-fn subject_key_identifier(extensions: Value<'_>) -> Option<Vec<u8>> {
-    let list = extensions.children().next()?;
-    list.children().take(MAX_ATTRIBUTES).find_map(|extension| {
-        let mut parts = extension.children();
-        if parts.next()?.oid()? != "2.5.29.14" {
-            return None;
+// What the extensions say, and the subject key identifier.
+fn read_extensions(extensions: Value<'_>) -> (Extensions, Option<Vec<u8>>) {
+    let mut found = Extensions::default();
+    let mut identifier = None;
+    let Some(list) = extensions.children().next() else {
+        return (found, identifier);
+    };
+    for (index, extension) in list.children().enumerate() {
+        if index >= MAX_ATTRIBUTES {
+            // Too many to read them all, so some critical one may be missed.
+            found.unknown_critical = true;
+            break;
         }
-        let value = parts.find(|part| part.tag != asn1::BOOLEAN)?.octets();
-        let (identifier, _) = asn1::read(&value)?;
-        Some(identifier.content.to_vec())
-    })
+        let mut parts = extension.children();
+        let Some(kind) = parts.next().and_then(|oid| oid.oid()) else {
+            continue;
+        };
+        let mut next = parts.next();
+        let critical = next.is_some_and(|v| v.tag == asn1::BOOLEAN && v.content != [0]);
+        if next.is_some_and(|v| v.tag == asn1::BOOLEAN) {
+            next = parts.next();
+        }
+        let value = next.map(|v| v.octets()).unwrap_or_default();
+        let value = asn1::read(&value).map(|(value, _)| value);
+        match kind.as_str() {
+            "2.5.29.14" => identifier = value.map(|v| v.content.to_vec()),
+            "2.5.29.15" => {
+                found.key_usage = value.map(|bits| {
+                    let byte = |i: usize| bits.content.get(i + 1).copied().unwrap_or(0);
+                    u16::from(byte(0).reverse_bits()) | u16::from(byte(1).reverse_bits()) << 8
+                });
+            }
+            "2.5.29.19" => {
+                for part in value.iter().flat_map(|v| v.children()) {
+                    if part.tag == asn1::BOOLEAN {
+                        found.authority = part.content != [0];
+                    } else if part.tag == asn1::INTEGER {
+                        found.path_length = match part.content {
+                            [length] => Some(usize::from(*length)),
+                            _ => None,
+                        };
+                    }
+                }
+            }
+            "2.5.29.37" => {
+                found.purposes = value.map(|v| {
+                    v.children()
+                        .take(MAX_ATTRIBUTES)
+                        .filter_map(|oid| oid.oid())
+                        .collect()
+                });
+            }
+            // The alternative name, the authority's key and the policies don't
+            // limit what is checked here.
+            "2.5.29.17" | "2.5.29.35" | "2.5.29.32" => {}
+            _ => found.unknown_critical |= critical,
+        }
+    }
+    (found, identifier)
 }

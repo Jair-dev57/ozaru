@@ -1,11 +1,12 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use ozaru_engine::signatures::{Certificate, read_signatures};
+use ozaru_engine::document::Date;
+use ozaru_engine::signatures::{Certificate, read_signatures, verify_signature};
 use ozaru_engine::{Document, OpenOptions};
 
-// Reads the input as a certificate, and as a PDF whose signatures are read. It
-// never panics.
+// Reads the input as a certificate, and as a PDF whose signatures are read and
+// checked. It never panics.
 fuzz_target!(|data: &[u8]| {
     let _ = Certificate::read(data);
     let options = OpenOptions {
@@ -16,6 +17,17 @@ fuzz_target!(|data: &[u8]| {
         && !document.needs_password()
         && document.page_count() <= 16
     {
-        read_signatures(&mut document);
+        let now = Date {
+            year: 2027,
+            month: 1,
+            day: 1,
+            hour: 0,
+            minute: 0,
+            second: 0,
+            utc_offset: Some(0),
+        };
+        for signature in read_signatures(&mut document).iter().take(4) {
+            verify_signature(signature, data, &signature.certificates, now);
+        }
     }
 });

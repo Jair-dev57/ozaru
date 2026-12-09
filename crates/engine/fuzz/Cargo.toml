@@ -392,3 +392,10 @@ path = "fuzz_targets/signed_data.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "signature_math"
+path = "fuzz_targets/signature_math.rs"
+test = false
+doc = false
+bench = false

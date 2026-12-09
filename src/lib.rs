@@ -36,7 +36,7 @@ mod ozaru {
     };
     use ozaru_engine::signatures::{
         Certificate as EngineCertificate, Name as CertificateName, Signature as EngineSignature,
-        read_signatures,
+        read_signatures, verify_signature,
     };
     use ozaru_engine::text::{
         PageProblem, RegionKind, TableStrategy, TextBlock, document_blocks,
@@ -3086,6 +3086,160 @@ def saslprep(text):
         found
             .into_iter()
             .map(|signature| to_signature(py, signature))
+            .collect()
+    }
+
+    /// What checking a signature found. See `verify_signatures`.
+    #[pyclass(frozen, module = "ozaru")]
+    struct SignatureCheck {
+        #[pyo3(get)]
+        signature: Py<Signature>,
+        /// Whether the signed bytes are unchanged and the holder of the
+        /// signer's key signed them.
+        #[pyo3(get)]
+        intact: bool,
+        /// Whether the signer's certificate leads to one you trust.
+        #[pyo3(get)]
+        trusted: bool,
+        /// Whether nothing was added to the file after signing.
+        #[pyo3(get)]
+        covers_whole_file: bool,
+        /// Whether the time stamp was checked and comes from an authority you
+        /// trust.
+        #[pyo3(get)]
+        timestamp_trusted: bool,
+        #[pyo3(get)]
+        problems: Vec<String>,
+    }
+
+    #[pymethods]
+    impl SignatureCheck {
+        /// Intact, trusted and covering the whole file. Revocation of
+        /// certificates isn't checked.
+        #[getter]
+        fn ok(&self) -> bool {
+            self.intact && self.trusted && self.covers_whole_file
+        }
+
+        fn __repr__(&self) -> String {
+            let word = |value: bool| if value { "True" } else { "False" };
+            format!(
+                "SignatureCheck(ok={}, intact={}, trusted={}, covers_whole_file={})",
+                word(self.ok()),
+                word(self.intact),
+                word(self.trusted),
+                word(self.covers_whole_file)
+            )
+        }
+    }
+
+    // The certificates of `trusted`: one or several, each the bytes or the
+    // path of a file, in PEM or DER.
+    fn trusted_certificates(
+        py: Python<'_>,
+        trusted: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Vec<EngineCertificate>> {
+        let Some(trusted) = trusted else {
+            return Ok(Vec::new());
+        };
+        let single = trusted.is_instance_of::<PyString>()
+            || trusted.is_instance_of::<PyBytes>()
+            || trusted.hasattr("__fspath__")?;
+        let items: Vec<Bound<'_, PyAny>> = if single {
+            vec![trusted.clone()]
+        } else {
+            trusted.try_iter()?.collect::<PyResult<_>>()?
+        };
+        let invalid = || PyValueError::new_err("A trusted certificate can't be read");
+        let decode = py.import("base64")?.getattr("b64decode")?;
+        let mut certificates = Vec::new();
+        for item in items {
+            let data = match item.cast::<PyBytes>() {
+                Ok(bytes) => bytes.as_bytes().to_vec(),
+                Err(_) => {
+                    let path: PathBuf = item.extract()?;
+                    std::fs::read(&path).map_err(|e| io_error(e, &path, "read"))?
+                }
+            };
+            let text = String::from_utf8_lossy(&data);
+            let mut blocks = text.split("-----BEGIN CERTIFICATE-----").skip(1).peekable();
+            if blocks.peek().is_none() {
+                certificates.push(EngineCertificate::read(&data).ok_or_else(invalid)?);
+                continue;
+            }
+            for block in blocks {
+                let (body, _) = block
+                    .split_once("-----END CERTIFICATE-----")
+                    .ok_or_else(invalid)?;
+                let der: Vec<u8> = decode.call1((body,)).map_err(|_| invalid())?.extract()?;
+                certificates.push(EngineCertificate::read(&der).ok_or_else(invalid)?);
+            }
+        }
+        Ok(certificates)
+    }
+
+    fn now_in_utc(py: Python<'_>) -> PyResult<Date> {
+        let datetime = py.import("datetime")?;
+        let utc = datetime.getattr("timezone")?.getattr("utc")?;
+        let now = datetime.getattr("datetime")?.call_method1("now", (utc,))?;
+        let part = |name: &str| now.getattr(name)?.extract::<u8>();
+        Ok(Date {
+            year: now.getattr("year")?.extract()?,
+            month: part("month")?,
+            day: part("day")?,
+            hour: part("hour")?,
+            minute: part("minute")?,
+            second: part("second")?,
+            utc_offset: Some(0),
+        })
+    }
+
+    /// Check the digital signatures of the PDF: that what they sign wasn't
+    /// changed, and that their certificates lead to one in `trusted`, which is
+    /// one or several certificates, as bytes or paths, in PEM or DER. ozaru has
+    /// no list of authorities of its own: without `trusted`, nothing is.
+    ///
+    /// Certificates are checked at the time of a trusted time stamp, or else
+    /// now. **Whether a certificate was revoked isn't checked.**
+    #[pyfunction]
+    #[pyo3(signature = (path, *, trusted = None, password = None))]
+    fn verify_signatures(
+        py: Python<'_>,
+        path: Source,
+        trusted: Option<&Bound<'_, PyAny>>,
+        password: Option<String>,
+    ) -> PyResult<Vec<SignatureCheck>> {
+        let trusted = trusted_certificates(py, trusted)?;
+        let now = now_in_utc(py)?;
+        let password = password_candidates(py, password)?;
+        let found = work(py, || {
+            let data = path.load()?;
+            in_new_thread(move || {
+                let mut document = unlocked_document(&data, password.as_deref())?;
+                Ok(read_signatures(&mut document)
+                    .into_iter()
+                    .map(|signature| {
+                        deadline::check();
+                        let check = verify_signature(&signature, &data, &trusted, now);
+                        (signature, check)
+                    })
+                    .collect::<Vec<_>>())
+            })
+            .unwrap_or_else(|_| Err(damaged()))
+        })??;
+        found
+            .into_iter()
+            .map(|(signature, check)| {
+                let covers_whole_file = signature.covers_whole_file;
+                Ok(SignatureCheck {
+                    signature: Py::new(py, to_signature(py, signature)?)?,
+                    intact: check.intact,
+                    trusted: check.trusted,
+                    covers_whole_file,
+                    timestamp_trusted: check.timestamp_trusted,
+                    problems: check.problems,
+                })
+            })
             .collect()
     }
 
@@ -6829,6 +6983,21 @@ def saslprep(text):
                 .into_pyobject(py)?
                 .into_any()
                 .unbind())
+        }
+
+        /// Check the digital signatures: see `ozaru.verify_signatures`.
+        #[pyo3(signature = (*, trusted = None))]
+        fn verify_signatures(
+            &self,
+            py: Python<'_>,
+            trusted: Option<&Bound<'_, PyAny>>,
+        ) -> PyResult<Py<PyAny>> {
+            Ok(
+                verify_signatures(py, self.source(), trusted, self.password.clone())?
+                    .into_pyobject(py)?
+                    .into_any()
+                    .unbind(),
+            )
         }
 
         /// The fields of the form.

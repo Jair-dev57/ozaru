@@ -1,3 +1,4 @@
+import base64
 import json
 import subprocess
 import sys
@@ -62,3 +63,66 @@ def test_the_command_line_lists_them():
     (found,) = json.loads(run(FILES / "signed.pdf", "--json").stdout)
     assert found["signer"] == "Ada Peña" and found["issuer"] == "Example Root CA"
     assert run(FILES / "unsigned-field.pdf").stdout == "No signatures.\n"
+
+
+TRUSTED = FILES / "ca.der"
+
+
+def test_a_good_signature_is_ok_with_its_authority_trusted():
+    (check,) = ozaru.verify_signatures(FILES / "signed.pdf", trusted=TRUSTED)
+
+    assert check.ok and check.intact and check.trusted and check.covers_whole_file
+    assert check.problems == []
+    assert check.signature.signer == "Ada Peña"
+    assert "ok=True" in repr(check)
+
+
+def test_trusted_takes_bytes_paths_pem_and_lists(tmp_path):
+    der = TRUSTED.read_bytes()
+    pem = (
+        b"-----BEGIN CERTIFICATE-----\n"
+        + base64.encodebytes(der)
+        + b"-----END CERTIFICATE-----\n"
+    )
+    (tmp_path / "roots.pem").write_bytes(b"A note\n" + pem + pem)
+    for trusted in (der, pem, str(TRUSTED), [der], [tmp_path / "roots.pem"]):
+        assert ozaru.verify_signatures(FILES / "signed.pdf", trusted=trusted)[0].ok
+
+    for wrong in (b"nonsense", b"-----BEGIN CERTIFICATE-----\nMA==", [FILES / "signed.pdf"]):
+        with pytest.raises(ValueError, match="certificate"):
+            ozaru.verify_signatures(FILES / "signed.pdf", trusted=wrong)
+    with pytest.raises(FileNotFoundError):
+        ozaru.verify_signatures(FILES / "signed.pdf", trusted=tmp_path / "missing.pem")
+
+
+def test_what_is_wrong_is_told():
+    (untrusted,) = ozaru.verify_signatures(FILES / "signed.pdf")
+    assert untrusted.intact and not untrusted.trusted and not untrusted.ok
+    assert "trusted" in untrusted.problems[0]
+
+    (changed,) = ozaru.verify_signatures(FILES / "changed-after.pdf", trusted=TRUSTED)
+    assert changed.intact and changed.trusted and not changed.covers_whole_file and not changed.ok
+
+    data = (FILES / "signed.pdf").read_bytes().replace(b"%PDF-1.7", b"%PDF-1.6", 1)
+    (tampered,) = ozaru.verify_signatures(data, trusted=TRUSTED)
+    assert not tampered.intact and not tampered.ok
+    assert tampered.problems == ["the signed bytes were changed"]
+
+    document = ozaru.open(FILES / "expired-timestamped.pdf")
+    (stamped,) = document.verify_signatures(trusted=TRUSTED)
+    assert stamped.ok and stamped.timestamp_trusted
+
+
+def test_the_command_line_verifies():
+    def run(*args):
+        command = [sys.executable, "-X", "utf8", "-m", "ozaru", "verify", *map(str, args)]
+        return subprocess.run(command, capture_output=True, encoding="utf-8", check=False)
+
+    good = run(FILES / "signed.pdf", "--trust", TRUSTED)
+    assert good.returncode == 0 and "intact, trusted, covers the whole file" in good.stdout
+    assert "Revocation" in good.stderr
+    bad = run(FILES / "signed.pdf")
+    assert bad.returncode == 1 and "NOT TRUSTED" in bad.stdout
+    (found,) = json.loads(run(FILES / "signed.pdf", "--json").stdout)
+    assert found["intact"] and not found["ok"]
+    assert run(FILES / "unsigned-field.pdf").returncode == 1
