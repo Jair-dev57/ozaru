@@ -62,6 +62,11 @@ impl PrivateKey {
         }
     }
 
+    /// Whether the certificate in DER is of this key.
+    pub fn matches_certificate(&self, certificate: &[u8]) -> bool {
+        super::Certificate::read(certificate).is_some_and(|c| self.matches(&c.public_key))
+    }
+
     /// What the key is, as `RSA 2048` or `ECDSA P-256`.
     pub fn kind(&self) -> String {
         match self {

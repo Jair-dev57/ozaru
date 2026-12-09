@@ -18,6 +18,7 @@ mod optimize;
 mod redact;
 mod sanitize;
 mod serialize;
+mod sign;
 
 pub use annotation::{
     AnnotationChanges, AnnotationFilter, AnnotationShape, LinkTarget, MarkupKind, NewAnnotation,
@@ -40,3 +41,4 @@ pub use optimize::{ImageOptions, ImageReport};
 pub use redact::{GraphicsMode, ImageMode, RedactArea, RedactOptions, RedactReport};
 pub use sanitize::{SanitizeOptions, SanitizeReport};
 pub use serialize::{write_dictionary, write_indirect, write_object};
+pub use sign::{SignError, SignatureOptions, Signer, sign_document};

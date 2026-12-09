@@ -32,8 +32,8 @@ openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "ca.key", "-
         "-addext", "keyUsage=critical,keyCertSign,cRLSign")
 keep("ca.pem")
 
-for name, key in [("rsa", "rsa:2048"), ("p256", "ec:-pkeyopt ec_paramgen_curve:P-256"),
-                  ("p384", "ec"), ("p521", "ec"), ("rsa4096", "rsa:4096")]:
+for serial, (name, key) in enumerate([("rsa", "rsa:2048"), ("p256", "ec:-pkeyopt ec_paramgen_curve:P-256"),
+                  ("p384", "ec"), ("p521", "ec"), ("rsa4096", "rsa:4096")], 0x5150):
     if name in ("p384", "p521"):
         curve = {"p384": "secp384r1", "p521": "secp521r1"}[name]
         openssl("ecparam", "-name", curve, "-genkey", "-noout", "-out", f"{name}.sec1")
@@ -47,7 +47,7 @@ for name, key in [("rsa", "rsa:2048"), ("p256", "ec:-pkeyopt ec_paramgen_curve:P
             "-subj", f"/C=CO/O=Example Office/CN=Example Signer {name.upper()}")
     (WORK / "signer.ext").write_text("keyUsage=critical,digitalSignature,nonRepudiation\n")
     openssl("x509", "-req", "-in", f"{name}.csr", "-CA", "ca.pem", "-CAkey", "ca.key",
-            "-set_serial", "0x5157", *VALID, "-extfile", "signer.ext", "-out", f"{name}.pem")
+            "-set_serial", str(serial), *VALID, "-extfile", "signer.ext", "-out", f"{name}.pem")
 
 # PKCS #12, as programs write it today and as old ones did.
 p12 = ("pkcs12", "-export", "-certfile", "ca.pem", "-passout", PASSWORD)
