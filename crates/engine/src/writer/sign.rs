@@ -362,8 +362,11 @@ fn fill_signature(
     Ok(file)
 }
 
+// The last place of `needle`. The signature dictionary is the newest object
+// that the file's own data goes into: what follows it is the engine's, so the
+// last match is the placeholder even if the file wrote the same bytes earlier.
 fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack
         .windows(needle.len())
-        .position(|window| window == needle)
+        .rposition(|window| window == needle)
 }

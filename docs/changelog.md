@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.15.4
+
+- New `ozaru.sign`, `Document.sign` and `ozaru sign`: sign a PDF with a certificate, as an incremental update that
+  keeps the original bytes and its earlier signatures. Keys come from `.p12` and `.pfx` files (also old ones with
+  Triple DES and RC2) or from PEM and DER files, protected or not; RSA and ECDSA (P-256, P-384, P-521) sign.
+  Signatures can be invisible or show in a box, certify the document (`certify`), follow PAdES (`pades=True`), and
+  be made by a function of yours (`signer`) so the key can stay in a token or a key service. They are checked by
+  pyHanko, OpenSSL and Poppler in the tests. The private-key code is ozaru's own and isn't hardened against timing
+  or power measurements: on a server that signs for others, use `signer`. Time stamps and revocation data come in
+  0.15.5.
+
 ## 0.15.3
 
 - New `ozaru.verify_signatures`, `Document.verify_signatures` and `ozaru verify`: check that what a signature signs

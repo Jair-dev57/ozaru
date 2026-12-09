@@ -101,4 +101,6 @@ Most of what ozaru saves writes the whole file again, which breaks its
 signatures. `rotate`, `set_metadata` and `fill_form` take `incremental=True`, which adds the
 change at the end and keeps what was signed byte for byte.
 
-Next: [read page by page](read-page-by-page.md).
+To sign a PDF yourself, see [Sign a PDF](sign.md).
+
+Next: [sign a PDF](sign.md).

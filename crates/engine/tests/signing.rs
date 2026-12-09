@@ -209,6 +209,31 @@ fn a_bad_request_is_refused() {
     assert!(matches!(result, Err(SignError::Certificate)));
 }
 
+// A file that writes the placeholders itself, in an object that the signature
+// changes, doesn't mislead where the signature goes.
+#[test]
+fn a_file_that_imitates_the_placeholders_is_signed_right() {
+    use ozaru_engine::syntax::{Name, Object};
+    let original = file("report-flate.pdf");
+    let mut document = Document::open(&original).unwrap();
+    let mut editor = ozaru_engine::writer::Editor::new(&mut document).unwrap();
+    let catalog = editor.catalog();
+    let Object::Dictionary(mut dictionary) = editor.object(catalog).unwrap() else {
+        panic!("a catalog");
+    };
+    let fake = Object::Array(vec![
+        Object::Integer(0),
+        Object::Integer(9_999_999_999),
+        Object::Integer(9_999_999_999),
+        Object::Integer(9_999_999_999),
+    ]);
+    dictionary.insert(Name::from("Fake"), fake);
+    editor.set(catalog, Object::Dictionary(dictionary));
+    let tricky = editor.save().unwrap();
+    let signed = sign(&tricky, "rsa.p12", &SignatureOptions::new(now())).unwrap();
+    check(&signed);
+}
+
 #[test]
 fn a_key_knows_its_certificate() {
     let (rsa, rsa_certificates) = key_file("rsa.p12");
