@@ -731,6 +731,42 @@ of their own, the blending colour space, `/F` and `/UF`, fonts written in place 
 set but never used, which veraPDF doesn't ask to be embedded. `info-xmp` is part 1 only, as in veraPDF. Checking is
 fast: 64 ms on a 3 MB file of 12,800 tags.
 
+### PDF/UA checks (0.16.4)
+
+`standards::check_pdfua` checks PDF/UA-1. The rules on fonts are those of PDF/A-2u, so it runs `check_pdfa` at
+2u first and keeps its failures on fonts and reference XObjects (`Findings::absorb` keeps their counts), with the
+clauses of PDF/UA. Then its own passes. The header, the `/P` of an encryption dictionary (bit 10, for assistive
+technology), the XMP (`pdfuaid:part` 1 written with the prefix `pdfuaid`, `dc:title`) and `/DisplayDocTitle`.
+The structure tree, read by `read_tags` and walked once with the role map resolved again against the types of
+PDF 1.7 only (PDF/UA-1 is on PDF 1.7, so `Title` or `Aside` aren't standard there): each element's `/P`, its
+type, its language and the language inherited, figures and formulas, notes' `/ID`, headings (`H` or `Hn`, never
+both; `H1` first and no level skipped), where tables, lists and tables of contents may be and what they may hold.
+Each table is laid on a grid with its `/RowSpan` and `/ColSpan` (from `/A` attributes): rows of different widths
+or cells overlapping fail, and each data cell with content needs a `TH` of its row with `/Scope /Row` or `/Both`,
+or of its column with `/Column` or `/Both`, unless it names its headers with `/Headers`, whose names must be
+`/ID`s of elements (from the tree and the `/IDTree`). The walk keeps each marked-content identifier the tags own
+(by page or form) with whether its language is known, and each annotation's element.
+
+Each page's content is then parsed (not interpreted) with a stack of marked content: `Artifact`, a `/MCID` the
+tags own, or neither. What paints (text, paths filled or stroked, shadings, images) inside neither fails, as
+does an artifact inside tagged content or the reverse. Forms are read inside the marked content they are drawn
+in (once per kind of mark and language); a form with `/StructParents` has marked content of its own. Text shown
+in tagged content needs a language: the catalog's, its element's or a `/Lang` in its marked content. Annotations
+(not hidden, inside the crop box, not popups): in an `Annot`, `Link` or `Form` tag by their kind, described by
+`/Contents` or the element's `/Alt` (a form field by its field's `/TU`), on a page with `/Tabs /S`; printer marks
+in no tag. Last, bookmarks need the catalog's language, layer configurations a `/Name` and no `/AS`, no dynamic
+XFA (`dynamicRender` `required`), and every dictionary, also those written inside others, is looked at for media
+clips (`/CT` and `/Alt`) and attached files (`/F` and `/UF`).
+
+The checker was built against veraPDF 1.30.4 and its PDF/UA-1 profile. On the 297 files of veraPDF's own PDF/UA-1
+corpus (pass and fail files for each rule) the verdict is the same on 290; the other 7 test what neither checker
+here reads of font programs (widths, `CharSet`, `CIDSet`, `.notdef`, `/Differences` names) and forms used by more
+than one structure element. The comparison also found rules the PDF/A check missed and both now share: a
+`/CIDToGIDMap` that is neither a stream nor `/Identity`, CMaps not embedded or of another collection, `/WMode`,
+symbolic TrueType fonts with `/Encoding` (in every part, as veraPDF's PDF/A-2 profile asks too), and `/ToUnicode`
+values U+0000, U+FEFF and U+FFFE. The files of `tests/corpus/pdfua.py` (an accessible file written by hand, and
+copies that each break a rule) fail in veraPDF exactly on the clause they are named after.
+
 ### Review of block 6 (0.15.0 to 0.15.5)
 
 Block 6, security, checked against its aim: protect, read, verify and make signatures and protected files with the

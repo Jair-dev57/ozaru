@@ -657,6 +657,10 @@ def check_pdfa(
     """Check the PDF against a level of PDF/A; without one, the level it claims,
     or else PDF/A-2b."""
 
+def check_pdfua(path: PdfSource, *, password: str | None = None) -> ConformanceReport:
+    """Check the PDF against PDF/UA-1: tagged, all content in the tags or an
+    artifact, described, its language known, fonts embedded."""
+
 def validate(path: PdfSource, *, password: str | None = None) -> ValidationReport:
     """Read all of the PDF as a reader would and report what is wrong with it."""
 

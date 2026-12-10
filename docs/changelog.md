@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.16.4
+
+- New `ozaru.check_pdfua` and `ozaru pdfua`: check a PDF against PDF/UA-1 (ISO 14289-1), the standard for
+  accessible PDFs. The report, the same `ConformanceReport` as PDF/A's, names each rule broken with its clause:
+  the tags (all content tagged or an artifact, standard types, the role map), the language of every text,
+  headings, tables and their headers, lists, figures and formulas described, notes, annotations, links and form
+  fields in their tags and described, the tab order, the metadata and title, and the fonts. On veraPDF's own
+  PDF/UA-1 test files it gives veraPDF's verdict on 290 of 297.
+- `check_pdfa` checks more of composite fonts: a `/CIDToGIDMap` that is a stream or `/Identity`, CMaps that
+  aren't predefined embedded, the CMap and the CIDFont of the same character collection, the same `/WMode` in a
+  CMap and its dictionary; symbolic TrueType fonts without `/Encoding` in every part; and, for levels u and a, no
+  character mapped to U+0000, U+FEFF or U+FFFE.
+- A report of one failure says "1 rule broken".
+
 ## 0.16.3
 
 - New `ozaru.check_pdfa` and `ozaru pdfa`: check a PDF against PDF/A-1, 2 or 3, at levels b, u and a, at the level

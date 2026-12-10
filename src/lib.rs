@@ -7237,6 +7237,34 @@ def saslprep(text):
         Ok(*counts)
     }
 
+    // A report of a standard as Python gets it: the failures as rule,
+    // message, count, page (from 1), object and clause.
+    #[allow(clippy::type_complexity)]
+    fn conformance_tuple(
+        report: ozaru_engine::standards::Report,
+    ) -> (
+        String,
+        Option<String>,
+        bool,
+        Vec<(String, String, usize, Option<usize>, Option<u32>, String)>,
+    ) {
+        let failures = report
+            .failures
+            .into_iter()
+            .map(|failure| {
+                (
+                    failure.rule.to_string(),
+                    failure.message,
+                    failure.count,
+                    failure.page.map(|page| page + 1),
+                    failure.object.map(|id| id.number),
+                    failure.clause.to_string(),
+                )
+            })
+            .collect();
+        (report.standard, report.claimed, report.truncated, failures)
+    }
+
     /// Check the PDF against a level of PDF/A (the Python function
     /// `ozaru.check_pdfa` calls this). Returns the standard checked, the one
     /// the file claims, whether the report was cut, and the failures: rule,
@@ -7269,21 +7297,34 @@ def saslprep(text):
             in_new_thread(move || {
                 let mut document = unlocked_document(&data, password.as_deref())?;
                 let report = ozaru_engine::standards::check_pdfa(&mut document, level);
-                let failures = report
-                    .failures
-                    .into_iter()
-                    .map(|failure| {
-                        (
-                            failure.rule.to_string(),
-                            failure.message,
-                            failure.count,
-                            failure.page.map(|page| page + 1),
-                            failure.object.map(|id| id.number),
-                            failure.clause.to_string(),
-                        )
-                    })
-                    .collect();
-                Ok((report.standard, report.claimed, report.truncated, failures))
+                Ok(conformance_tuple(report))
+            })
+            .unwrap_or_else(|_| Err(damaged()))
+        })?
+    }
+
+    /// Check the PDF against PDF/UA-1 (the Python function `ozaru.check_pdfua`
+    /// calls this). Returns what `_check_pdfa` does.
+    #[pyfunction]
+    #[pyo3(name = "_check_pdfua", signature = (path, password = None))]
+    #[allow(clippy::type_complexity)]
+    fn check_pdfua_file(
+        py: Python<'_>,
+        path: Source,
+        password: Option<String>,
+    ) -> PyResult<(
+        String,
+        Option<String>,
+        bool,
+        Vec<(String, String, usize, Option<usize>, Option<u32>, String)>,
+    )> {
+        let password = password_candidates(py, password)?;
+        work(py, || {
+            let data = path.load()?;
+            in_new_thread(move || {
+                let mut document = unlocked_document(&data, password.as_deref())?;
+                let report = ozaru_engine::standards::check_pdfua(&mut document);
+                Ok(conformance_tuple(report))
             })
             .unwrap_or_else(|_| Err(damaged()))
         })?

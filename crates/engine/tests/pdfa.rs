@@ -90,6 +90,8 @@ fn rules_found_against_verapdf() {
             "6.8",
         ),
         ("object-header", vec!["object-header"], "6.1.9"),
+        ("composite-font", vec!["font", "font"], "6.2.11"),
+        ("symbolic-encoding", vec!["font"], "6.2.11"),
     ] {
         let report = check(&format!("pdfa/{name}.pdf"), None);
         assert_eq!(rules(&report), expected, "{name}: {:?}", report.failures);

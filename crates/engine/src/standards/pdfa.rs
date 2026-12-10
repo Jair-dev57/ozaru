@@ -127,6 +127,70 @@ const NAMED_ACTIONS: &[&[u8]] = &[b"NextPage", b"PrevPage", b"FirstPage", b"Last
 // The orderings of the character collections whose CIDs map to Unicode by
 // Adobe's tables.
 const ORDERINGS: &[&[u8]] = &[b"GB1", b"CNS1", b"Japan1", b"Korea1"];
+// The CMaps every reader has (ISO 32000-1, 9.7.5.2, Table 118).
+const PREDEFINED_CMAPS: &[&[u8]] = &[
+    b"Identity-H",
+    b"Identity-V",
+    b"GB-EUC-H",
+    b"GB-EUC-V",
+    b"GBpc-EUC-H",
+    b"GBpc-EUC-V",
+    b"GBK-EUC-H",
+    b"GBK-EUC-V",
+    b"GBKp-EUC-H",
+    b"GBKp-EUC-V",
+    b"GBK2K-H",
+    b"GBK2K-V",
+    b"UniGB-UCS2-H",
+    b"UniGB-UCS2-V",
+    b"UniGB-UTF16-H",
+    b"UniGB-UTF16-V",
+    b"B5pc-H",
+    b"B5pc-V",
+    b"HKscs-B5-H",
+    b"HKscs-B5-V",
+    b"ETen-B5-H",
+    b"ETen-B5-V",
+    b"ETenms-B5-H",
+    b"ETenms-B5-V",
+    b"CNS-EUC-H",
+    b"CNS-EUC-V",
+    b"UniCNS-UCS2-H",
+    b"UniCNS-UCS2-V",
+    b"UniCNS-UTF16-H",
+    b"UniCNS-UTF16-V",
+    b"83pv-RKSJ-H",
+    b"90ms-RKSJ-H",
+    b"90ms-RKSJ-V",
+    b"90msp-RKSJ-H",
+    b"90msp-RKSJ-V",
+    b"90pv-RKSJ-H",
+    b"Add-RKSJ-H",
+    b"Add-RKSJ-V",
+    b"EUC-H",
+    b"EUC-V",
+    b"Ext-RKSJ-H",
+    b"Ext-RKSJ-V",
+    b"H",
+    b"V",
+    b"UniJIS-UCS2-H",
+    b"UniJIS-UCS2-V",
+    b"UniJIS-UCS2-HW-H",
+    b"UniJIS-UCS2-HW-V",
+    b"UniJIS-UTF16-H",
+    b"UniJIS-UTF16-V",
+    b"KSC-EUC-H",
+    b"KSC-EUC-V",
+    b"KSCms-UHC-H",
+    b"KSCms-UHC-V",
+    b"KSCms-UHC-HW-H",
+    b"KSCms-UHC-HW-V",
+    b"KSCpc-EUC-H",
+    b"UniKS-UCS2-H",
+    b"UniKS-UCS2-V",
+    b"UniKS-UTF16-H",
+    b"UniKS-UTF16-V",
+];
 
 /// A part of PDF/A and a level of conformance: `PDF/A-2b`, say.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -1683,13 +1747,17 @@ impl Checker<'_, '_> {
                     .get("Subtype")
                     .and_then(Object::as_name)
                     .is_some_and(|s| s.as_bytes() == b"CIDFontType2");
-                if self.level.part >= 2
-                    && truetype
-                    && embedded
-                    && !descendant.contains_key("CIDToGIDMap")
-                {
-                    self.fail("font", format!("The font {name} has no /CIDToGIDMap"), id);
+                let map = self.get(&descendant, "CIDToGIDMap");
+                let mapped = matches!(map, Object::Stream(_))
+                    || map.as_name().is_some_and(|n| n.as_bytes() == b"Identity");
+                if truetype && embedded && !mapped {
+                    self.fail(
+                        "font",
+                        format!("The font {name} has no /CIDToGIDMap (a stream or /Identity)"),
+                        id,
+                    );
                 }
+                self.cmap(&dictionary, &descendant, &name, id);
                 if self.level.unicode() && !has_unicode {
                     let encoding = dictionary
                         .get("Encoding")
@@ -1744,9 +1812,10 @@ impl Checker<'_, '_> {
                 .get("Subtype")
                 .and_then(Object::as_name)
                 .is_some_and(|s| s.as_bytes() == b"Type0");
-            if !simple || dictionary.contains_key("ToUnicode") {
+            if !simple {
                 continue;
             }
+            let mapped = dictionary.contains_key("ToUnicode");
             let limits = self.resolver.limits();
             let mut diagnostics = Diagnostics::new(0);
             let Some(Font::Simple(font)) =
@@ -1754,6 +1823,25 @@ impl Checker<'_, '_> {
             else {
                 continue;
             };
+            let name = dictionary
+                .get("BaseFont")
+                .and_then(Object::as_name)
+                .map(|n| String::from_utf8_lossy(n.as_bytes()).into_owned())
+                .unwrap_or_else(|| "with no name".to_string());
+            // A /ToUnicode may not give U+0000, U+FEFF or U+FFFE.
+            let wrong = mapped
+                && codes.iter().any(|&code| {
+                    font.text(code)
+                        .is_some_and(|text| text.contains(['\0', '\u{feff}', '\u{fffe}']))
+                });
+            if wrong {
+                self.found.add(
+                    "font-unicode",
+                    format!("The font {name} maps characters to U+0000, U+FEFF or U+FFFE"),
+                    page,
+                    Some(id),
+                );
+            }
             let missing = codes
                 .iter()
                 .filter(|&&code| {
@@ -1761,12 +1849,7 @@ impl Checker<'_, '_> {
                         .is_none_or(|text| text.is_empty() || text == "\u{fffd}")
                 })
                 .count();
-            if missing > 0 {
-                let name = dictionary
-                    .get("BaseFont")
-                    .and_then(Object::as_name)
-                    .map(|n| String::from_utf8_lossy(n.as_bytes()).into_owned())
-                    .unwrap_or_else(|| "with no name".to_string());
+            if missing > 0 && !mapped {
                 self.found.add(
                     "font-unicode",
                     format!("Characters of the font {name} don't map to Unicode"),
@@ -1774,6 +1857,103 @@ impl Checker<'_, '_> {
                     Some(id),
                 );
             }
+        }
+    }
+
+    // The CMap of a composite font: embedded unless predefined, of the
+    // character collection of the CIDFont, written as vertical or horizontal
+    // as its dictionary says, and using no CMap that isn't predefined.
+    fn cmap(
+        &mut self,
+        font: &Dictionary,
+        descendant: &Dictionary,
+        name: &str,
+        id: Option<ObjectId>,
+    ) {
+        let info = self.dictionary(descendant.get("CIDSystemInfo").unwrap_or(&Object::Null));
+        let collection = |checker: &mut Self, info: &Dictionary| {
+            let text = |checker: &mut Self, key: &str| {
+                checker
+                    .get(info, key)
+                    .as_string()
+                    .map(|s| s.as_bytes().to_vec())
+            };
+            let registry = text(checker, "Registry");
+            let ordering = text(checker, "Ordering");
+            let supplement = checker.get(info, "Supplement").as_integer();
+            (registry, ordering, supplement)
+        };
+        let (registry, ordering, supplement) = collection(self, &info);
+        let different = || {
+            format!(
+                "The CMap and the CIDFont of the font {name} are of different character collections"
+            )
+        };
+        match self.get(font, "Encoding") {
+            Object::Name(cmap) => {
+                let cmap = cmap.as_bytes();
+                if cmap == b"Identity-H" || cmap == b"Identity-V" {
+                    return;
+                }
+                if !PREDEFINED_CMAPS.contains(&cmap) {
+                    self.fail(
+                        "font",
+                        format!(
+                            "The CMap {} of the font {name} isn't embedded",
+                            String::from_utf8_lossy(cmap)
+                        ),
+                        id,
+                    );
+                    return;
+                }
+                let theirs = predefined_ordering(cmap);
+                if registry.as_deref() != Some(b"Adobe") || ordering.as_deref() != Some(theirs) {
+                    self.fail("font", different(), id);
+                }
+            }
+            Object::Stream(stream) => {
+                let cmap = stream.dictionary().clone();
+                let theirs = self.dictionary(cmap.get("CIDSystemInfo").unwrap_or(&Object::Null));
+                let (their_registry, their_ordering, their_supplement) = collection(self, &theirs);
+                let named = cmap
+                    .get("CMapName")
+                    .and_then(Object::as_name)
+                    .map(|n| n.as_bytes().to_vec());
+                let identity = matches!(named.as_deref(), Some(b"Identity-H" | b"Identity-V"));
+                let compatible = registry.is_some()
+                    && registry == their_registry
+                    && ordering.is_some()
+                    && ordering == their_ordering
+                    && matches!((supplement, their_supplement), (Some(a), Some(b)) if a <= b);
+                if !identity && !compatible {
+                    self.fail("font", different(), id);
+                }
+                if let Some(used) = cmap.get("UseCMap").and_then(Object::as_name)
+                    && !PREDEFINED_CMAPS.contains(&used.as_bytes())
+                {
+                    self.fail(
+                        "font",
+                        format!("The CMap of the font {name} uses a CMap that isn't predefined"),
+                        id,
+                    );
+                }
+                let declared = self.get(&cmap, "WMode").as_integer().unwrap_or(0);
+                let program = font
+                    .get("Encoding")
+                    .and_then(Object::as_reference)
+                    .and_then(|cmap| self.resolver.stream_data(cmap).ok())
+                    .map(|decoded| written_wmode(&decoded.data).unwrap_or(0));
+                if program.is_some_and(|program| program != declared) {
+                    self.fail(
+                        "font",
+                        format!(
+                            "The CMap of the font {name} and its dictionary disagree on /WMode"
+                        ),
+                        id,
+                    );
+                }
+            }
+            _ => {}
         }
     }
 
@@ -1804,7 +1984,7 @@ impl Checker<'_, '_> {
     ) {
         let encoding = self.get(font, "Encoding");
         if symbolic {
-            if self.level.part == 1 && !encoding.is_null() {
+            if !encoding.is_null() {
                 self.fail(
                     "font",
                     format!("The symbolic TrueType font {name} has an /Encoding"),
@@ -2233,7 +2413,32 @@ struct ProfileHeader {
     space: [u8; 4],
 }
 
-// Whether `data` is a PDF that says it is PDF/A-1 or PDF/A-2.
+// The character collection (ordering) of the predefined CMap `name`: the
+// Adobe one it maps to.
+fn predefined_ordering(name: &[u8]) -> &'static [u8] {
+    let text = String::from_utf8_lossy(name);
+    if text.contains("GB") {
+        b"GB1"
+    } else if text.contains("CNS") || text.contains("B5") {
+        b"CNS1"
+    } else if text.contains("KS") {
+        b"Korea1"
+    } else {
+        b"Japan1"
+    }
+}
+
+// The `/WMode n def` of a CMap program, if it says.
+fn written_wmode(program: &[u8]) -> Option<i64> {
+    let text = String::from_utf8_lossy(program);
+    let at = text.find("/WMode")?;
+    text[at + 6..]
+        .split_whitespace()
+        .next()
+        .and_then(|value| value.parse().ok())
+}
+
+// Whether `group` is a transparency group.
 fn is_transparency_group(group: &Dictionary) -> bool {
     group
         .get("S")
@@ -2241,6 +2446,7 @@ fn is_transparency_group(group: &Dictionary) -> bool {
         .is_some_and(|s| s.as_bytes() == b"Transparency")
 }
 
+// Whether `data` is a PDF that says it is PDF/A-1 or PDF/A-2.
 fn embedded_is_pdfa(data: &[u8]) -> bool {
     if !data.starts_with(b"%PDF") {
         return false;
