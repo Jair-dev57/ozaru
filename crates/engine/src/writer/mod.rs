@@ -42,6 +42,6 @@ pub use redact::{GraphicsMode, ImageMode, RedactArea, RedactOptions, RedactRepor
 pub use sanitize::{SanitizeOptions, SanitizeReport};
 pub use serialize::{write_dictionary, write_indirect, write_object};
 pub use sign::{
-    SignError, SignatureOptions, Signer, Stamper, TimestampOptions, sign_document,
-    sign_document_stamped, timestamp_document,
+    SignError, SignatureOptions, Signer, Stamper, TimestampOptions, add_validation_data,
+    sign_document, sign_document_stamped, timestamp_document,
 };

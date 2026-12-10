@@ -2,13 +2,15 @@
 //! 32000-2, section 12.8; RFC 5652), and that its certificate leads to one the
 //! caller trusts (RFC 5280).
 //!
-//! **Not checked:** whether a certificate was revoked, and what changed in a
-//! file after it was signed.
+//! Whether a certificate was revoked is checked when asked, with the OCSP
+//! responses and CRLs given or kept in the file. **Not checked:** what changed in
+//! a file after it was signed.
 
-use super::Signature;
 use super::asn1::{self, context};
 use super::cms::{self, SignedData};
+use super::revocation::{Revocation, revocation_status};
 use super::x509::Certificate;
+use super::{Signature, ValidationData};
 use crate::base::deadline;
 use crate::crypto::{Curve, Hash, RsaKey};
 use crate::document::Date;
@@ -33,6 +35,12 @@ pub struct Verification {
     /// Whether its time stamp was checked and comes from a trusted authority,
     /// whose time is then the one certificates are checked at.
     pub timestamp_trusted: bool,
+    /// Whether, when asked, every certificate from the signer's to the trusted
+    /// one was found not revoked at the time it is checked at.
+    pub revocation_checked: bool,
+    /// Whether a certificate on the way was revoked by then. Such a signature
+    /// isn't trusted.
+    pub revoked: bool,
     /// What is wrong, in words.
     pub problems: Vec<String>,
 }
@@ -45,6 +53,27 @@ pub fn verify_signature(
     file: &[u8],
     trusted: &[Certificate],
     now: Date,
+) -> Verification {
+    verify_signature_with(
+        signature,
+        file,
+        trusted,
+        now,
+        &ValidationData::default(),
+        false,
+    )
+}
+
+/// [`verify_signature`], with the certificates of `extra` to build the chain
+/// and, if `revocation`, a check that none on the way was revoked, with the
+/// OCSP responses and CRLs of `extra` and those the signature carries.
+pub fn verify_signature_with(
+    signature: &Signature,
+    file: &[u8],
+    trusted: &[Certificate],
+    now: Date,
+    extra: &ValidationData,
+    revocation: bool,
 ) -> Verification {
     let mut result = Verification::default();
     let Some([first, second]) = signature.ranges else {
@@ -107,15 +136,71 @@ pub fn verify_signature(
             .push("the certificate of the signer isn't for signing".to_string());
         return result;
     }
-    match check_chain(signer, &signed.certificates, trusted, time) {
-        Ok(()) => {
-            result.trusted = true;
-            result.timestamp_trusted |= signature.is_document_timestamp;
+    let mut others = signed.certificates.clone();
+    others.extend(
+        extra
+            .certificates
+            .iter()
+            .take(MAX_EXTRA)
+            .filter_map(|der| Certificate::read(der)),
+    );
+    let path = match check_chain(signer, &others, trusted, time) {
+        Ok(path) => path,
+        Err(problem) => {
+            result.problems.push(problem);
+            return result;
         }
-        Err(problem) => result.problems.push(problem),
+    };
+    result.trusted = true;
+    result.timestamp_trusted |= signature.is_document_timestamp;
+    if revocation {
+        let ocsps: Vec<Vec<u8>> = extra
+            .ocsps
+            .iter()
+            .chain(&signed.archived_ocsps)
+            .take(MAX_EXTRA)
+            .cloned()
+            .collect();
+        let crls: Vec<Vec<u8>> = extra
+            .crls
+            .iter()
+            .chain(&signed.archived_crls)
+            .take(MAX_EXTRA)
+            .cloned()
+            .collect();
+        let mut all_good = true;
+        for (certificate, issuer) in &path {
+            deadline::check();
+            match revocation_status(certificate, issuer, &ocsps, &crls, time) {
+                Revocation::Good => {}
+                Revocation::Revoked(when) => {
+                    result.revoked = true;
+                    result.trusted = false;
+                    all_good = false;
+                    result.problems.push(format!(
+                        "the certificate of {} was revoked on {:04}-{:02}-{:02}",
+                        name_of(certificate),
+                        when.year,
+                        when.month,
+                        when.day
+                    ));
+                }
+                Revocation::Unknown(why) => {
+                    all_good = false;
+                    result
+                        .problems
+                        .push(format!("revocation isn't known {why}"));
+                }
+            }
+        }
+        result.revocation_checked = all_good;
     }
     result
 }
+
+// The most certificates, OCSP responses and CRLs used from outside the
+// signature.
+const MAX_EXTRA: usize = 1_000;
 
 // Checks that the signature signs `pieces`, and gives its signed data.
 fn check_content(signature: &Signature, pieces: &[&[u8]; 2]) -> Result<SignedData, String> {
@@ -323,14 +408,16 @@ fn check_chain(
     others: &[Certificate],
     trusted: &[Certificate],
     time: Date,
-) -> Result<(), String> {
+) -> Result<Vec<(Certificate, Certificate)>, String> {
+    // Each certificate on the way and its issuer.
+    let mut path = Vec::new();
     let mut current = signer;
     for below in 0..MAX_CHAIN {
         deadline::check();
         check_dates(current, time)?;
         // A certificate trusted by name and key needs nothing above it.
         if trusted.iter().any(|anchor| anchor.der == current.der) {
-            return Ok(());
+            return Ok(path);
         }
         if current.extensions.unknown_critical {
             return Err(format!(
@@ -346,7 +433,9 @@ fn check_chain(
             .take(MAX_ISSUERS)
             .find(|anchor| issued(anchor, current));
         if let Some(anchor) = anchor {
-            return check_dates(anchor, time);
+            check_dates(anchor, time)?;
+            path.push((current.clone(), anchor.clone()));
+            return Ok(path);
         }
         let issuer = others
             .iter()
@@ -366,6 +455,7 @@ fn check_chain(
                 name_of(current)
             ));
         }
+        path.push((current.clone(), issuer.clone()));
         current = issuer;
     }
     Err("the chain of certificates is too long".to_string())
@@ -493,4 +583,59 @@ pub(super) fn ec_key(info: &[u8]) -> Option<(Curve, Vec<u8>)> {
         _ => return None,
     };
     Some((curve, parts.next()?.content.get(1..)?.to_vec()))
+}
+
+/// The certificates whose revocation matters for `signature`, each with its
+/// issuer: up the chain of its signer and, if it has a time stamp, of the
+/// authority's, among their certificates and those of `extra`. A certificate
+/// that is its own issuer, as a root, isn't among them, nor one whose issuer
+/// isn't found. Nothing is trusted or checked but that each issuer signed.
+pub fn revocation_pairs(
+    signature: &Signature,
+    extra: &ValidationData,
+) -> Vec<(Certificate, Certificate)> {
+    let mut pairs: Vec<(Certificate, Certificate)> = Vec::new();
+    let Some(signed) = cms::read(&signature.contents) else {
+        return pairs;
+    };
+    let mut pool = signed.certificates.clone();
+    pool.extend(
+        extra
+            .certificates
+            .iter()
+            .take(MAX_EXTRA)
+            .filter_map(|der| Certificate::read(der)),
+    );
+    let mut starts: Vec<Certificate> = signed
+        .signer
+        .map(|i| signed.certificates[i].clone())
+        .into_iter()
+        .collect();
+    if let Some(stamp) = signed.stamp_token.as_deref().and_then(cms::read) {
+        pool.extend(stamp.certificates.iter().cloned());
+        starts.extend(stamp.signer.map(|i| stamp.certificates[i].clone()));
+    }
+    for start in starts {
+        let mut current = start;
+        for _ in 0..MAX_CHAIN {
+            deadline::check();
+            if current.is_self_issued() {
+                break;
+            }
+            let Some(issuer) = pool
+                .iter()
+                .filter(|other| other.subject_der == current.issuer_der && other.der != current.der)
+                .take(MAX_ISSUERS)
+                .find(|other| issued(other, &current))
+                .cloned()
+            else {
+                break;
+            };
+            if !pairs.iter().any(|(c, _)| c.der == current.der) {
+                pairs.push((current.clone(), issuer.clone()));
+            }
+            current = issuer;
+        }
+    }
+    pairs
 }

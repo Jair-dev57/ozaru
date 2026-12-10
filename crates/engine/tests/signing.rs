@@ -426,3 +426,65 @@ fn a_document_gets_a_time_stamp() {
         std::fs::write(format!("{out}/document-stamp.pdf"), &stamped).unwrap();
     }
 }
+
+fn key_bytes(name: &str) -> Vec<u8> {
+    file(&format!("signatures/keys/{name}"))
+}
+
+#[test]
+fn validation_data_shows_a_revoked_signer() {
+    use ozaru_engine::signatures::{
+        ValidationData, read_validation_data, revocation_pairs, verify_signature_with,
+    };
+    use ozaru_engine::writer::add_validation_data;
+    let ca_der = ca().der;
+    for (key, answer, revoked) in [
+        ("rsa.p12", "rsa.ocsp", false),
+        ("revoked.p12", "revoked.ocsp", true),
+    ] {
+        let signed = sign(
+            &file("report-flate.pdf"),
+            key,
+            &SignatureOptions::new(now()),
+        )
+        .unwrap();
+        let mut document = Document::open(&signed).unwrap();
+        let signature = read_signatures(&mut document).remove(0);
+        let pairs = revocation_pairs(&signature, &ValidationData::default());
+        assert_eq!(pairs.len(), 1);
+        assert_eq!(pairs[0].1.der, ca_der);
+
+        // Without answers, revocation isn't known.
+        let empty = ValidationData::default();
+        let check = verify_signature_with(&signature, &signed, &[ca()], now(), &empty, true);
+        assert!(check.trusted && !check.revocation_checked && !check.revoked);
+
+        // With the answers kept in the file, it is.
+        let data = ValidationData {
+            certificates: vec![ca_der.clone()],
+            ocsps: vec![key_bytes(answer)],
+            crls: vec![key_bytes("ca.crl")],
+        };
+        let kept = add_validation_data(&mut document, &data).unwrap();
+        assert!(kept.starts_with(&signed));
+        let mut again = Document::open(&kept).unwrap();
+        assert_eq!(read_validation_data(&mut again), data);
+        // Adding the same again stores nothing twice.
+        let twice = add_validation_data(&mut again, &data).unwrap();
+        assert_eq!(
+            read_validation_data(&mut Document::open(&twice).unwrap()),
+            data
+        );
+
+        let signature = read_signatures(&mut again).remove(0);
+        let stored = read_validation_data(&mut again);
+        let check = verify_signature_with(&signature, &kept, &[ca()], now(), &stored, true);
+        assert!(check.intact);
+        assert_eq!(check.revoked, revoked, "{:?}", check.problems);
+        assert_eq!(check.revocation_checked, !revoked);
+        assert_eq!(check.trusted, !revoked);
+        if let Ok(out) = std::env::var("OZARU_SIGNED_OUT") {
+            std::fs::write(format!("{out}/ltv-{key}.pdf"), &kept).unwrap();
+        }
+    }
+}

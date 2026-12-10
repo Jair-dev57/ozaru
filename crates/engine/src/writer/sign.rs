@@ -16,8 +16,9 @@ use crate::base::Error;
 use crate::crypto::Hash;
 use crate::document::{Date, Document, FieldKind};
 use crate::signatures::{
-    Certificate, SignedDataRequest, read_signatures, read_timestamp_response, signature_algorithm,
-    signed_attributes, signed_data_stamped, timestamp_request,
+    Certificate, SignedDataRequest, ValidationData, read_signatures, read_timestamp_response,
+    read_validation_data, signature_algorithm, signed_attributes, signed_data_stamped,
+    timestamp_request,
 };
 use crate::syntax::{Dictionary, Name, Object, PdfString, StringFormat};
 
@@ -386,10 +387,6 @@ pub fn timestamp_document(
     options: &TimestampOptions,
     stamp: &mut Stamper<'_>,
 ) -> Result<Vec<u8>, SignError> {
-    let existing = read_signatures(document);
-    if existing.iter().any(|s| s.certification == Some(1)) {
-        return Err(SignError::Locked);
-    }
     let fields = document.form_fields();
     let field_name = match &options.field {
         Some(name) if name.is_empty() || name.contains('.') => {
@@ -444,13 +441,35 @@ pub fn timestamp_document(
     })
 }
 
+// What makes the value of `/Contents` from the bytes that the ranges cover.
+type Contents<'a> = dyn FnMut(&[&[u8]]) -> Result<Vec<u8>, SignError> + 'a;
+
+/// Adds `data` to the document security store (`/DSS`) in an incremental
+/// update, so the signatures can be checked once the authorities' servers are
+/// gone (PAdES B-LT). What the store already has isn't added again.
+pub fn add_validation_data(
+    document: &mut Document<'_>,
+    data: &ValidationData,
+) -> Result<Vec<u8>, SignError> {
+    let known = read_validation_data(document);
+    if read_signatures(document)
+        .iter()
+        .any(|s| s.certification == Some(1))
+    {
+        return Err(SignError::Locked);
+    }
+    let mut editor = Editor::new(document)?;
+    editor.add_validation_data(data, &known)?;
+    Ok(editor.save_incremental()?)
+}
+
 // Writes the byte ranges into the place left for them, then what `contents`
 // makes of the bytes they cover into the place of `/Contents`.
 fn fill_placeholders(
     mut file: Vec<u8>,
     original_length: usize,
     room: usize,
-    contents: &mut dyn FnMut(&[&[u8]]) -> Result<Vec<u8>, SignError>,
+    contents: &mut Contents<'_>,
 ) -> Result<Vec<u8>, SignError> {
     let missing = || SignError::Invalid("the places for the signature weren't written".into());
     let mut zeros = vec![b'<'];
