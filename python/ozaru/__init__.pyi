@@ -1436,6 +1436,8 @@ class Document:
     ) -> list[Match]: ...
     @property
     def layers(self) -> list[Layer]: ...
+    @property
+    def tags(self) -> list[Tag]: ...
     def set_layers(
         self,
         output: str | PathLike[str],
@@ -1705,6 +1707,43 @@ class Layer:
 def layers(path: PdfSource, *, password: str | None = None) -> list[Layer]:
     """The layers of the PDF, with whether it opens with each shown. What a hidden
     layer has isn't extracted, searched or drawn."""
+
+class Tag:
+    """An element of the PDF's tags (its structure tree): a heading, a paragraph,
+    a figure, a table... with the elements inside it."""
+
+    @property
+    def kind(self) -> str:
+        """The standard kind (`H1`, `P`, `Figure`, `Table`, `TD`, `Link`...),
+        after the PDF's role map."""
+    @property
+    def tag(self) -> str:
+        """The name the PDF gives it, before the role map."""
+    @property
+    def title(self) -> str | None: ...
+    @property
+    def alt(self) -> str | None:
+        """The alternate description, for figures and the like."""
+    @property
+    def language(self) -> str | None: ...
+    @property
+    def actual_text(self) -> str | None:
+        """The text that stands for its content, if it gives one."""
+    @property
+    def expansion(self) -> str | None:
+        """What an abbreviation in it stands for."""
+    @property
+    def pages(self) -> list[int]:
+        """The pages its content is on, counted from 1."""
+    @property
+    def text(self) -> str:
+        """Its text, in the tags' reading order."""
+    @property
+    def children(self) -> list[Tag]: ...
+
+def tags(path: PdfSource, *, password: str | None = None) -> list[Tag]:
+    """The PDF's tags (structure tree): the top elements, each with the ones inside
+    it, in reading order. Empty if it isn't tagged."""
 
 def set_layers(
     path: PdfSource,
