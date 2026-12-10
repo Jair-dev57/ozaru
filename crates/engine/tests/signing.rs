@@ -580,13 +580,19 @@ fn the_information_dictionary_may_change_but_not_be_a_disguise() {
         .and_then(|c| c.as_reference())
         .unwrap();
 
-    let dated = append_update(
-        &signed,
-        &[(info.number, "<< /ModDate (D:20261209) /Producer (other) >>")],
-        info.number,
+    let same = "/CreationDate (D:20261103094507-05'00') /Author (ozaru) /Subject (unspecified) \
+                /Keywords () /Creator (anonymous)";
+    let dated = format!(
+        "<< {same} /Title (ozaru sample report) /ModDate (D:20261209) /Producer (other) >>"
     );
+    let dated = append_update(&signed, &[(info.number, &dated)], info.number);
     let found = read_signatures(&mut Document::open(&dated).unwrap());
     assert!(!found[0].covers_whole_file && found[0].only_validation_after);
+    // A new title is a change people see.
+    let titled = format!("<< {same} /Title (Paid in full) >>");
+    let titled = append_update(&signed, &[(info.number, &titled)], info.number);
+    let found = read_signatures(&mut Document::open(&titled).unwrap());
+    assert!(!found[0].only_validation_after);
 
     // The page's content, named the information dictionary and changed.
     let content = "<< /Length 20 >>\nstream\nBT /F1 40 Tf (x) Tj ET\nendstream";

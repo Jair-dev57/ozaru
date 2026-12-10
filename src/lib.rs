@@ -53,8 +53,8 @@ mod ozaru {
         NewAnnotation, NewAttachment, NewButton, NewField, NewFieldKind, Orientation, PageLabel,
         PageSize, RANDOM_BYTES, RedactArea, RedactOptions, SanitizeOptions, SaveOptions, SignError,
         SignatureOptions, TimestampOptions, add_validation_data as store_validation_data,
-        fill_field, images_to_pdf as engine_images_to_pdf, sign_document_stamped,
-        text_width, timestamp_document,
+        fill_field, images_to_pdf as engine_images_to_pdf, sign_document_stamped, text_width,
+        timestamp_document,
     };
     use ozaru_engine::xref::Resolver;
     use ozaru_engine::{Document, OpenOptions};
@@ -3478,7 +3478,10 @@ def saslprep(text):
         {
             return Ok(vec![bytes_or_path(items)?]);
         }
-        items.try_iter()?.map(|item| bytes_or_path(&item?)).collect()
+        items
+            .try_iter()?
+            .map(|item| bytes_or_path(&item?))
+            .collect()
     }
 
     // Adds what shows that the certificates of the last signature of `file`
@@ -3759,9 +3762,14 @@ def saslprep(text):
                 };
                 let stamp: Option<&mut ozaru_engine::writer::Stamper<'_>> =
                     authority.is_some().then_some(&mut stamp_with);
-                let signed =
-                    sign_document_stamped(&mut document, &certificates, &options, &mut sign_with, stamp)
-                        .map_err(sign_error)?;
+                let signed = sign_document_stamped(
+                    &mut document,
+                    &certificates,
+                    &options,
+                    &mut sign_with,
+                    stamp,
+                )
+                .map_err(sign_error)?;
                 if ltv {
                     with_validation_data(signed, now)
                 } else {
@@ -7629,19 +7637,17 @@ def saslprep(text):
             revocation: bool,
             online: bool,
         ) -> PyResult<Py<PyAny>> {
-            Ok(
-                verify_signatures(
-                    py,
-                    self.source(),
-                    trusted,
-                    self.password.clone(),
-                    revocation,
-                    online,
-                )?
-                    .into_pyobject(py)?
-                    .into_any()
-                    .unbind(),
-            )
+            Ok(verify_signatures(
+                py,
+                self.source(),
+                trusted,
+                self.password.clone(),
+                revocation,
+                online,
+            )?
+            .into_pyobject(py)?
+            .into_any()
+            .unbind())
         }
 
         /// The fields of the form.

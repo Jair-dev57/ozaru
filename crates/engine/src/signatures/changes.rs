@@ -4,6 +4,7 @@
 //! 12.8.5). Anything else, or anything not understood, counts as a change.
 
 use crate::base::{Limits, deadline};
+use crate::document::{Xmp, read_xmp};
 use crate::syntax::{Dictionary, Object, ObjectId};
 use crate::xref::{Resolver, XrefEntry, find_startxref, load_xref};
 use std::collections::HashSet;
@@ -131,6 +132,29 @@ impl Comparison<'_, '_> {
             } else if !allowed.contains(&id) && !self.is_annotation_list(id) {
                 return Some(false);
             }
+        }
+
+        // The information dictionary and the XMP metadata change only in what
+        // says when and by which program: a new title is a change people see.
+        let old_info = self.old.trailer().get("Info").cloned();
+        let new_info = self.new.trailer().get("Info").cloned();
+        let old_info = self.follow_old(old_info.as_ref());
+        let new_info = self.follow_new(new_info.as_ref());
+        let empty = Dictionary::new();
+        let kept = ["ModDate", "Producer"];
+        if !same_but(
+            old_info.as_dictionary().unwrap_or(&empty),
+            new_info.as_dictionary().unwrap_or(&empty),
+            &kept,
+        ) {
+            return Some(false);
+        }
+        let said = |xmp: Option<Xmp>| {
+            xmp.map(|x| [x.title(), x.author(), x.subject(), x.keywords()])
+                .unwrap_or_default()
+        };
+        if said(read_xmp(self.old, old_catalog)) != said(read_xmp(self.new, new_catalog)) {
+            return Some(false);
         }
 
         // The catalog changes only in its form, store, metadata and the
