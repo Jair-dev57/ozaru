@@ -463,7 +463,7 @@ the numbers follow the rule of the last digit up to 5:
    key files, RSA and ECDSA signing, CMS, incremental signature fields, PAdES and certification, checked by pyHanko,
    OpenSSL and Poppler; then time stamps, validation data, revocation and the review of the block, 0.15.5, done).
 7. **Standards and structure** (0.16.x): optional content (layers: 0.16.0, done), reading the structure tree and
-   tags (0.16.1), editing them (0.16.2), PDF/A checks (0.16.3), PDF/UA checks (0.16.4), and converting to PDF/A
+   tags (0.16.1, done), editing them (0.16.2), PDF/A checks (0.16.3), PDF/UA checks (0.16.4), and converting to PDF/A
    with the review of the block (0.16.5).
 8. **Extraction parity** (0.17.x), what PyMuPDF gives that ozaru doesn't: the vector graphics of a page
    (`get_drawings`), the text as structured data (dict, JSON, HTML, XML) with the characters, quads and the text
@@ -648,6 +648,25 @@ so a redaction removes the content of hidden layers too and `redact_text` search
 changes the graphics state, as section 8.11.3.2 says: its text moves the text position. What the document hides
 is worked out once from the catalog and kept in the resolver, where `set_visibility` can change it.
 `Editor::set_layers` rewrites `/D` with `/BaseState /ON` and every group in `/ON` or `/OFF`.
+
+### Tags (0.16.1)
+
+The structure tree is read from the catalog's `/StructTreeRoot`, its `/K` kids and `/RoleMap`, into `TagElement`s
+with their kids in order: elements, marked-content sequences (an integer `/MCID`, or an `/MCR` with `/Pg` and
+perhaps `/Stm`) and objects (`/OBJR`, an annotation such as a link). An element's or a kid's page is its own
+`/Pg`, or else the one of the nearest element above it that names one. The role map is followed up to 16 steps and stops at the
+first standard type; a name that leads to none stays as written. Elements are kept in a set while they are read:
+one met again (a loop, or a kid shared by two parents) is left out and the tree marked `truncated`, as it is
+past 200,000 elements or 100 levels. The reader recurses, and the 100 levels keep its stack small; a kid that
+is neither a marked-content reference, an object reference nor an element is left out and marks the tree too.
+
+The text of an element is what its marked content reads. `tag_texts` runs each page the tree refers to once,
+following layers, groups the glyphs by the innermost marked-content sequence with an `/MCID` and lays out each
+group as `page_text` lays out a page, so an `/ActualText` in the content counts. `element_text` then joins an
+element's pieces in the tree's order: its `/ActualText` if it has one, blocks (headings, paragraphs, list items,
+captions...) on lines of their own, the cells of a row with tabs, and the rest with spaces. Poppler's
+`pdfinfo -struct-text` gives the same tree and texts on the test file, except that it doesn't apply an
+`/ActualText` of the content, which ozaru does as for page text.
 
 ### Review of block 6 (0.15.0 to 0.15.5)
 

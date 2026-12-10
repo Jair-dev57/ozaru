@@ -168,6 +168,37 @@ def _layers(args: argparse.Namespace) -> None:
             print(f"{'shown' if layer.visible else 'hidden'}\t{_printable(layer.name)}")
 
 
+TAG = ("kind", "tag", "title", "alt", "language", "actual_text", "expansion", "pages", "text")
+
+
+def _tag_record(tag: "_native.Tag") -> dict[str, object]:
+    return {**_record(tag, TAG), "children": [_tag_record(child) for child in tag.children]}
+
+
+def _tags(args: argparse.Namespace) -> None:
+    pdf = _native.open(_source(args.file), password=args.password)
+    roots = pdf.tags
+    if args.json:
+        _print_json([_tag_record(root) for root in roots])
+        return
+    if not roots:
+        print("No tags.")
+        return
+    # Iterative, so a deep tree can't overflow Python's stack.
+    pending = [(root, 0) for root in reversed(roots)]
+    while pending:
+        tag, depth = pending.pop()
+        name = tag.kind if tag.kind == tag.tag else f"{tag.kind} ({tag.tag})"
+        # Text only on the leaves: a parent's is its children's.
+        line = "" if tag.children else " ".join(tag.text.split())
+        if len(line) > 60:
+            line = line[:57] + "..."
+        if tag.alt is not None:
+            line = f"[alt: {tag.alt}] {line}".rstrip()
+        print(f"{'  ' * depth}{_printable(name)}\t{_printable(line)}".rstrip())
+        pending.extend((child, depth + 1) for child in reversed(tag.children))
+
+
 def _signatures(args: argparse.Namespace) -> None:
     pdf = _native.open(_source(args.file), password=args.password)
     found = pdf.signatures
@@ -791,6 +822,8 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("--hide", action="append", metavar="NAME", help="a layer to hide")
     sub.add_argument("-o", "--output", help="where to save the PDF with the layers changed")
     sub.add_argument("--json", action="store_true")
+    sub = command("tags", "print the tags (structure tree), indented, with each element's text", _tags)
+    sub.add_argument("--json", action="store_true", help="the whole tree as JSON")
     sub = command("signatures", "list the digital signatures, without verifying them", _signatures)
     sub.add_argument("--json", action="store_true", help="everything read, as JSON")
     sub = command("verify", "check the digital signatures", _verify)

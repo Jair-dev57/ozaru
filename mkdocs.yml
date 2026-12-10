@@ -73,6 +73,7 @@ nav:
       - Draw a page as an image: tutorial/render-pages.md
       - Read the annotations: tutorial/read-annotations.md
       - Layers: tutorial/layers.md
+      - Tags: tutorial/tags.md
       - Read and fill forms: tutorial/fill-forms.md
       - Protected PDFs: tutorial/protected-pdfs.md
       - Read and verify signatures: tutorial/read-signatures.md
