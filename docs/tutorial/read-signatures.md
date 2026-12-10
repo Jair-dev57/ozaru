@@ -29,6 +29,7 @@ still waiting to be signed isn't listed; see it with `form_fields`.
 | `timestamped`, `timestamp` | Whether a time stamping authority saw it, and when. |
 | `certification` | For the author's certification, what may still change: `no_changes`, `forms` (filling and signing) or `annotations`. |
 | `covers_whole_file` | `False` if the file has changes made after signing, which may be another signature. |
+| `only_validation_after` | `True` if what was added after signing, if anything, is only validation data and document time stamps. |
 | `certificate`, `certificates` | The signer's certificate, and all the ones that come with the signature. |
 
 ```python
@@ -67,8 +68,11 @@ for check in ozaru.verify_signatures("contract.pdf", trusted=["root.pem"]):
 | `intact` | What was signed hasn't changed, and the holder of the certificate's key signed it. |
 | `trusted` | The certificate leads to one in `trusted`, and every certificate on the way is valid. |
 | `covers_whole_file` | Nothing was added to the file after signing. |
-| `ok` | All three. |
+| `changed_after` | Something was added after signing that isn't validation data or a document time stamp. |
+| `ok` | Intact, trusted and not `changed_after`; with `revocation`, also `revocation_checked`. |
 | `timestamp_trusted` | The time stamp is correct and from an authority you trust. |
+| `revocation_checked` | With `revocation=True`, every certificate on the way was found not revoked. |
+| `revoked` | A certificate on the way was revoked. The signature isn't `trusted` then. |
 
 ozaru brings **no list of authorities**: without `trusted`, no signature is
 trusted. Get the root certificate from whoever you expect to sign, or from your
@@ -78,20 +82,39 @@ a person's own certificate directly.
 Certificates are checked at the time of a trusted time stamp, or else **now**: a
 signature without a stamp stops being trusted when its certificate expires.
 
-!!! warning "What isn't checked"
-    - **Revocation:** a certificate that its authority cancelled, for instance
-      because its key was stolen, still passes.
-    - **What changed after signing:** `covers_whole_file` says that something
-      was added, not whether it is harmless. In a file signed several times, the
-      earlier signatures don't cover the later ones, so their `ok` is `False`.
+### Revocation
+
+An authority can revoke a certificate, for instance because its key was stolen.
+By default this isn't checked. With `revocation=True` it is, with the answers of
+the authorities' servers that the file keeps (see
+[LTV](sign.md#valid-for-years-ltv)); with `online=True` too, ozaru asks the servers
+that the certificates name for what the file lacks:
+
+```python
+import ozaru
+
+for check in ozaru.verify_signatures("contract.pdf", trusted="root.pem", revocation=True, online=True):
+    print(check.signature.signer, check.ok, check.revoked)
+```
+
+When it was asked for, a signature whose revocation couldn't be checked isn't
+`ok`, and `problems` says why.
+
+!!! warning "What changed after signing"
+    `changed_after` tells validation data and document time stamps, which change
+    nothing that was signed, from every other change, but doesn't say whether
+    another change is harmless. In a file signed several times, the earlier
+    signatures don't cover the later ones, so their `ok` is `False`.
 
 ozaru checks RSA (PKCS #1 v1.5 and PSS, 1024 to 8192 bits) and ECDSA on P-256,
 P-384 and P-521, with SHA-1 and SHA-2. Other kinds are reported as problems.
 
 ```console
-$ ozaru verify contract.pdf --trust root.pem
-Signature1	Ada Peña	intact, trusted, covers the whole file
+$ ozaru verify contract.pdf --trust root.pem --revocation
+Signature1	Ada Peña	intact, trusted, covers the whole file, not revoked
 ```
+
+`--online` also asks the servers.
 
 The command ends with status 1 unless every signature is `ok`.
 

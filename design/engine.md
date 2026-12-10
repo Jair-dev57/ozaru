@@ -461,7 +461,7 @@ the numbers follow the rule of the last digit up to 5:
    (the base of a mode for untrusted files), outputs never placed by names inside a PDF, longer fuzzing, and a
    `SECURITY.md` that says what is protected; then RC4 and AES-128 written (0.15.1, done: MuPDF, pypdf and qpdf open the files); reading (0.15.2, done: own ASN.1, certificates and signed data, tested on files signed by pyHanko and OpenSSL), validating (0.15.3, done: own RSA and ECDSA checked against OpenSSL, certificate chains to the caller's trusted ones, time stamps; revocation left for 0.15.5) and then making digital signatures (0.15.4, done: own
    key files, RSA and ECDSA signing, CMS, incremental signature fields, PAdES and certification, checked by pyHanko,
-   OpenSSL and Poppler; time stamps, revocation data and the review of the block in 0.15.5).
+   OpenSSL and Poppler; then time stamps, validation data, revocation and the review of the block, 0.15.5, done).
 7. **Standards and structure** (0.16.x): reading and writing the structure tree and tags, PDF/UA and PDF/A checks
    and what they need to be met, and optional content (layers).
 8. **Extraction parity** (0.17.x), what PyMuPDF gives that ozaru doesn't: the vector graphics of a page
@@ -601,6 +601,61 @@ dictionary with `/ByteRange` of fixed-width numbers and `/Contents` of zeros, th
 around `/Contents` hashed, and the DER of the CMS SignedData written in hexadecimal. The room left is the size of
 the certificates plus 8 KiB. After a certification, a new field that shows is refused: pyHanko and Acrobat take
 it for a change the certification doesn't allow.
+
+### Time stamps, validation data and revocation (0.15.5)
+
+A time stamp is asked for with an RFC 3161 request (the hash of what is stamped, a random nonce of 8 bytes, and
+`certReq`), and the answer is used only if its status is granted, its imprint is the hash asked for, its nonce the
+one sent, and its signature checks. A signature's stamp goes in its unsigned attributes (PAdES B-T), and a
+document time stamp is a signature dictionary of `/Type /DocTimeStamp` and `ETSI.RFC3161` in a new invisible
+field with no appearance (B-LTA). The engine builds requests and reads answers; Python sends them, with limits of
+16 MB and 30 seconds, through the same code as `fetch`, or a function of the caller.
+
+Revocation is read from OCSP responses (RFC 6960), signed by the issuer or by a responder it named for OCSP, and
+from CRLs signed by the issuer. At a time T, a certificate is revoked if the answer says so from a moment not
+after T, good if the answer is still current at T (`nextUpdate`, or else `thisUpdate`, not before T), and unknown
+otherwise: an answer that changed in transit or speaks of another certificate is never "good". Verifying checks
+every certificate from the signer's to the trusted one, at the time of a trusted stamp or now, with the answers of
+the document security store, of the signature's `adbe-revocationInfoArchival` attribute, and those asked for.
+
+Validation data is kept in `/DSS` (ISO 32000-2, section 12.8.4.3) as streams in `/Certs`, `/OCSPs` and `/CRLs`, in
+an incremental update; what the store has isn't added again. Gathering it asks the OCSP servers a certificate
+names, then its CRLs, and fails if a certificate names servers and none answers.
+
+What changed after a signature is now told apart: everything past the revision it signs is compared object by
+object with that revision, read from both tables as written, never repaired. Allowed are the catalog changing
+only in `/AcroForm`, `/DSS`, `/Metadata` and `/Extensions`; the form growing its field list; pages growing their
+annotation lists by the widgets of document time stamps that show nothing; and the information dictionary and XMP
+metadata, if nothing but the trailer and the catalog points at them, in their dates and producer only (a new title
+is a change people see). Everything else, or a file that can't be read
+that way, is a change. pyHanko rates the updates ozaru writes as `LTA_UPDATES`, the level of validation data only,
+and ozaru accepts the B-LTA files pyHanko writes.
+
+### Review of block 6 (0.15.0 to 0.15.5)
+
+Block 6, security, checked against its aim: protect, read, verify and make signatures and protected files with the
+engine's own cryptography, and make reading untrusted files safe on a server.
+
+| Criterion | Result |
+|---|---|
+| Reading untrusted files is bounded | Met: limits of pixels, image memory, decompression and time, all set with `set_limits`; no URL is fetched unless asked (0.15.0). |
+| Protected files are written as readers expect | Met: AES-256, AES-128 and RC4-128 open in MuPDF, qpdf and pypdf, and passwords such as `€` open what other programs protected (0.15.1). |
+| Signatures are read and verified correctly | Met: RSA (PKCS #1 v1.5 and PSS) and ECDSA on three curves, against thousands of OpenSSL signatures; chains, key usages and time stamps; revocation by OCSP and CRL, at the time of a trusted stamp (0.15.2, 0.15.3, 0.15.5). |
+| Signatures made here pass other validators | Met: pyHanko (with DocMDP and revocation), OpenSSL and Poppler accept the signatures, certifications, stamps and validation data; pyHanko rates the later updates as validation updates only (0.15.4, 0.15.5). |
+| PAdES levels B, T, LT and LTA | Met: `pades=True`, `timestamp`, `ltv` and `ozaru.timestamp`, tested with a local authority and OCSP and CRL server. |
+| It doesn't crash or hang on damaged files | Met: fuzz targets `security`, `encrypt`, `crypto`, `signatures`, `signed_data`, `signature_math`, `key_files`, `sign` and `revocation`. |
+
+What PyMuPDF and pypdf do here that ozaru doesn't: neither signs or verifies signatures; pypdf encrypts with the
+same algorithms. pyHanko, the reference for signatures in Python, does more: validation policies, attribute
+certificates, signing with PKCS #11 directly, and a full analysis of every kind of change after a signature.
+
+Known gaps, for later:
+
+- **The revocation of the time stamp authority's certificate** is gathered for LTV but not checked when verifying.
+- **Changes after a signature** other than validation data are reported, not judged against what a certification
+  allows (filling forms, adding annotations).
+- **`/VRI`** entries per signature aren't written; current validators don't need them.
+- **Private-key code** isn't hardened against timing or power measurements; `signer` keeps the key out.
 
 ### Review of block 5 (0.14.0 to 0.14.5)
 

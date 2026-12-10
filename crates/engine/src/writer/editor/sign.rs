@@ -39,7 +39,9 @@ impl Editor<'_, '_> {
     /// placeholders are then filled in.
     pub(crate) fn add_signature(&mut self, place: &Placeholder<'_>) -> Result<()> {
         let mut signature = place.entries.clone();
-        signature.insert(Name::from("Type"), name("Sig"));
+        if !signature.contains_key("Type") {
+            signature.insert(Name::from("Type"), name("Sig"));
+        }
         signature.insert(
             Name::from("ByteRange"),
             Object::Array(vec![
@@ -105,8 +107,15 @@ impl Editor<'_, '_> {
             }
         };
 
-        // The look, in the widget's box.
-        if let Some(widget) = widget {
+        // The look, in the widget's box. A document time stamp shows nothing
+        // and has none, as readers that check what changed after a signature
+        // expect.
+        let is_stamp = place
+            .entries
+            .get("Type")
+            .and_then(Object::as_name)
+            .is_some_and(|n| n.as_bytes() == b"DocTimeStamp");
+        if let Some(widget) = widget.filter(|_| !is_stamp) {
             let mut dictionary = self.dictionary_of(Some(Object::Reference(widget)))?;
             let rect: Vec<f64> = dictionary
                 .get("Rect")
@@ -162,5 +171,55 @@ impl Editor<'_, '_> {
             }
         }
         Ok(self.canvas_form(&canvas, [0.0, 0.0, width, height]))
+    }
+}
+
+impl Editor<'_, '_> {
+    /// Puts `new` in the document security store (`/DSS`), keeping what it
+    /// has. `known` is what it already holds, so nothing is stored twice.
+    pub(crate) fn add_validation_data(
+        &mut self,
+        new: &crate::signatures::ValidationData,
+        known: &crate::signatures::ValidationData,
+    ) -> Result<()> {
+        let mut catalog = self.catalog_dictionary()?;
+        let store_entry = catalog.get("DSS").cloned();
+        let mut store = self.dictionary_of(store_entry.clone())?;
+        for (key, items, have) in [
+            ("Certs", &new.certificates, &known.certificates),
+            ("OCSPs", &new.ocsps, &known.ocsps),
+            ("CRLs", &new.crls, &known.crls),
+        ] {
+            let mut list = match store.get(key).cloned() {
+                Some(Object::Reference(id)) => match self.object(id)? {
+                    Object::Array(list) => list,
+                    _ => Vec::new(),
+                },
+                Some(Object::Array(list)) => list,
+                _ => Vec::new(),
+            };
+            let mut added = Vec::new();
+            for item in items {
+                if have.contains(item) || added.contains(&item) {
+                    continue;
+                }
+                added.push(item);
+                let id = self.add_stream(Dictionary::new(), item.clone());
+                list.push(Object::Reference(id));
+            }
+            if !list.is_empty() {
+                store.insert(Name::from(key), Object::Array(list));
+            }
+        }
+        match store_entry {
+            Some(Object::Reference(id)) => self.set(id, Object::Dictionary(store)),
+            _ => {
+                let id = self.add(Object::Dictionary(store));
+                catalog.insert(Name::from("DSS"), Object::Reference(id));
+                let catalog_id = self.catalog;
+                self.set(catalog_id, Object::Dictionary(catalog));
+            }
+        }
+        Ok(())
     }
 }

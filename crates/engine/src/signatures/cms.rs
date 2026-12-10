@@ -12,6 +12,7 @@ const SIGNING_TIME: &str = "1.2.840.113549.1.9.5";
 const MESSAGE_DIGEST: &str = "1.2.840.113549.1.9.4";
 const CONTENT_TYPE: &str = "1.2.840.113549.1.9.3";
 const TIME_STAMP_TOKEN: &str = "1.2.840.113549.1.9.16.2.14";
+const REVOCATION_ARCHIVAL: &str = "1.2.840.113583.1.1.8";
 
 // The most certificates and attributes read.
 const MAX_ITEMS: usize = 100;
@@ -49,6 +50,10 @@ pub(super) struct SignedData {
     pub signature: Vec<u8>,
     /// The time stamp token that comes with the signature, as encoded.
     pub stamp_token: Option<Vec<u8>>,
+    /// The CRLs and OCSP responses that Adobe's programs put among the signed
+    /// attributes (adbe-revocationInfoArchival).
+    pub archived_crls: Vec<Vec<u8>>,
+    pub archived_ocsps: Vec<Vec<u8>>,
 }
 
 /// Reads the signed data in `bytes`, which may have padding after it. `None`
@@ -182,6 +187,22 @@ fn read_signer(info: Value<'_>, data: &mut SignedData) {
                     data.message_digest = Some(value.octets());
                 }
                 Some(CONTENT_TYPE) if part.tag == context(0) => data.attribute_type = value.oid(),
+                Some(REVOCATION_ARCHIVAL) if part.tag == context(0) => {
+                    for kind in value.children() {
+                        let items = kind
+                            .children()
+                            .next()
+                            .into_iter()
+                            .flat_map(|list| list.children())
+                            .take(MAX_ITEMS)
+                            .map(|item| item.raw.to_vec());
+                        if kind.tag == context(0) {
+                            data.archived_crls.extend(items);
+                        } else if kind.tag == context(1) {
+                            data.archived_ocsps.extend(items);
+                        }
+                    }
+                }
                 Some(TIME_STAMP_TOKEN) if part.tag == context(1) => {
                     data.stamped = true;
                     data.stamp_time = signed_data(value).and_then(stamp_time);

@@ -121,8 +121,10 @@ fn signatures_follow_each_other() {
     assert_eq!(found[0].certification, Some(2));
     assert_eq!(found[0].subfilter, "ETSI.CAdES.detached");
     assert!(!found[0].covers_whole_file);
+    // Another signature is a change, not validation data.
+    assert!(!found[0].only_validation_after);
     assert_eq!(found[1].field, "Signature2");
-    assert!(found[1].covers_whole_file);
+    assert!(found[1].covers_whole_file && found[1].only_validation_after);
 
     // A certification comes first, and one that allows nothing ends it.
     let mut certify = SignatureOptions::new(now());
@@ -282,4 +284,319 @@ fn signed_files_for_other_programs() {
             std::fs::write(format!("{out}/twice.pdf"), &twice).unwrap();
         }
     }
+}
+
+// A time stamping authority played by `openssl ts`, with the test keys. `None`
+// where OpenSSL isn't installed.
+fn openssl_tsa(request: &[u8]) -> Result<Vec<u8>, String> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let keys = format!("{}/tests/files/signatures/keys", env!("CARGO_MANIFEST_DIR"));
+    let work = std::env::temp_dir().join(format!(
+        "ozaru-tsa-{}-{}",
+        std::process::id(),
+        COUNT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    let config = format!(
+        "[tsa]\ndefault_tsa = here\n[here]\nserial = {0}/serial\nsigner_cert = {1}/tsa.pem\n\
+         signer_key = {1}/tsa.key\ncerts = {1}/ca.pem\ndefault_policy = 1.2.3.4.1\n\
+         digests = sha256, sha384, sha512\naccuracy = secs:1\ness_cert_id_alg = sha256\n\
+         signer_digest = sha256\n",
+        work.display(),
+        keys
+    );
+    std::fs::write(work.join("tsa.cnf"), config).map_err(|e| e.to_string())?;
+    std::fs::write(work.join("serial"), "01\n").map_err(|e| e.to_string())?;
+    std::fs::write(work.join("request.der"), request).map_err(|e| e.to_string())?;
+    let run = std::process::Command::new("openssl")
+        .args(["ts", "-reply", "-config"])
+        .arg(work.join("tsa.cnf"))
+        .arg("-queryfile")
+        .arg(work.join("request.der"))
+        .arg("-out")
+        .arg(work.join("response.der"))
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !run.status.success() {
+        return Err(String::from_utf8_lossy(&run.stderr).into_owned());
+    }
+    let answer = std::fs::read(work.join("response.der")).map_err(|e| e.to_string());
+    let _ = std::fs::remove_dir_all(&work);
+    answer
+}
+
+fn has_openssl() -> bool {
+    std::process::Command::new("openssl")
+        .arg("version")
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
+#[test]
+fn a_signature_gets_a_time_stamp() {
+    if !has_openssl() {
+        return;
+    }
+    let (key, certificates) = key_file("rsa.p12");
+    let original = file("report-flate.pdf");
+    let mut options = SignatureOptions::new(now());
+    options.pades = true;
+    options.nonce = [9, 8, 7, 6, 5, 4, 3, 2];
+    let mut document = Document::open(&original).unwrap();
+    let signed = ozaru_engine::writer::sign_document_stamped(
+        &mut document,
+        &certificates,
+        &options,
+        &mut |data| {
+            key.sign(Hash::Sha256, data, &[1; 8])
+                .ok_or_else(String::new)
+        },
+        Some(&mut openssl_tsa),
+    )
+    .unwrap();
+    let mut reopened = Document::open(&signed).unwrap();
+    let found = read_signatures(&mut reopened);
+    assert!(found[0].timestamped);
+    // The stamp's time is now, after `now()` of the tests: checked then.
+    let later = Date {
+        year: 2099,
+        ..now()
+    };
+    let check = verify_signature(&found[0], &signed, &[ca()], later);
+    assert!(
+        check.intact && check.timestamp_trusted,
+        "{:?}",
+        check.problems
+    );
+    if let Ok(out) = std::env::var("OZARU_SIGNED_OUT") {
+        std::fs::write(format!("{out}/stamped.pdf"), &signed).unwrap();
+    }
+
+    // An answer to another request is refused.
+    let mut document = Document::open(&original).unwrap();
+    let other = openssl_tsa(&ozaru_engine::signatures::timestamp_request(
+        Hash::Sha256,
+        &[0; 32],
+        &[9, 8, 7, 6, 5, 4, 3, 2],
+    ))
+    .unwrap();
+    let result = ozaru_engine::writer::sign_document_stamped(
+        &mut document,
+        &certificates,
+        &options,
+        &mut |data| {
+            key.sign(Hash::Sha256, data, &[1; 8])
+                .ok_or_else(String::new)
+        },
+        Some(&mut |_: &[u8]| Ok(other.clone())),
+    );
+    assert!(matches!(result, Err(SignError::Timestamp(_))));
+}
+
+#[test]
+fn a_document_gets_a_time_stamp() {
+    if !has_openssl() {
+        return;
+    }
+    let signed = sign(
+        &file("report-flate.pdf"),
+        "p256.pfx",
+        &SignatureOptions::new(now()),
+    )
+    .unwrap();
+    let mut document = Document::open(&signed).unwrap();
+    let options = ozaru_engine::writer::TimestampOptions {
+        field: None,
+        hash: Hash::Sha256,
+        nonce: [1, 2, 3, 4, 5, 6, 7, 8],
+    };
+    let stamped =
+        ozaru_engine::writer::timestamp_document(&mut document, &options, &mut openssl_tsa)
+            .unwrap();
+    let mut reopened = Document::open(&stamped).unwrap();
+    let found = read_signatures(&mut reopened);
+    assert_eq!(found.len(), 2);
+    assert!(found[1].is_document_timestamp);
+    assert_eq!(found[1].field, "Timestamp1");
+    assert!(found[1].covers_whole_file);
+    assert!(!found[0].covers_whole_file && found[0].only_validation_after);
+    for signature in &found {
+        let check = verify_signature(signature, &stamped, &[ca()], now());
+        assert!(check.intact && check.trusted, "{:?}", check.problems);
+    }
+    if let Ok(out) = std::env::var("OZARU_SIGNED_OUT") {
+        std::fs::write(format!("{out}/document-stamp.pdf"), &stamped).unwrap();
+    }
+}
+
+fn key_bytes(name: &str) -> Vec<u8> {
+    file(&format!("signatures/keys/{name}"))
+}
+
+#[test]
+fn validation_data_shows_a_revoked_signer() {
+    use ozaru_engine::signatures::{
+        ValidationData, read_validation_data, revocation_pairs, verify_signature_with,
+    };
+    use ozaru_engine::writer::add_validation_data;
+    let ca_der = ca().der;
+    for (key, answer, revoked) in [
+        ("rsa.p12", "rsa.ocsp", false),
+        ("revoked.p12", "revoked.ocsp", true),
+    ] {
+        let signed = sign(
+            &file("report-flate.pdf"),
+            key,
+            &SignatureOptions::new(now()),
+        )
+        .unwrap();
+        let mut document = Document::open(&signed).unwrap();
+        let signature = read_signatures(&mut document).remove(0);
+        let pairs = revocation_pairs(&signature, &ValidationData::default());
+        assert_eq!(pairs.len(), 1);
+        assert_eq!(pairs[0].1.der, ca_der);
+
+        // Without answers, revocation isn't known.
+        let empty = ValidationData::default();
+        let check = verify_signature_with(&signature, &signed, &[ca()], now(), &empty, true);
+        assert!(check.trusted && !check.revocation_checked && !check.revoked);
+
+        // With the answers kept in the file, it is.
+        let data = ValidationData {
+            certificates: vec![ca_der.clone()],
+            ocsps: vec![key_bytes(answer)],
+            crls: vec![key_bytes("ca.crl")],
+        };
+        let kept = add_validation_data(&mut document, &data).unwrap();
+        assert!(kept.starts_with(&signed));
+        let mut again = Document::open(&kept).unwrap();
+        assert_eq!(read_validation_data(&mut again), data);
+        // Adding the same again stores nothing twice.
+        let twice = add_validation_data(&mut again, &data).unwrap();
+        assert_eq!(
+            read_validation_data(&mut Document::open(&twice).unwrap()),
+            data
+        );
+
+        let signature = read_signatures(&mut again).remove(0);
+        assert!(!signature.covers_whole_file && signature.only_validation_after);
+        let stored = read_validation_data(&mut again);
+        let check = verify_signature_with(&signature, &kept, &[ca()], now(), &stored, true);
+        assert!(check.intact);
+        assert_eq!(check.revoked, revoked, "{:?}", check.problems);
+        assert_eq!(check.revocation_checked, !revoked);
+        assert_eq!(check.trusted, !revoked);
+        if let Ok(out) = std::env::var("OZARU_SIGNED_OUT") {
+            std::fs::write(format!("{out}/ltv-{key}.pdf"), &kept).unwrap();
+        }
+    }
+}
+
+#[test]
+fn other_changes_after_signing_are_changes() {
+    use ozaru_engine::writer::{AnnotationShape, Editor, NewAnnotation};
+    let signed = sign(
+        &file("report-flate.pdf"),
+        "rsa.p12",
+        &SignatureOptions::new(now()),
+    )
+    .unwrap();
+    // A note on the page.
+    let mut document = Document::open(&signed).unwrap();
+    let mut editor = Editor::new(&mut document).unwrap();
+    editor
+        .add_annotation(
+            0,
+            &NewAnnotation::new(AnnotationShape::Note {
+                x: 10.0,
+                y: 10.0,
+                open: false,
+            }),
+        )
+        .unwrap();
+    let noted = editor.save_incremental().unwrap();
+    let found = read_signatures(&mut Document::open(&noted).unwrap());
+    assert!(!found[0].covers_whole_file && !found[0].only_validation_after);
+    // Bytes that aren't a revision at all.
+    let mut tail = signed.clone();
+    tail.extend_from_slice(b"\n1 0 obj\n(x)\nendobj\n");
+    let found = read_signatures(&mut Document::open(&tail).unwrap());
+    assert!(!found[0].only_validation_after);
+}
+
+// `file` with an incremental update that writes `objects` and points the
+// trailer's `/Info` at `info`.
+fn append_update(file: &[u8], objects: &[(u32, &str)], info: u32) -> Vec<u8> {
+    let text = String::from_utf8_lossy(file);
+    let at = text.rfind("startxref").unwrap();
+    let prev: usize = text[at + 9..]
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let size = Document::open(file).unwrap().resolver().table().len();
+    let mut out = file.to_vec();
+    let mut offsets = Vec::new();
+    for (number, body) in objects {
+        out.push(b'\n');
+        offsets.push((*number, out.len()));
+        out.extend_from_slice(format!("{number} 0 obj\n{body}\nendobj\n").as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(b"xref\n");
+    for (number, offset) in offsets {
+        out.extend_from_slice(format!("{number} 1\n{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {size} /Root 1 0 R /Info {info} 0 R /Prev {prev} >>\nstartxref\n{xref}\n%%EOF\n"
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+#[test]
+fn the_information_dictionary_may_change_but_not_be_a_disguise() {
+    let signed = sign(
+        &file("report-flate.pdf"),
+        "rsa.p12",
+        &SignatureOptions::new(now()),
+    )
+    .unwrap();
+    let mut document = Document::open(&signed).unwrap();
+    let info = document
+        .resolver()
+        .trailer()
+        .get("Info")
+        .unwrap()
+        .as_reference()
+        .unwrap();
+    let contents = document.pages()[0]
+        .dictionary()
+        .get("Contents")
+        .and_then(|c| c.as_reference())
+        .unwrap();
+
+    let same = "/CreationDate (D:20261103094507-05'00') /Author (ozaru) /Subject (unspecified) \
+                /Keywords () /Creator (anonymous)";
+    let dated = format!(
+        "<< {same} /Title (ozaru sample report) /ModDate (D:20261209) /Producer (other) >>"
+    );
+    let dated = append_update(&signed, &[(info.number, &dated)], info.number);
+    let found = read_signatures(&mut Document::open(&dated).unwrap());
+    assert!(!found[0].covers_whole_file && found[0].only_validation_after);
+    // A new title is a change people see.
+    let titled = format!("<< {same} /Title (Paid in full) >>");
+    let titled = append_update(&signed, &[(info.number, &titled)], info.number);
+    let found = read_signatures(&mut Document::open(&titled).unwrap());
+    assert!(!found[0].only_validation_after);
+
+    // The page's content, named the information dictionary and changed.
+    let content = "<< /Length 20 >>\nstream\nBT /F1 40 Tf (x) Tj ET\nendstream";
+    let disguised = append_update(&signed, &[(contents.number, content)], contents.number);
+    let found = read_signatures(&mut Document::open(&disguised).unwrap());
+    assert!(!found[0].only_validation_after);
 }

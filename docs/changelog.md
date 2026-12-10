@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.15.5
+
+- `sign` takes `timestamp`, a time stamp authority's URL or a function, to stamp the signature (PAdES baseline T),
+  and `ltv=True` to keep in the file the certificates and the servers' answers about their revocation (baseline LT).
+- New `ozaru.timestamp`, `Document.timestamp` and `ozaru timestamp`: a document time stamp over the whole file
+  (baseline LTA).
+- New `ozaru.add_validation_data`, `Document.add_validation_data` and `ozaru ltv`: keep certificates, OCSP responses
+  and revocation lists in an already signed PDF, given or asked from the servers the certificates name.
+- `verify_signatures` takes `revocation=True` to check that no certificate was revoked, with the data in the file,
+  and `online=True` to ask the servers for what is missing; `ozaru verify` takes `--revocation` and `--online`. A
+  `SignatureCheck` has `revocation_checked` and `revoked`.
+- **Changed:** `SignatureCheck.ok` no longer needs the signature to cover the whole file: validation data and
+  document time stamps added after it, which change nothing it signed, are allowed. The new `changed_after` says
+  whether anything else was added, and `Signature.only_validation_after` says it without verifying.
+- The files are checked by pyHanko, which rates what ozaru adds after a signature as validation updates only.
+- Review of the 0.15 block (security): the fuzzing covers the answers of OCSP servers, revocation lists, time stamp
+  authorities and the validation data of signed files.
+
 ## 0.15.4
 
 - New `ozaru.sign`, `Document.sign` and `ozaru sign`: sign a PDF with a certificate, as an incremental update that

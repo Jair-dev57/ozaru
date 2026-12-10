@@ -37,7 +37,9 @@ mod ozaru {
     };
     use ozaru_engine::signatures::{
         Certificate as EngineCertificate, KeyError as EngineKeyError, Name as CertificateName,
-        Signature as EngineSignature, read_key_file, read_signatures, verify_signature,
+        Revocation, Signature as EngineSignature, ValidationData, ocsp_request, read_key_file,
+        read_signatures, read_validation_data, revocation_pairs, revocation_status,
+        verify_signature_with,
     };
     use ozaru_engine::text::{
         PageProblem, RegionKind, TableStrategy, TextBlock, document_blocks,
@@ -50,8 +52,9 @@ mod ozaru {
         ImageOptions, ImageReport, ImagesToPdf, LineCap, LineJoin, LinkTarget, MarkupKind,
         NewAnnotation, NewAttachment, NewButton, NewField, NewFieldKind, Orientation, PageLabel,
         PageSize, RANDOM_BYTES, RedactArea, RedactOptions, SanitizeOptions, SaveOptions, SignError,
-        SignatureOptions, fill_field, images_to_pdf as engine_images_to_pdf, sign_document,
-        text_width,
+        SignatureOptions, TimestampOptions, add_validation_data as store_validation_data,
+        fill_field, images_to_pdf as engine_images_to_pdf, sign_document_stamped, text_width,
+        timestamp_document,
     };
     use ozaru_engine::xref::Resolver;
     use ozaru_engine::{Document, OpenOptions};
@@ -2968,6 +2971,11 @@ def saslprep(text):
         /// signing.
         #[pyo3(get)]
         covers_whole_file: bool,
+        /// Whether everything added after signing, if anything, is validation
+        /// data or document time stamps, which keep signatures checkable and
+        /// change nothing that was signed.
+        #[pyo3(get)]
+        only_validation_after: bool,
         /// How many bytes of the file it covers.
         #[pyo3(get)]
         signed_length: Option<usize>,
@@ -3053,6 +3061,7 @@ def saslprep(text):
                 _ => "forms",
             }),
             covers_whole_file: found.covers_whole_file,
+            only_validation_after: found.only_validation_after,
             signed_length: found.signed_length,
             format: found.subfilter,
             digest: found.digest,
@@ -3110,17 +3119,34 @@ def saslprep(text):
         /// trust.
         #[pyo3(get)]
         timestamp_trusted: bool,
+        /// Whether, when asked with `revocation`, every certificate from the
+        /// signer's to the trusted one was found not revoked.
+        #[pyo3(get)]
+        revocation_checked: bool,
+        /// Whether a certificate on the way was revoked. Such a signature isn't
+        /// trusted.
+        #[pyo3(get)]
+        revoked: bool,
+        /// Whether anything was added after signing that isn't validation
+        /// data or a document time stamp.
+        #[pyo3(get)]
+        changed_after: bool,
         #[pyo3(get)]
         problems: Vec<String>,
+        revocation_asked: bool,
     }
 
     #[pymethods]
     impl SignatureCheck {
-        /// Intact, trusted and covering the whole file. Revocation of
-        /// certificates isn't checked.
+        /// Intact, trusted, and nothing changed after signing but validation
+        /// data and document time stamps. Revocation counts only if it was
+        /// asked for: then it must be checked.
         #[getter]
         fn ok(&self) -> bool {
-            self.intact && self.trusted && self.covers_whole_file
+            self.intact
+                && self.trusted
+                && !self.changed_after
+                && (self.revocation_checked || !self.revocation_asked)
         }
 
         fn __repr__(&self) -> String {
@@ -3202,15 +3228,25 @@ def saslprep(text):
     /// no list of authorities of its own: without `trusted`, nothing is.
     ///
     /// Certificates are checked at the time of a trusted time stamp, or else
-    /// now. **Whether a certificate was revoked isn't checked.**
+    /// now. With `revocation`, ozaru also checks that none was revoked, with
+    /// the validation data in the file and in the signatures; with `online`
+    /// too, it asks the servers that the certificates name for what is
+    /// missing.
     #[pyfunction]
-    #[pyo3(signature = (path, *, trusted = None, password = None))]
+    #[pyo3(signature = (path, *, trusted = None, password = None, revocation = false, online = false))]
     fn verify_signatures(
         py: Python<'_>,
         path: Source,
         trusted: Option<&Bound<'_, PyAny>>,
         password: Option<String>,
+        revocation: bool,
+        online: bool,
     ) -> PyResult<Vec<SignatureCheck>> {
+        if online && !revocation {
+            return Err(PyValueError::new_err(
+                "online asks servers about revocation: it needs revocation=True",
+            ));
+        }
         let trusted = trusted_certificates(py, trusted)?;
         let now = now_in_utc(py)?;
         let password = password_candidates(py, password)?;
@@ -3218,11 +3254,19 @@ def saslprep(text):
             let data = path.load()?;
             in_new_thread(move || {
                 let mut document = unlocked_document(&data, password.as_deref())?;
-                Ok(read_signatures(&mut document)
+                let signatures = read_signatures(&mut document);
+                let mut known = read_validation_data(&mut document);
+                if online {
+                    let fetched = gather_validation_data(&signatures, &known, now, false)?;
+                    known.merge(&fetched);
+                }
+                Ok(signatures
                     .into_iter()
                     .map(|signature| {
                         deadline::check();
-                        let check = verify_signature(&signature, &data, &trusted, now);
+                        let check = verify_signature_with(
+                            &signature, &data, &trusted, now, &known, revocation,
+                        );
                         (signature, check)
                     })
                     .collect::<Vec<_>>())
@@ -3233,16 +3277,239 @@ def saslprep(text):
             .into_iter()
             .map(|(signature, check)| {
                 let covers_whole_file = signature.covers_whole_file;
+                let changed_after = !signature.only_validation_after;
                 Ok(SignatureCheck {
                     signature: Py::new(py, to_signature(py, signature)?)?,
                     intact: check.intact,
                     trusted: check.trusted,
                     covers_whole_file,
                     timestamp_trusted: check.timestamp_trusted,
+                    revocation_checked: check.revocation_checked,
+                    revoked: check.revoked,
+                    changed_after,
                     problems: check.problems,
+                    revocation_asked: revocation,
                 })
             })
             .collect()
+    }
+
+    // Asks a server with `ozaru._fetch._authority`: a POST of `body` with its
+    // `content_type`, or a GET.
+    fn ask_server(
+        py: Python<'_>,
+        url: &str,
+        body: Option<&[u8]>,
+        content_type: Option<&str>,
+    ) -> PyResult<Vec<u8>> {
+        let body = body.map(|body| PyBytes::new(py, body));
+        py.import("ozaru._fetch")?
+            .getattr("_authority")?
+            .call1((url, body, content_type))?
+            .extract()
+    }
+
+    // The most certificates whose revocation is asked about at once.
+    const MAX_ASKED: usize = 50;
+
+    // Gathers what shows whether the certificates of `signatures` were revoked
+    // and isn't in `known`: the certificates of their chains, and the answers
+    // of the OCSP servers, or else the CRLs, that the certificates name. With
+    // `strict`, a certificate whose servers all fail is an error; one that
+    // names none is passed over.
+    fn gather_validation_data(
+        signatures: &[EngineSignature],
+        known: &ValidationData,
+        now: Date,
+        strict: bool,
+    ) -> PyResult<ValidationData> {
+        let mut found = ValidationData::default();
+        let mut asked = 0;
+        for signature in signatures {
+            let mut have = known.clone();
+            have.merge(&found);
+            for (certificate, issuer) in revocation_pairs(signature, &have) {
+                deadline::check();
+                for der in [&certificate.der, &issuer.der] {
+                    if !have.certificates.contains(der) && !found.certificates.contains(der) {
+                        found.certificates.push(der.clone());
+                    }
+                }
+                let mut ocsps = have.ocsps.clone();
+                ocsps.extend(found.ocsps.iter().cloned());
+                let mut crls = have.crls.clone();
+                crls.extend(found.crls.iter().cloned());
+                let answered = |ocsps: &[Vec<u8>], crls: &[Vec<u8>]| {
+                    !matches!(
+                        revocation_status(&certificate, &issuer, ocsps, crls, now),
+                        Revocation::Unknown(_)
+                    )
+                };
+                if answered(&ocsps, &crls) {
+                    continue;
+                }
+                asked += 1;
+                if asked > MAX_ASKED {
+                    if !strict {
+                        return Ok(found);
+                    }
+                    return Err(PyValueError::new_err(format!(
+                        "More than {MAX_ASKED} certificates to ask about"
+                    )));
+                }
+                let mut failures = Vec::new();
+                let request = ocsp_request(&certificate, &issuer);
+                let mut done = false;
+                for url in certificate.ocsp_urls().iter().take(4) {
+                    let answer = Python::attach(|py| {
+                        ask_server(py, url, Some(&request), Some("application/ocsp-request"))
+                    });
+                    match answer {
+                        Ok(answer) if answered(std::slice::from_ref(&answer), &[]) => {
+                            found.ocsps.push(answer);
+                            done = true;
+                            break;
+                        }
+                        Ok(_) => failures.push(format!("{url} gave no usable answer")),
+                        Err(error) => failures.push(format!("{url}: {error}")),
+                    }
+                }
+                if !done {
+                    for url in certificate.crl_urls().iter().take(4) {
+                        match Python::attach(|py| ask_server(py, url, None, None)) {
+                            Ok(list) if answered(&[], std::slice::from_ref(&list)) => {
+                                found.crls.push(list);
+                                done = true;
+                                break;
+                            }
+                            Ok(_) => failures.push(format!("{url} gave no usable list")),
+                            Err(error) => failures.push(format!("{url}: {error}")),
+                        }
+                    }
+                }
+                if !done && strict && !failures.is_empty() {
+                    let name = certificate
+                        .subject
+                        .common_name()
+                        .unwrap_or("a certificate")
+                        .to_string();
+                    return Err(PyValueError::new_err(format!(
+                        "No server said whether the certificate of {name} was revoked: {}",
+                        failures.join("; ")
+                    )));
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    // A time stamp authority: the URL of its server, or a function that is
+    // given a request and returns the answer.
+    enum Authority {
+        Server(String),
+        Function(Py<PyAny>),
+    }
+
+    impl Authority {
+        fn read(value: &Bound<'_, PyAny>) -> PyResult<Self> {
+            if let Ok(url) = value.extract::<String>() {
+                let lower = url.to_ascii_lowercase();
+                if !lower.starts_with("http://") && !lower.starts_with("https://") {
+                    return Err(PyValueError::new_err(format!(
+                        "A time stamp authority is asked at an http or https URL, not {url:?}"
+                    )));
+                }
+                return Ok(Self::Server(url));
+            }
+            if value.is_callable() {
+                return Ok(Self::Function(value.clone().unbind()));
+            }
+            Err(pyo3::exceptions::PyTypeError::new_err(
+                "timestamp must be the URL of a time stamp authority, or a function that takes \
+                 a request and returns the answer",
+            ))
+        }
+
+        // The answer to `request`. A Python exception is kept in `caught`, to
+        // be raised again as it was.
+        fn ask(&self, request: &[u8], caught: &Mutex<Option<PyErr>>) -> Result<Vec<u8>, String> {
+            Python::attach(|py| {
+                let answer = match self {
+                    Self::Server(url) => {
+                        ask_server(py, url, Some(request), Some("application/timestamp-query"))
+                    }
+                    Self::Function(function) => function
+                        .call1(py, (PyBytes::new(py, request),))
+                        .and_then(|value| value.extract::<Vec<u8>>(py)),
+                };
+                answer.map_err(|error| {
+                    let text = error.to_string();
+                    *caught.lock().unwrap_or_else(PoisonError::into_inner) = Some(error);
+                    text
+                })
+            })
+        }
+    }
+
+    fn signing_hash(hash: &str) -> PyResult<Hash> {
+        match hash {
+            "sha256" => Ok(Hash::Sha256),
+            "sha384" => Ok(Hash::Sha384),
+            "sha512" => Ok(Hash::Sha512),
+            other => Err(PyValueError::new_err(format!(
+                "\"{other}\" isn't a hash for signing: use sha256, sha384 or sha512"
+            ))),
+        }
+    }
+
+    fn nonce(py: Python<'_>) -> PyResult<[u8; 8]> {
+        let random: Vec<u8> = py.import("os")?.call_method1("urandom", (8,))?.extract()?;
+        Ok(random.try_into().unwrap_or_default())
+    }
+
+    // The files of `items`: none, one or several, each its bytes or its path.
+    fn files_of(items: Option<&Bound<'_, PyAny>>) -> PyResult<Vec<Vec<u8>>> {
+        let Some(items) = items else {
+            return Ok(Vec::new());
+        };
+        if items.is_instance_of::<PyString>()
+            || items.is_instance_of::<PyBytes>()
+            || items.hasattr("__fspath__")?
+        {
+            return Ok(vec![bytes_or_path(items)?]);
+        }
+        items
+            .try_iter()?
+            .map(|item| bytes_or_path(&item?))
+            .collect()
+    }
+
+    // Adds what shows that the certificates of the last signature of `file`
+    // weren't revoked, asking the servers they name.
+    fn with_validation_data(file: Vec<u8>, now: Date) -> PyResult<Vec<u8>> {
+        let mut document = Document::open(&file).map_err(|_| damaged())?;
+        let signatures = read_signatures(&mut document);
+        let known = read_validation_data(&mut document);
+        let last = signatures
+            .into_iter()
+            .max_by_key(|s| s.signed_length.unwrap_or(0))
+            .into_iter()
+            .collect::<Vec<_>>();
+        let mut data = gather_validation_data(&last, &known, now, true)?;
+        // The signer's own chain, also what needs no answer.
+        if let Some(signature) = last.first() {
+            for certificate in &signature.certificates {
+                if !known.certificates.contains(&certificate.der)
+                    && !data.certificates.contains(&certificate.der)
+                {
+                    data.certificates.push(certificate.der.clone());
+                }
+            }
+        }
+        if data.is_empty() {
+            return Ok(file);
+        }
+        store_validation_data(&mut document, &data).map_err(sign_error)
     }
 
     // A file given as its bytes or its path.
@@ -3318,13 +3585,19 @@ def saslprep(text):
     /// - `pades`: a PAdES signature (`ETSI.CAdES.detached`), as the European
     ///   rules for electronic signatures ask, instead of `adbe.pkcs7.detached`.
     /// - `hash`: `"sha256"`, `"sha384"` or `"sha512"`.
+    /// - `timestamp`: a time stamp authority to stamp the signature (PAdES
+    ///   B-T), which proves when it was made: the URL of its server, or a
+    ///   function that takes the request, as bytes, and returns the answer.
+    /// - `ltv`: keep in the file what shows that the certificates weren't
+    ///   revoked, asked from the servers they name, so the signature can be
+    ///   checked for years (PAdES B-LT).
     ///
     /// The private key is used by ozaru's own code, which isn't hardened
     /// against attackers who time it or measure its power from close by. That
     /// is fine on your own computer; a server that signs for others with a
     /// valuable key should use `signer` with a hardware token or a key service.
     #[pyfunction]
-    #[pyo3(signature = (path, output, *, key = None, key_password = None, certificate = None, chain = None, signer = None, field = None, page = 1, rect = None, reason = None, location = None, contact = None, name = None, text = None, certify = None, pades = false, hash = "sha256"))]
+    #[pyo3(signature = (path, output, *, key = None, key_password = None, certificate = None, chain = None, signer = None, field = None, page = 1, rect = None, reason = None, location = None, contact = None, name = None, text = None, certify = None, pades = false, hash = "sha256", timestamp = None, ltv = false))]
     #[allow(clippy::too_many_arguments)]
     fn sign(
         py: Python<'_>,
@@ -3346,17 +3619,11 @@ def saslprep(text):
         certify: Option<&str>,
         pades: bool,
         hash: &str,
+        timestamp: Option<&Bound<'_, PyAny>>,
+        ltv: bool,
     ) -> PyResult<()> {
-        let hash = match hash {
-            "sha256" => Hash::Sha256,
-            "sha384" => Hash::Sha384,
-            "sha512" => Hash::Sha512,
-            other => {
-                return Err(PyValueError::new_err(format!(
-                    "\"{other}\" isn't a hash for signing: use sha256, sha384 or sha512"
-                )));
-            }
-        };
+        let hash = signing_hash(hash)?;
+        let authority = timestamp.map(Authority::read).transpose()?;
         let certify = match certify {
             None => None,
             Some("no_changes") => Some(1),
@@ -3445,6 +3712,8 @@ def saslprep(text):
         options.certify = certify;
         options.pades = pades;
         options.hash = hash;
+        options.nonce = nonce(py)?;
+        let now = options.time;
         // A Python exception of the signer function, raised again as it was.
         let raised: Arc<Mutex<Option<PyErr>>> = Arc::new(Mutex::new(None));
         let caught = raised.clone();
@@ -3487,8 +3756,25 @@ def saslprep(text):
                         (None, None) => Err("nothing to sign with".to_string()),
                     }
                 };
-                sign_document(&mut document, &certificates, &options, &mut sign_with)
-                    .map_err(sign_error)
+                let mut stamp_with = |request: &[u8]| match &authority {
+                    Some(authority) => authority.ask(request, &caught),
+                    None => Err("no authority".to_string()),
+                };
+                let stamp: Option<&mut ozaru_engine::writer::Stamper<'_>> =
+                    authority.is_some().then_some(&mut stamp_with);
+                let signed = sign_document_stamped(
+                    &mut document,
+                    &certificates,
+                    &options,
+                    &mut sign_with,
+                    stamp,
+                )
+                .map_err(sign_error)?;
+                if ltv {
+                    with_validation_data(signed, now)
+                } else {
+                    Ok(signed)
+                }
             })
             .unwrap_or_else(|_| Err(damaged()))?;
             write_file(&output, &signed)
@@ -3500,6 +3786,104 @@ def saslprep(text):
                 .take()
                 .unwrap_or(error)
         })
+    }
+
+    /// Add a document time stamp to the PDF and save the result to
+    /// `output`: an authority's stamp of the whole file as it is, which proves
+    /// that it existed then and keeps the signatures in it verifiable once
+    /// their certificates expire (PAdES B-LTA).
+    ///
+    /// - `authority`: the URL of the time stamp authority's server, or a
+    ///   function that takes the request, as bytes, and returns the answer.
+    /// - `field`: the name of the new, invisible field, by default
+    ///   `Timestamp1` or the next free number.
+    /// - `hash`: `"sha256"`, `"sha384"` or `"sha512"`.
+    #[pyfunction]
+    #[pyo3(signature = (path, output, authority, *, field = None, hash = "sha256"))]
+    fn timestamp(
+        py: Python<'_>,
+        path: Source,
+        output: PathBuf,
+        authority: &Bound<'_, PyAny>,
+        field: Option<String>,
+        hash: &str,
+    ) -> PyResult<()> {
+        let options = TimestampOptions {
+            field,
+            hash: signing_hash(hash)?,
+            nonce: nonce(py)?,
+        };
+        let authority = Authority::read(authority)?;
+        let raised: Arc<Mutex<Option<PyErr>>> = Arc::new(Mutex::new(None));
+        let caught = raised.clone();
+        work(py, move || {
+            let data = path.load()?;
+            let stamped = in_new_thread(move || {
+                let mut document = unlocked_document(&data, None)?;
+                timestamp_document(&mut document, &options, &mut |request: &[u8]| {
+                    authority.ask(request, &caught)
+                })
+                .map_err(sign_error)
+            })
+            .unwrap_or_else(|_| Err(damaged()))?;
+            write_file(&output, &stamped)
+        })?
+        .map_err(|error| {
+            raised
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take()
+                .unwrap_or(error)
+        })
+    }
+
+    /// Keep in the PDF what shows that the certificates of its signatures
+    /// weren't revoked, and save the result to `output`, so they can be
+    /// checked once the authorities' servers are gone (PAdES B-LT). It is
+    /// added at the end of the file and breaks no signature.
+    ///
+    /// - `certificates`, `ocsps` and `crls`: certificates, OCSP responses and
+    ///   certificate revocation lists to add, each one or several, as bytes or
+    ///   paths, in DER.
+    /// - `online`: also ask the servers that the certificates name for what is
+    ///   missing. A certificate whose servers don't answer raises
+    ///   `ValueError`.
+    #[pyfunction]
+    #[pyo3(signature = (path, output, *, certificates = None, ocsps = None, crls = None, online = true))]
+    fn add_validation_data(
+        py: Python<'_>,
+        path: Source,
+        output: PathBuf,
+        certificates: Option<&Bound<'_, PyAny>>,
+        ocsps: Option<&Bound<'_, PyAny>>,
+        crls: Option<&Bound<'_, PyAny>>,
+        online: bool,
+    ) -> PyResult<()> {
+        let mut given = ValidationData {
+            certificates: trusted_certificates(py, certificates)?
+                .into_iter()
+                .map(|c| c.der)
+                .collect(),
+            ocsps: files_of(ocsps)?,
+            crls: files_of(crls)?,
+        };
+        let now = now_in_utc(py)?;
+        work(py, move || {
+            let data = path.load()?;
+            let kept = in_new_thread(move || {
+                let mut document = unlocked_document(&data, None)?;
+                if online {
+                    let signatures = read_signatures(&mut document);
+                    let mut known = read_validation_data(&mut document);
+                    known.merge(&given);
+                    let fetched = gather_validation_data(&signatures, &known, now, true)?;
+                    given.merge(&fetched);
+                }
+                store_validation_data(&mut document, &given).map_err(sign_error)
+            })
+            .unwrap_or_else(|_| Err(damaged()))?;
+            write_file(&output, &kept)
+        })?
     }
 
     /// A file attached to the PDF.
@@ -7245,18 +7629,25 @@ def saslprep(text):
         }
 
         /// Check the digital signatures: see `ozaru.verify_signatures`.
-        #[pyo3(signature = (*, trusted = None))]
+        #[pyo3(signature = (*, trusted = None, revocation = false, online = false))]
         fn verify_signatures(
             &self,
             py: Python<'_>,
             trusted: Option<&Bound<'_, PyAny>>,
+            revocation: bool,
+            online: bool,
         ) -> PyResult<Py<PyAny>> {
-            Ok(
-                verify_signatures(py, self.source(), trusted, self.password.clone())?
-                    .into_pyobject(py)?
-                    .into_any()
-                    .unbind(),
-            )
+            Ok(verify_signatures(
+                py,
+                self.source(),
+                trusted,
+                self.password.clone(),
+                revocation,
+                online,
+            )?
+            .into_pyobject(py)?
+            .into_any()
+            .unbind())
         }
 
         /// The fields of the form.
@@ -7459,7 +7850,7 @@ def saslprep(text):
         }
 
         /// Sign the PDF and save the result to `output`: see `ozaru.sign`.
-        #[pyo3(signature = (output, *, key = None, key_password = None, certificate = None, chain = None, signer = None, field = None, page = 1, rect = None, reason = None, location = None, contact = None, name = None, text = None, certify = None, pades = false, hash = "sha256"))]
+        #[pyo3(signature = (output, *, key = None, key_password = None, certificate = None, chain = None, signer = None, field = None, page = 1, rect = None, reason = None, location = None, contact = None, name = None, text = None, certify = None, pades = false, hash = "sha256", timestamp = None, ltv = false))]
         #[allow(clippy::too_many_arguments)]
         fn sign(
             &self,
@@ -7481,6 +7872,8 @@ def saslprep(text):
             certify: Option<&str>,
             pades: bool,
             hash: &str,
+            timestamp: Option<&Bound<'_, PyAny>>,
+            ltv: bool,
         ) -> PyResult<()> {
             sign(
                 py,
@@ -7502,7 +7895,38 @@ def saslprep(text):
                 certify,
                 pades,
                 hash,
+                timestamp,
+                ltv,
             )
+        }
+
+        /// Add a document time stamp and save the result to `output`: see
+        /// `ozaru.timestamp`.
+        #[pyo3(signature = (output, authority, *, field = None, hash = "sha256"))]
+        fn timestamp(
+            &self,
+            py: Python<'_>,
+            output: PathBuf,
+            authority: &Bound<'_, PyAny>,
+            field: Option<String>,
+            hash: &str,
+        ) -> PyResult<()> {
+            timestamp(py, self.source(), output, authority, field, hash)
+        }
+
+        /// Keep validation data in the PDF and save the result to `output`:
+        /// see `ozaru.add_validation_data`.
+        #[pyo3(signature = (output, *, certificates = None, ocsps = None, crls = None, online = true))]
+        fn add_validation_data(
+            &self,
+            py: Python<'_>,
+            output: PathBuf,
+            certificates: Option<&Bound<'_, PyAny>>,
+            ocsps: Option<&Bound<'_, PyAny>>,
+            crls: Option<&Bound<'_, PyAny>>,
+            online: bool,
+        ) -> PyResult<()> {
+            add_validation_data(py, self.source(), output, certificates, ocsps, crls, online)
         }
 
         /// Save the PDF to `output` protected with passwords.

@@ -38,8 +38,10 @@ Every command takes `-p PASSWORD` for protected PDFs.
 | `bookmarks FILE [--json]` | the bookmarks, indented by level, with their pages |
 | `labels FILE` | the label of each page (`i`, `ii`, `1`, `A-1`...) |
 | `signatures FILE [--json]` | lists the digital signatures: who, when, and whether the file changed afterwards; it doesn't verify them |
-| `verify FILE [--trust CERT]... [--json]` | checks the signatures against the certificates you trust; exit status 1 unless all are good. Revocation isn't checked |
-| `sign FILE -o OUT --key KEY [--key-password P] [--certificate C] [--chain C]... [--field F] [--page N] [--rect X0 Y0 X1 Y1] [--reason R] [--location L] [--contact C] [--name N] [--certify LEVEL] [--pades] [--hash H]` | signs with a `.p12`, `.pfx`, PEM or DER key; the password comes from `--key-password`, `OZARU_KEY_PASSWORD` or a prompt |
+| `verify FILE [--trust CERT]... [--revocation] [--online] [--json]` | checks the signatures against the certificates you trust, and with `--revocation` that none was revoked (`--online` asks the servers); exit status 1 unless all are good |
+| `sign FILE -o OUT --key KEY [--key-password P] [--certificate C] [--chain C]... [--field F] [--page N] [--rect X0 Y0 X1 Y1] [--reason R] [--location L] [--contact C] [--name N] [--certify LEVEL] [--pades] [--hash H] [--timestamp URL] [--ltv]` | signs with a `.p12`, `.pfx`, PEM or DER key; the password comes from `--key-password`, `OZARU_KEY_PASSWORD` or a prompt |
+| `timestamp FILE URL -o OUT [--field F] [--hash H]` | adds a document time stamp from the authority at `URL` |
+| `ltv FILE -o OUT [--certificate C]... [--ocsp F]... [--crl F]... [--offline]` | keeps certificates and revocation answers in the file, asking the servers unless `--offline` |
 | `attachments FILE [-o FOLDER]` | lists the attached files, or saves them to a folder, without replacing the files there |
 | `images FILE [-o FOLDER]` | saves the images to a folder (`images` by default) |
 | `render FILE PAGE -o OUT.png [--format png\|jpeg\|bmp\|pnm\|tiff] [--scale 2 \| --dpi 300] [--quality 85] [--gray] [--alpha] [--clip X0 Y0 X1 Y1] [--no-annotations]` | draws a page as a picture, in the format of the extension of OUT unless `--format`; `-o -` writes to the standard output |

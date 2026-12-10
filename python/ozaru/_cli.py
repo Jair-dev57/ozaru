@@ -182,15 +182,17 @@ def _signatures(args: argparse.Namespace) -> None:
 
 def _verify(args: argparse.Namespace) -> None:
     pdf = _native.open(_source(args.file), password=args.password)
-    checks = pdf.verify_signatures(trusted=args.trust or None)
+    checks = pdf.verify_signatures(
+        trusted=args.trust or None, revocation=args.revocation or args.online, online=args.online
+    )
     if args.json:
         _print_json(
             [
                 {
                     "field": check.signature.field,
                     "signer": check.signature.signer,
-                    **_record(check, ("ok", "intact", "trusted", "covers_whole_file", "timestamp_trusted",
-                                      "problems")),
+                    **_record(check, ("ok", "intact", "trusted", "covers_whole_file", "changed_after",
+                                      "timestamp_trusted", "revocation_checked", "revoked", "problems")),
                 }
                 for check in checks
             ]
@@ -202,13 +204,20 @@ def _verify(args: argparse.Namespace) -> None:
             state = [
                 "intact" if check.intact else "NOT INTACT",
                 "trusted" if check.trusted else "NOT TRUSTED",
-                "covers the whole file" if check.covers_whole_file else "THE FILE CHANGED AFTER SIGNING",
+                "covers the whole file" if check.covers_whole_file
+                else "only validation data added after" if not check.changed_after
+                else "THE FILE CHANGED AFTER SIGNING",
             ]
+            if check.revoked:
+                state.append("REVOKED")
+            elif check.revocation_checked:
+                state.append("not revoked")
             name = check.signature.signer or "unknown signer"
             print("\t".join([_printable(check.signature.field), _printable(name), ", ".join(state)]))
             for problem in check.problems:
                 print(f"\t{_printable(problem)}")
-        print("Revocation of certificates isn't checked.", file=sys.stderr)
+        if not (args.revocation or args.online):
+            print("Revocation of certificates wasn't checked: add --revocation.", file=sys.stderr)
     # 1 unless every signature is good, as a check in a script expects.
     if not checks or not all(check.ok for check in checks):
         raise SystemExit(1)
@@ -666,6 +675,8 @@ def _sign(args: argparse.Namespace) -> None:
         "certify": args.certify,
         "pades": args.pades,
         "hash": args.hash,
+        "timestamp": args.timestamp,
+        "ltv": args.ltv,
     }
     pdf = _native.open(_source(args.file), password=args.password)
     try:
@@ -675,6 +686,24 @@ def _sign(args: argparse.Namespace) -> None:
         if password is not None or not sys.stdin.isatty():
             raise
         pdf.sign(args.output, key_password=getpass.getpass("Password of the key: "), **options)
+    print(args.output)
+
+
+def _timestamp(args: argparse.Namespace) -> None:
+    pdf = _native.open(_source(args.file), password=args.password)
+    pdf.timestamp(args.output, args.authority, field=args.field, hash=args.hash)
+    print(args.output)
+
+
+def _add_validation_data(args: argparse.Namespace) -> None:
+    pdf = _native.open(_source(args.file), password=args.password)
+    pdf.add_validation_data(
+        args.output,
+        certificates=args.certificate or None,
+        ocsps=args.ocsp or None,
+        crls=args.crl or None,
+        online=not args.offline,
+    )
     print(args.output)
 
 
@@ -743,6 +772,8 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("--json", action="store_true", help="everything read, as JSON")
     sub = command("verify", "check the digital signatures", _verify)
     sub.add_argument("--trust", action="append", metavar="CERT", help="a certificate you trust, PEM or DER")
+    sub.add_argument("--revocation", action="store_true", help="check that no certificate was revoked")
+    sub.add_argument("--online", action="store_true", help="ask the authorities' servers for what the file lacks")
     sub.add_argument("--json", action="store_true")
     sub = command("attachments", "list the attached files, or save them with -o", _attachments)
     sub.add_argument("-o", "--output", help="folder to save them into")
@@ -963,6 +994,19 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("--certify", choices=("no_changes", "forms", "annotations"), help="what may change afterwards")
     sub.add_argument("--pades", action="store_true", help="a PAdES signature (ETSI.CAdES.detached)")
     sub.add_argument("--hash", choices=("sha256", "sha384", "sha512"), default="sha256")
+    sub.add_argument("--timestamp", metavar="URL", help="a time stamp authority to stamp the signature")
+    sub.add_argument("--ltv", action="store_true", help="keep revocation data from the servers, for long-term checks")
+    sub = command("timestamp", "add a document time stamp from an authority", _timestamp)
+    sub.add_argument("authority", metavar="URL", help="the time stamp authority's server")
+    sub.add_argument("-o", "--output", required=True)
+    sub.add_argument("--field", help="the name of the new field")
+    sub.add_argument("--hash", choices=("sha256", "sha384", "sha512"), default="sha256")
+    sub = command("ltv", "keep certificates and revocation data in the file, for long-term checks", _add_validation_data)
+    sub.add_argument("-o", "--output", required=True)
+    sub.add_argument("--certificate", action="append", metavar="CERT", help="a certificate to add")
+    sub.add_argument("--ocsp", action="append", metavar="FILE", help="an OCSP response to add, DER")
+    sub.add_argument("--crl", action="append", metavar="FILE", help="a certificate revocation list to add, DER")
+    sub.add_argument("--offline", action="store_true", help="add only what is given, asking no server")
     sub = command("fill", "fill form fields: name=value, and true or false for check boxes", _fill)
     sub.add_argument("values", nargs="+", metavar="name=value")
     sub.add_argument("-o", "--output", required=True)

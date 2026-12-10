@@ -91,8 +91,68 @@ empty fields for the people who sign after the author.
 
 With `pades=True` the signature is a PAdES signature (`ETSI.CAdES.detached`), the
 format that the European rules for electronic signatures (eIDAS) and many
-governments ask for. It is a "baseline B" signature: time stamps, which make
-"baseline T", come in a later version.
+governments ask for. Alone it is a "baseline B" signature; a time stamp makes it
+"baseline T", validation data "baseline LT", and a document time stamp over them
+"baseline LTA", as the next sections show.
+
+## A time stamp
+
+A signature says when it was made by the clock of the signer's computer, which
+proves nothing. A **time stamp authority** (TSA) is a server that signs the time
+for you: give its URL as `timestamp`, and ozaru asks it to stamp the signature:
+
+```python
+import ozaru
+
+ozaru.sign("contract.pdf", "signed.pdf", key="me.p12", key_password="...",
+           pades=True, timestamp="http://timestamp.example.com")
+```
+
+A stamped signature is checked at the time of its stamp, so it stays valid
+after the signer's certificate expires. ozaru checks that the answer is the one
+to its request before it uses it. `timestamp` can also be a function that takes
+the request, as bytes, and returns the authority's answer, for an authority that
+needs a login or another way to reach it.
+
+## Valid for years: LTV
+
+To check a signature in ten years, the reader needs to know that the
+certificates weren't revoked, and the servers that say so may be gone by then.
+With `ltv=True`, ozaru asks those servers now (the OCSP servers, or else the
+revocation lists, that the certificates name) and keeps their answers in the
+file, with the certificates:
+
+```python
+ozaru.sign("contract.pdf", "signed.pdf", key="me.p12", key_password="...",
+           pades=True, timestamp="http://timestamp.example.com", ltv=True)
+```
+
+`ozaru.add_validation_data` does the same for a PDF that is already signed, and
+can also add answers you already have, with no server asked:
+
+```python
+ozaru.add_validation_data("signed.pdf", "kept.pdf")  # asks the servers
+ozaru.add_validation_data("signed.pdf", "kept.pdf", online=False,
+                          certificates=["authority.pem"], ocsps=["answer.ocsp"], crls=["list.crl"])
+```
+
+Finally, a **document time stamp** stamps the whole file as it is, signatures
+and validation data included, so all of it can be checked once the algorithms
+of today age. Add a new one every few years:
+
+```python
+ozaru.timestamp("kept.pdf", "archived.pdf", "http://timestamp.example.com")
+```
+
+Validation data and document time stamps go at the end of the file and break no
+signature: they are allowed even after a certification with `"no_changes"`, and
+`verify_signatures` tells them apart from other changes.
+
+!!! note "ozaru asks only the servers you name or the certificates name"
+    `timestamp` sends the hash of the signature to the authority you give.
+    `ltv` and `add_validation_data` ask the servers written in the certificates,
+    which a certificate made by someone else can point anywhere, also inside
+    your network. Answers are limited to 16 MB and 30 seconds each.
 
 ## A key you can't copy
 
@@ -134,7 +194,12 @@ signed.pdf
 
 The password can also come in the `OZARU_KEY_PASSWORD` environment variable.
 `--rect X0 Y0 X1 Y1` and `--page` make it show, `--field` signs an empty field,
-`--certify` and `--pades` work as above.
+`--certify`, `--pades`, `--timestamp URL` and `--ltv` work as above. Then:
+
+```console
+$ ozaru ltv signed.pdf -o kept.pdf
+$ ozaru timestamp kept.pdf http://timestamp.example.com -o archived.pdf
+```
 
 ## Check the result
 
