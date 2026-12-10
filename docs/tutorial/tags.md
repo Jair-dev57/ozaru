@@ -55,6 +55,33 @@ while pending:
     pending.extend(tag.children)
 ```
 
+## Change the tags
+
+A figure without a description says nothing to someone who can't see it.
+`set_tags` changes the `alt`, `title`, `language`, `actual_text` and
+`expansion` of the tags you read with `tags`, and with `language` the language
+of the whole document; `None` removes an entry:
+
+```python
+document = ozaru.tags("report.pdf")[0]
+changes = {}
+for tag in document.children:
+    if tag.kind == "Figure" and not tag.alt:
+        changes[tag] = {"alt": "A chart of the sales by month"}
+ozaru.set_tags("report.pdf", "described.pdf", changes, language="en-US")
+```
+
+The tags must come from the same file. With `incremental=True`, the change is
+added at the end of the file, which keeps its signatures valid.
+
+## Split and join
+
+`extract_pages`, `split`, `merge`, `insert_pages` and `replace_pages` keep the
+tags: the elements of the pages that are left out go, those of the pages put in
+come with them, in their place, and each piece of content still leads to its
+element. When joining, the elements of each PDF go into the first one's
+`Document`, with their language if it differs.
+
 ## From the command line
 
 ```console
@@ -62,7 +89,7 @@ $ ozaru tags report.pdf
 Document
   H1 (Heading1)	Annual report
   P	First piece of the paragraph, Second piece of the paragraph.
-  Figure	[alt: A blue square, the logo]
+  Figure #1	[alt: A blue square, the logo]
   Table
     TR
       TH	Name
@@ -71,4 +98,12 @@ Document
 
 Each element is on its line, indented by its depth, with the PDF's own name
 in brackets when it differs and the text of the elements that have no others
-inside. `--json` gives the whole tree with every attribute.
+inside; figures are numbered. `--json` gives the whole tree with every
+attribute.
+
+To describe figure 1 and set the language of the document:
+
+```console
+$ ozaru tags report.pdf --alt "1=The company logo" --language en-US -o described.pdf
+described.pdf
+```

@@ -1,4 +1,4 @@
-from collections.abc import Callable, Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from datetime import datetime
 from os import PathLike
 from pathlib import Path
@@ -1438,6 +1438,16 @@ class Document:
     def layers(self) -> list[Layer]: ...
     @property
     def tags(self) -> list[Tag]: ...
+    def set_tags(
+        self,
+        output: str | PathLike[str],
+        changes: Mapping[Tag, Mapping[TagChange, str | None]]
+        | Iterable[tuple[Tag, Mapping[TagChange, str | None]]]
+        | None = None,
+        *,
+        language: str | None = None,
+        incremental: bool = False,
+    ) -> None: ...
     def set_layers(
         self,
         output: str | PathLike[str],
@@ -1744,6 +1754,22 @@ class Tag:
 def tags(path: PdfSource, *, password: str | None = None) -> list[Tag]:
     """The PDF's tags (structure tree): the top elements, each with the ones inside
     it, in reading order. Empty if it isn't tagged."""
+
+TagChange = Literal["alt", "title", "language", "actual_text", "expansion"]
+
+def set_tags(
+    path: PdfSource,
+    output: str | PathLike[str],
+    changes: Mapping[Tag, Mapping[TagChange, str | None]]
+    | Iterable[tuple[Tag, Mapping[TagChange, str | None]]]
+    | None = None,
+    *,
+    language: str | None = None,
+    password: str | None = None,
+    incremental: bool = False,
+) -> None:
+    """Change tags read with `tags` from this PDF (`None` removes an entry), and
+    the document's language, and save the result to `output`."""
 
 def set_layers(
     path: PdfSource,

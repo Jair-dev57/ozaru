@@ -37,8 +37,12 @@ except ozaru.PasswordError as error:
 
 As with [`extract_pages`](split-pages.md#what-the-new-files-keep), what belongs
 to a whole document and points at its pages is left out: the bookmarks, the
-forms, the named links between pages, the page labels and the accessibility
-tags. A damaged page is saved empty, and a `PageWarning` gives its number in
-the joined file.
+forms, the named links between pages and the page labels. A damaged page is
+saved empty, and a `PageWarning` gives its number in the joined file.
+
+The [tags](tags.md) of tagged PDFs are joined: the elements of each PDF go, in
+order, into the first one's `Document`, with their language if it isn't the
+first one's. The joined file is marked as tagged only if the first PDF is: if
+it isn't, the file is tagged only in part.
 
 Next: [protected PDFs](protected-pdfs.md).
