@@ -303,8 +303,10 @@ fn openssl_tsa(request: &[u8]) -> Result<Vec<u8>, String> {
          signer_key = {1}/tsa.key\ncerts = {1}/ca.pem\ndefault_policy = 1.2.3.4.1\n\
          digests = sha256, sha384, sha512\naccuracy = secs:1\ness_cert_id_alg = sha256\n\
          signer_digest = sha256\n",
-        work.display(),
-        keys
+        // OpenSSL reads `\` in its configuration as an escape: Windows paths
+        // go with `/`, which it takes too.
+        work.display().to_string().replace('\\', "/"),
+        keys.replace('\\', "/")
     );
     std::fs::write(work.join("tsa.cnf"), config).map_err(|e| e.to_string())?;
     std::fs::write(work.join("serial"), "01\n").map_err(|e| e.to_string())?;
