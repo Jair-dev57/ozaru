@@ -446,18 +446,13 @@ type Contents<'a> = dyn FnMut(&[&[u8]]) -> Result<Vec<u8>, SignError> + 'a;
 
 /// Adds `data` to the document security store (`/DSS`) in an incremental
 /// update, so the signatures can be checked once the authorities' servers are
-/// gone (PAdES B-LT). What the store already has isn't added again.
+/// gone (PAdES B-LT). What the store already has isn't added again. ISO
+/// 32000-2 allows it after a certification that allows no changes.
 pub fn add_validation_data(
     document: &mut Document<'_>,
     data: &ValidationData,
 ) -> Result<Vec<u8>, SignError> {
     let known = read_validation_data(document);
-    if read_signatures(document)
-        .iter()
-        .any(|s| s.certification == Some(1))
-    {
-        return Err(SignError::Locked);
-    }
     let mut editor = Editor::new(document)?;
     editor.add_validation_data(data, &known)?;
     Ok(editor.save_incremental()?)

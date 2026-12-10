@@ -7,6 +7,7 @@
 
 mod asn1;
 mod build;
+mod changes;
 mod cms;
 mod keys;
 mod revocation;
@@ -77,6 +78,10 @@ pub struct Signature {
     /// something was added after signing, or the signature isn't where it
     /// should be.
     pub covers_whole_file: bool,
+    /// Whether everything added after signing, if anything, only keeps
+    /// signatures checkable: validation data and document time stamps that
+    /// show nothing. Then what was signed still stands as it was.
+    pub only_validation_after: bool,
     /// `/Contents`, the signature itself, with the zeros that fill its space.
     pub contents: Vec<u8>,
     // The two pieces `/ByteRange` says are signed, as start and end, if the
@@ -210,6 +215,12 @@ fn read_one(document: &mut Document<'_>, value: &Object) -> Option<Signature> {
         covers_whole_file,
         ranges,
     } = coverage(document, &byte_range, &contents);
+    let only_validation_after = covers_whole_file
+        || (ranges.is_some()
+            && signed_length.is_some_and(|length| {
+                let resolver = document.resolver();
+                changes::only_validation_after(resolver.file(), length, resolver.limits())
+            }));
     Some(Signature {
         field: String::new(),
         page: None,
@@ -228,6 +239,7 @@ fn read_one(document: &mut Document<'_>, value: &Object) -> Option<Signature> {
         digest: signed.digest,
         signed_length,
         covers_whole_file,
+        only_validation_after,
         ranges,
         contents,
         subfilter,

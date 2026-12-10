@@ -107,8 +107,15 @@ impl Editor<'_, '_> {
             }
         };
 
-        // The look, in the widget's box.
-        if let Some(widget) = widget {
+        // The look, in the widget's box. A document time stamp shows nothing
+        // and has none, as readers that check what changed after a signature
+        // expect.
+        let is_stamp = place
+            .entries
+            .get("Type")
+            .and_then(Object::as_name)
+            .is_some_and(|n| n.as_bytes() == b"DocTimeStamp");
+        if let Some(widget) = widget.filter(|_| !is_stamp) {
             let mut dictionary = self.dictionary_of(Some(Object::Reference(widget)))?;
             let rect: Vec<f64> = dictionary
                 .get("Rect")

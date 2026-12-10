@@ -121,8 +121,10 @@ fn signatures_follow_each_other() {
     assert_eq!(found[0].certification, Some(2));
     assert_eq!(found[0].subfilter, "ETSI.CAdES.detached");
     assert!(!found[0].covers_whole_file);
+    // Another signature is a change, not validation data.
+    assert!(!found[0].only_validation_after);
     assert_eq!(found[1].field, "Signature2");
-    assert!(found[1].covers_whole_file);
+    assert!(found[1].covers_whole_file && found[1].only_validation_after);
 
     // A certification comes first, and one that allows nothing ends it.
     let mut certify = SignatureOptions::new(now());
@@ -418,6 +420,7 @@ fn a_document_gets_a_time_stamp() {
     assert!(found[1].is_document_timestamp);
     assert_eq!(found[1].field, "Timestamp1");
     assert!(found[1].covers_whole_file);
+    assert!(!found[0].covers_whole_file && found[0].only_validation_after);
     for signature in &found {
         let check = verify_signature(signature, &stamped, &[ca()], now());
         assert!(check.intact && check.trusted, "{:?}", check.problems);
@@ -477,6 +480,7 @@ fn validation_data_shows_a_revoked_signer() {
         );
 
         let signature = read_signatures(&mut again).remove(0);
+        assert!(!signature.covers_whole_file && signature.only_validation_after);
         let stored = read_validation_data(&mut again);
         let check = verify_signature_with(&signature, &kept, &[ca()], now(), &stored, true);
         assert!(check.intact);
@@ -487,4 +491,106 @@ fn validation_data_shows_a_revoked_signer() {
             std::fs::write(format!("{out}/ltv-{key}.pdf"), &kept).unwrap();
         }
     }
+}
+
+#[test]
+fn other_changes_after_signing_are_changes() {
+    use ozaru_engine::writer::{AnnotationShape, Editor, NewAnnotation};
+    let signed = sign(
+        &file("report-flate.pdf"),
+        "rsa.p12",
+        &SignatureOptions::new(now()),
+    )
+    .unwrap();
+    // A note on the page.
+    let mut document = Document::open(&signed).unwrap();
+    let mut editor = Editor::new(&mut document).unwrap();
+    editor
+        .add_annotation(
+            0,
+            &NewAnnotation::new(AnnotationShape::Note {
+                x: 10.0,
+                y: 10.0,
+                open: false,
+            }),
+        )
+        .unwrap();
+    let noted = editor.save_incremental().unwrap();
+    let found = read_signatures(&mut Document::open(&noted).unwrap());
+    assert!(!found[0].covers_whole_file && !found[0].only_validation_after);
+    // Bytes that aren't a revision at all.
+    let mut tail = signed.clone();
+    tail.extend_from_slice(b"\n1 0 obj\n(x)\nendobj\n");
+    let found = read_signatures(&mut Document::open(&tail).unwrap());
+    assert!(!found[0].only_validation_after);
+}
+
+// `file` with an incremental update that writes `objects` and points the
+// trailer's `/Info` at `info`.
+fn append_update(file: &[u8], objects: &[(u32, &str)], info: u32) -> Vec<u8> {
+    let text = String::from_utf8_lossy(file);
+    let at = text.rfind("startxref").unwrap();
+    let prev: usize = text[at + 9..]
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let size = Document::open(file).unwrap().resolver().table().len();
+    let mut out = file.to_vec();
+    let mut offsets = Vec::new();
+    for (number, body) in objects {
+        out.push(b'\n');
+        offsets.push((*number, out.len()));
+        out.extend_from_slice(format!("{number} 0 obj\n{body}\nendobj\n").as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(b"xref\n");
+    for (number, offset) in offsets {
+        out.extend_from_slice(format!("{number} 1\n{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {size} /Root 1 0 R /Info {info} 0 R /Prev {prev} >>\nstartxref\n{xref}\n%%EOF\n"
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+#[test]
+fn the_information_dictionary_may_change_but_not_be_a_disguise() {
+    let signed = sign(
+        &file("report-flate.pdf"),
+        "rsa.p12",
+        &SignatureOptions::new(now()),
+    )
+    .unwrap();
+    let mut document = Document::open(&signed).unwrap();
+    let info = document
+        .resolver()
+        .trailer()
+        .get("Info")
+        .unwrap()
+        .as_reference()
+        .unwrap();
+    let contents = document.pages()[0]
+        .dictionary()
+        .get("Contents")
+        .and_then(|c| c.as_reference())
+        .unwrap();
+
+    let dated = append_update(
+        &signed,
+        &[(info.number, "<< /ModDate (D:20261209) /Producer (other) >>")],
+        info.number,
+    );
+    let found = read_signatures(&mut Document::open(&dated).unwrap());
+    assert!(!found[0].covers_whole_file && found[0].only_validation_after);
+
+    // The page's content, named the information dictionary and changed.
+    let content = "<< /Length 20 >>\nstream\nBT /F1 40 Tf (x) Tj ET\nendstream";
+    let disguised = append_update(&signed, &[(contents.number, content)], contents.number);
+    let found = read_signatures(&mut Document::open(&disguised).unwrap());
+    assert!(!found[0].only_validation_after);
 }
