@@ -27,8 +27,8 @@ mod ozaru {
     use ozaru_engine::crypto::Hash;
     use ozaru_engine::document::{
         Annotation as EngineAnnotation, Bookmark as EngineBookmark, Date, FieldKind, FieldValue,
-        FormField as EngineField, Info, Link, Page, Rectangle, Xmp, encode_pdf_doc, read_catalog,
-        read_xmp,
+        FormField as EngineField, Info, Layer as EngineLayer, Link, Page, Rectangle, Visibility,
+        Xmp, encode_pdf_doc, read_catalog, read_layers, read_xmp, set_visibility,
     };
     use ozaru_engine::fonts::StandardFont;
     use ozaru_engine::images::{ImageFormat, document_images};
@@ -1632,7 +1632,7 @@ def saslprep(text):
         data: &[u8],
         password: Option<&[Vec<u8>]>,
     ) -> PyResult<(Vec<PageOfBlocks>, Vec<PageFailure>)> {
-        blocks_of_pages(data, password, false)
+        blocks_of_pages(data, password, false, false)
     }
 
     // The same with the colors of the glyphs followed, as spans report them.
@@ -1640,15 +1640,20 @@ def saslprep(text):
         data: &[u8],
         password: Option<&[Vec<u8>]>,
     ) -> PyResult<(Vec<PageOfBlocks>, Vec<PageFailure>)> {
-        blocks_of_pages(data, password, true)
+        blocks_of_pages(data, password, true, false)
     }
 
     fn blocks_of_pages(
         data: &[u8],
         password: Option<&[Vec<u8>]>,
         colored: bool,
+        hidden: bool,
     ) -> PyResult<(Vec<PageOfBlocks>, Vec<PageFailure>)> {
         let mut document = unlocked_document(data, password)?;
+        // The text of hidden layers too, as a redaction must find it.
+        if hidden {
+            set_visibility(document.resolver(), Visibility::all_visible());
+        }
         let visible: Vec<Rectangle> = document.pages().iter().map(Page::crop_box).collect();
         let mut pages = Vec::new();
         let mut failures = Vec::new();
@@ -2340,6 +2345,149 @@ def saslprep(text):
             editor.save()
         };
         Ok((saved.map_err(save_error)?, damaged))
+    }
+
+    /// A layer of the PDF (optional content): content a viewer can show or
+    /// hide.
+    #[pyclass(frozen, module = "ozaru")]
+    struct Layer {
+        /// The name a viewer shows. Several layers can share one.
+        #[pyo3(get)]
+        name: String,
+        /// Whether the PDF opens with it shown.
+        #[pyo3(get)]
+        visible: bool,
+        /// Whether the PDF asks viewers not to let it be switched.
+        #[pyo3(get)]
+        locked: bool,
+        /// What it is for: `View`, `Design`, or both.
+        #[pyo3(get)]
+        intents: Vec<String>,
+    }
+
+    #[pymethods]
+    impl Layer {
+        fn __repr__(&self) -> String {
+            format!(
+                "Layer(name={:?}, visible={})",
+                self.name,
+                if self.visible { "True" } else { "False" }
+            )
+        }
+    }
+
+    fn to_layer(layer: EngineLayer) -> Layer {
+        Layer {
+            name: layer.name,
+            visible: layer.visible,
+            locked: layer.locked,
+            intents: layer.intents,
+        }
+    }
+
+    /// Return the layers of the PDF (optional content), in the order it lists
+    /// them, with whether it opens with each shown. Empty if it has none.
+    ///
+    /// What a layer hides isn't extracted, searched or drawn; change what
+    /// shows with `set_layers`.
+    #[pyfunction]
+    #[pyo3(signature = (path, *, password = None))]
+    fn layers(py: Python<'_>, path: Source, password: Option<String>) -> PyResult<Vec<Layer>> {
+        let password = password_candidates(py, password)?;
+        let found = work(py, || {
+            let data = path.load()?;
+            in_new_thread(move || {
+                let mut document = unlocked_document(&data, password.as_deref())?;
+                let catalog = document.catalog().dictionary().clone();
+                Ok(read_layers(document.resolver(), &catalog))
+            })
+            .unwrap_or_else(|_| Err(damaged()))
+        })??;
+        Ok(found.into_iter().map(to_layer).collect())
+    }
+
+    // The names of `value`: one, as a string, or several.
+    fn layer_names(value: Option<&Bound<'_, PyAny>>) -> PyResult<Vec<String>> {
+        match value {
+            None => Ok(Vec::new()),
+            Some(value) if value.is_instance_of::<PyString>() => Ok(vec![value.extract()?]),
+            Some(value) => value.extract(),
+        }
+    }
+
+    /// Show and hide layers of the PDF, by name, and save the result to
+    /// `output`: the PDF then opens with them so, in viewers and in ozaru.
+    /// `show` and `hide` are a name or several; every layer with the name
+    /// changes. With `incremental`, the change is added at the end of the
+    /// file, which keeps its signatures.
+    #[pyfunction]
+    #[pyo3(signature = (path, output, *, show = None, hide = None, password = None, incremental = false))]
+    #[allow(clippy::too_many_arguments)]
+    fn set_layers(
+        py: Python<'_>,
+        path: Source,
+        output: PathBuf,
+        show: Option<&Bound<'_, PyAny>>,
+        hide: Option<&Bound<'_, PyAny>>,
+        password: Option<String>,
+        incremental: bool,
+    ) -> PyResult<()> {
+        let show = layer_names(show)?;
+        let hide = layer_names(hide)?;
+        if let Some(both) = show.iter().find(|name| hide.contains(name)) {
+            return Err(PyValueError::new_err(format!(
+                "The layer {both:?} can't be both shown and hidden"
+            )));
+        }
+        let password = password_candidates(py, password)?;
+        work(py, || {
+            let data = path.load()?;
+            let saved = in_new_thread(move || {
+                let mut document = unlocked_document(&data, password.as_deref())?;
+                let catalog = document.catalog().dictionary().clone();
+                let layers = read_layers(document.resolver(), &catalog);
+                if let Some(unknown) = show
+                    .iter()
+                    .chain(&hide)
+                    .find(|name| !layers.iter().any(|layer| &layer.name == *name))
+                {
+                    let names: Vec<String> = layers
+                        .iter()
+                        .map(|layer| format!("{:?}", layer.name))
+                        .collect();
+                    return Err(PyValueError::new_err(if names.is_empty() {
+                        "The PDF has no layers".to_string()
+                    } else {
+                        format!(
+                            "The PDF has no layer {unknown:?}; it has {}",
+                            names.join(", ")
+                        )
+                    }));
+                }
+                let changes: Vec<_> = layers
+                    .iter()
+                    .filter_map(|layer| {
+                        if show.contains(&layer.name) {
+                            Some((layer.id, true))
+                        } else if hide.contains(&layer.name) {
+                            Some((layer.id, false))
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                let mut editor = Editor::new(&mut document).map_err(save_error)?;
+                editor.set_layers(&changes).map_err(save_error)?;
+                if incremental {
+                    editor.save_incremental()
+                } else {
+                    editor.save()
+                }
+                .map_err(save_error)
+            })
+            .unwrap_or_else(|_| Err(damaged()))?;
+            write_file(&output, &saved)
+        })?
     }
 
     /// Turn pages of the PDF clockwise and save the result to another file.
@@ -5064,9 +5212,10 @@ def saslprep(text):
     ///
     /// Letters of any case match unless `case_sensitive`, runs of whitespace
     /// count as one space, and a match can go over several lines. `pages` are
-    /// the pages to search, counted from 1 (all by default).
+    /// the pages to search, counted from 1 (all by default). Text of the layers
+    /// the PDF hides is found only with `hidden`.
     #[pyfunction]
-    #[pyo3(signature = (path, text, *, case_sensitive = false, pages = None, password = None))]
+    #[pyo3(signature = (path, text, *, case_sensitive = false, pages = None, password = None, hidden = false))]
     fn search(
         py: Python<'_>,
         path: Source,
@@ -5074,12 +5223,13 @@ def saslprep(text):
         case_sensitive: bool,
         pages: Option<Vec<i64>>,
         password: Option<String>,
+        hidden: bool,
     ) -> PyResult<Vec<Match>> {
         let password = password_candidates(py, password)?;
         let (found, only, failures) = work(py, || {
             let data = path.load()?;
             in_new_thread(move || {
-                let (found, failures) = extract_page_blocks(&data, password.as_deref())?;
+                let (found, failures) = blocks_of_pages(&data, password.as_deref(), false, hidden)?;
                 let only = pages
                     .map(|pages| page_indexes(Some(pages), found.len()))
                     .transpose()?;
@@ -7597,15 +7747,28 @@ def saslprep(text):
             )
         }
 
-        /// Find `text` and return where it is, page by page.
-        #[pyo3(signature = (text, *, case_sensitive = false, pages = None))]
+        /// Find `text` and return where it is, page by page; with `hidden`,
+        /// also in the layers the PDF hides.
+        #[pyo3(signature = (text, *, case_sensitive = false, pages = None, hidden = false))]
         fn search(
             &self,
             py: Python<'_>,
             text: &str,
             case_sensitive: bool,
             pages: Option<Vec<i64>>,
+            hidden: bool,
         ) -> PyResult<Vec<Match>> {
+            if hidden {
+                return search(
+                    py,
+                    self.source(),
+                    text.to_string(),
+                    case_sensitive,
+                    pages,
+                    self.password.clone(),
+                    true,
+                );
+            }
             let blocks = self.block_pages(py)?;
             let only = pages
                 .map(|pages| page_indexes(Some(pages), blocks.len()))
@@ -7803,6 +7966,34 @@ def saslprep(text):
                 output,
                 degrees,
                 pages,
+                self.password.clone(),
+                incremental,
+            )
+        }
+
+        /// The layers (optional content): see `ozaru.layers`.
+        #[getter]
+        fn layers(&self, py: Python<'_>) -> PyResult<Vec<Layer>> {
+            layers(py, self.source(), self.password.clone())
+        }
+
+        /// Show and hide layers and save the result to `output`: see
+        /// `ozaru.set_layers`.
+        #[pyo3(signature = (output, *, show = None, hide = None, incremental = false))]
+        fn set_layers(
+            &self,
+            py: Python<'_>,
+            output: PathBuf,
+            show: Option<&Bound<'_, PyAny>>,
+            hide: Option<&Bound<'_, PyAny>>,
+            incremental: bool,
+        ) -> PyResult<()> {
+            set_layers(
+                py,
+                self.source(),
+                output,
+                show,
+                hide,
                 self.password.clone(),
                 incremental,
             )

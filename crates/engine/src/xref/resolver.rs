@@ -44,6 +44,9 @@ pub struct Resolver<'a> {
     rebuilt: Option<Option<XrefTable>>,
     encryption: Option<Encryption>,
     diagnostics: Diagnostics,
+    // What the document's layers hide, once looked up or set: see
+    // `document::visibility`.
+    pub(crate) layers: Option<Arc<crate::document::Visibility>>,
 }
 
 // How many times its size a stream can decode to before it counts as
@@ -76,6 +79,7 @@ impl<'a> Resolver<'a> {
             rebuilt: None,
             encryption: None,
             diagnostics: Diagnostics::new(limits.max_diagnostics),
+            layers: None,
         }
     }
 

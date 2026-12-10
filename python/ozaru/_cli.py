@@ -150,6 +150,24 @@ def _labels(args: argparse.Namespace) -> None:
         print(f"{page}\t{label}")
 
 
+def _layers(args: argparse.Namespace) -> None:
+    pdf = _native.open(_source(args.file), password=args.password)
+    if args.show or args.hide:
+        if not args.output:
+            raise SystemExit("ozaru: --show and --hide need -o OUT")
+        pdf.set_layers(args.output, show=args.show or None, hide=args.hide or None)
+        print(args.output)
+        return
+    found = pdf.layers
+    if args.json:
+        _print_json([_record(layer, ("name", "visible", "locked", "intents")) for layer in found])
+    elif not found:
+        print("No layers.")
+    else:
+        for layer in found:
+            print(f"{'shown' if layer.visible else 'hidden'}\t{_printable(layer.name)}")
+
+
 def _signatures(args: argparse.Namespace) -> None:
     pdf = _native.open(_source(args.file), password=args.password)
     found = pdf.signatures
@@ -768,6 +786,11 @@ def _parser() -> argparse.ArgumentParser:
     sub = command("bookmarks", "print the bookmarks, indented by level", _bookmarks)
     sub.add_argument("--json", action="store_true", help="JSON instead of an outline")
     command("labels", "print the label of each page (i, ii, 1, A-1...)", _labels)
+    sub = command("layers", "list the layers, or show and hide them with -o", _layers)
+    sub.add_argument("--show", action="append", metavar="NAME", help="a layer to show")
+    sub.add_argument("--hide", action="append", metavar="NAME", help="a layer to hide")
+    sub.add_argument("-o", "--output", help="where to save the PDF with the layers changed")
+    sub.add_argument("--json", action="store_true")
     sub = command("signatures", "list the digital signatures, without verifying them", _signatures)
     sub.add_argument("--json", action="store_true", help="everything read, as JSON")
     sub = command("verify", "check the digital signatures", _verify)
