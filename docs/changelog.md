@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.16.5
+
+- New `ozaru.convert_to_pdfa` and `ozaru to-pdfa`: convert a PDF to PDF/A-1, 2 or 3 (level b, u or a), saving a
+  copy that looks the same. It writes the XMP metadata from the document information, adds an sRGB output intent,
+  embeds Helvetica, Times and Courier (and Arial, Times New Roman, Courier New) with the bundled Liberation fonts of
+  the same metrics, takes out what PDF/A forbids (JavaScript and other actions, additional actions, attachments the
+  part doesn't allow, transfer functions, hidden annotations, XFA, signatures that would no longer be valid...),
+  compresses LZW streams with Flate, and checks the file written: `PdfaConversion` says what was changed and what
+  remains (`report`). On veraPDF's 1,555 PDF/A-1b and 2b test files, veraPDF accepts 1,341 after the conversion,
+  and the pages draw the same.
+- `check_pdfa`, compared with veraPDF on its 1,555 PDF/A-1b and 2b test files, now fails none that veraPDF
+  accepts: XMP metadata in UTF-16 and UTF-32 is read, part 1 takes any version in the header, opacities such as
+  0.9999999 count as 1, an object offset at the end of line before the object is taken, and `/HTP` is checked from
+  part 2 (not in part 1). New rules: filters PDF doesn't define (`filter`), signatures of form fields that don't
+  sign the whole file (`signature`), actions on fields' widgets (`form-action`), buttons' appearances by state,
+  and page boxes smaller than 3 or larger than 14,400 units (`limits`).
+
 ## 0.16.4
 
 - New `ozaru.check_pdfua` and `ozaru pdfua`: check a PDF against PDF/UA-1 (ISO 14289-1), the standard for

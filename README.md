@@ -60,7 +60,7 @@ print(ozaru.compare("v1.pdf", "v2.pdf").summary())
 - **Protect** with real redaction, sanitizing and passwords; **compare** two versions of a PDF.
 - **Sign** with a certificate, visible or not, certifying or PAdES, with time stamps and long-term validation data,
   and **verify** signatures, also whether a certificate was revoked.
-- **Validate** a PDF: every object, stream, page, image and font read, and each problem reported as an error or a warning with where it is; and **check PDF/A** (parts 1 to 3, levels a, b and u) and **PDF/UA-1**, the standard for accessible PDFs.
+- **Validate** a PDF: every object, stream, page, image and font read, and each problem reported as an error or a warning with where it is; **check PDF/A** (parts 1 to 3, levels a, b and u) and **PDF/UA-1**, the standard for accessible PDFs; and **convert to PDF/A**, with the fonts embedded and what PDF/A forbids taken out.
 - **Shrink** a PDF without loss: compressed object streams, streams compressed again, duplicates kept once, page content cleaned, fonts subset, pictures written smaller; and, if asked, pictures with fewer pixels or as JPEG, or the file linearized for fast web view.
 
 Every function has a command too: `uvx ozaru markdown report.pdf`, `uvx ozaru compare v1.pdf v2.pdf`, and more.
@@ -72,6 +72,7 @@ Every function has a command too: `uvx ozaru markdown report.pdf`, `uvx ozaru co
 | **Draws pages** | yes | yes | no |
 | **Images** | own readers and writers | MuPDF's | needs Pillow |
 | **Compare PDFs** | built in | no | no |
+| **PDF/A and PDF/UA** | check, and convert to PDF/A | no | no |
 
 Young and moving fast: the [road to 1.0.0](https://github.com/Jair-dev57/ozaru/blob/main/design/engine.md)
 is to do everything PyMuPDF and pypdf do, and more.

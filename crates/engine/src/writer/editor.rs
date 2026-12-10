@@ -62,6 +62,8 @@ pub struct Editor<'d, 'a> {
     // whether any of them had object streams.
     imported_version: Option<(u8, u8)>,
     imported_object_streams: bool,
+    // The PDF version to write, when it was set.
+    version: Option<(u8, u8)>,
     // Streams the editor wrote without a filter, to be compressed with Flate
     // when the document is saved, on every core.
     uncompressed: HashSet<ObjectId>,
@@ -139,6 +141,7 @@ impl<'d, 'a> Editor<'d, 'a> {
             page_root: None,
             dropped: HashSet::new(),
             imported_version: None,
+            version: None,
             imported_object_streams: false,
             uncompressed: HashSet::new(),
             finished: HashSet::new(),
@@ -214,6 +217,13 @@ impl<'d, 'a> Editor<'d, 'a> {
     pub fn set_stream(&mut self, id: ObjectId, dictionary: Dictionary, data: Vec<u8>) {
         self.edits
             .insert(id, Edit::Stream(dictionary, Arc::new(data)));
+    }
+
+    /// Writes the file as PDF `major.minor`, in place of the version of the
+    /// document (or the newest of the documents pages came from). The version
+    /// is still raised to what object streams or encryption need.
+    pub fn set_version(&mut self, major: u8, minor: u8) {
+        self.version = Some((major, minor));
     }
 
     /// Adds `object` as a new indirect object, and returns its reference.
@@ -936,8 +946,9 @@ impl<'d, 'a> Editor<'d, 'a> {
         } else {
             Layout::Classic
         };
-        let mut version = file_version(self.document)
-            .max(self.imported_version)
+        let mut version = self
+            .version
+            .or_else(|| file_version(self.document).max(self.imported_version))
             .unwrap_or((1, 7));
         if layout == Layout::Compressed {
             version = version.max((1, 5));

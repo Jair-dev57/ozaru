@@ -127,12 +127,39 @@ def xmp(part=2, conformance="B", title="PDF/A sample", identify=True):
 <?xpacket end="w"?>""".encode("utf-8")
 
 
+def lzw_encode(data):
+    """LZW as PDF decodes it (early change 1): codes of 9 to 12 bits, a clear
+    code first and an end-of-data code last."""
+    table = {bytes([i]): i for i in range(256)}
+    width, next_code = 9, 258
+    codes = [(256, 9)]
+    current = b""
+    for byte in data:
+        candidate = current + bytes([byte])
+        if candidate in table:
+            current = candidate
+            continue
+        codes.append((table[current], width))
+        table[candidate] = next_code
+        next_code += 1
+        if next_code + 1 >= (1 << width) and width < 12:
+            width += 1
+        current = bytes([byte])
+    if current:
+        codes.append((table[current], width))
+    codes.append((257, width))
+    bits = "".join(format(code, f"0{size}b") for code, size in codes)
+    bits += "0" * (-len(bits) % 8)
+    return bytes(int(bits[i:i + 8], 2) for i in range(0, len(bits), 8))
+
+
 def make(name, *, part=2, conformance="B", font_embedded=True, intent=True, javascript=False,
          hidden_annotation=False, info_title="PDF/A sample", lzw=False, transparency=False,
          after_eof=b"", interpolate=False, operator=False, transfer=False, identify=True,
          attachment=False, need_appearances=False, no_id=False, spaced_header=False,
          glued_endstream=False, inherited_resources=False, colour=True, compatibility=False,
-         unnamed_file=False, composite=False, symbolic=False):
+         unnamed_file=False, composite=False, symbolic=False, lzw_data=False, widget_action=False,
+         small_page=False, signed=False):
     font = FONT.read_bytes()
     codes = list(range(32, 127))
     objects = {}
@@ -172,11 +199,28 @@ def make(name, *, part=2, conformance="B", font_embedded=True, intent=True, java
     if inherited_resources:
         objects[2] = f"<</Type /Pages /Kids [3 0 R] /Count 1 {resources}>>".encode()
         resources = ""
-    objects[3] = (f"<</Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+    media = "[0 0 2 792]" if small_page else "[0 0 612 792]"
+    widget = " 20 0 R" if widget_action or signed else ""
+    objects[3] = (f"<</Type /Page /Parent 2 0 R /MediaBox {media} /Contents 4 0 R "
                   f"{resources} "
                   f"/Annots [<</Type /Annot /Subtype /Link /Rect [72 715 400 740] /F {flags} /Border [0 0 0] "
-                  f"/A <</S /URI /URI (https://example.org)>>>>]>>").encode()
-    if lzw:
+                  f"/A <</S /URI /URI (https://example.org)>>>>{widget}]>>").encode()
+    if widget_action or signed:
+        # A field whose widget opens an address, or a signature field signed
+        # with a /ByteRange that isn't the file.
+        kind = "/FT /Sig /V 22 0 R" if signed else "/FT /Tx /A <</S /URI /URI (https://example.org)>>"
+        objects[20] = (f"<</Type /Annot /Subtype /Widget {kind} /T (field) /Rect [72 500 200 520] /F 4 "
+                       f"/P 3 0 R /AP <</N 21 0 R>>>>").encode()
+        stream(21, " /Type /XObject /Subtype /Form /BBox [0 0 128 20] /Resources <<>>", b"")
+        if signed:
+            objects[22] = (b"<</Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached "
+                           b"/ByteRange [0 10 20 30] /Contents <00>>>")
+        objects[1] = objects[1][:-2] + b" /AcroForm <</Fields [20 0 R]>>>>"
+    if lzw_data:
+        # The content compressed with LZW for real, so it can be decoded.
+        data = lzw_encode(content.encode())
+        objects[4] = f"<</Filter /LZWDecode /Length {len(data)}>>\nstream\n".encode() + data + b"\nendstream"
+    elif lzw:
         # The content left as it is, but said to be LZW: the rule is on the filter.
         objects[4] = f"<</Filter /LZWDecode /Length {len(content)}>>\nstream\n{content}\nendstream".encode()
     else:
@@ -266,3 +310,7 @@ if __name__ == "__main__":
     make("unnamed-file", attachment=True, unnamed_file=True)
     make("composite-font", composite=True)
     make("symbolic-encoding", symbolic=True)
+    make("lzw-data", lzw_data=True)
+    make("form-action", widget_action=True)
+    make("limits", small_page=True)
+    make("signature", signed=True)

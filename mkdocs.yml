@@ -88,7 +88,7 @@ nav:
       - Sanitize a PDF: tutorial/sanitize.md
       - Make a PDF smaller: tutorial/compress.md
       - Check that a PDF is sound: tutorial/validate.md
-      - Check PDF/A: tutorial/pdfa.md
+      - Check and convert to PDF/A: tutorial/pdfa.md
       - Check PDF/UA: tutorial/pdfua.md
       - Compare two PDFs: tutorial/compare-pdfs.md
       - Create fields and flatten forms: tutorial/create-and-flatten-forms.md
