@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.16.3
+
+- New `ozaru.check_pdfa` and `ozaru pdfa`: check a PDF against PDF/A-1, 2 or 3, at levels b, u and a, at the level
+  it claims or the one given. The report (`ConformanceReport`) names each rule broken (`font-not-embedded`,
+  `device-colour`, `info-xmp`...), how many times, and the first page and object where it is: the file structure,
+  limits, colours and output intents, transparency, images, fonts and Unicode, annotations, actions, forms,
+  metadata, attachments, layers and, for level a, the tags. Each failure gives its clause of ISO 19005 for the
+  part checked (`clause`), and the checks were compared with veraPDF: the same verdict on 93 files.
+
 ## 0.16.2
 
 - New `ozaru.set_tags`, `Document.set_tags` and `ozaru tags --alt N=TEXT --language LANG -o OUT`: change the

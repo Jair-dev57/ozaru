@@ -20,7 +20,7 @@ const MAX_ROLE_STEPS: usize = 16;
 /// The standard structure types of PDF 1.7 and PDF 2.0 (ISO 32000-1 section
 /// 14.8.4, ISO 32000-2 section 14.8.4). A type the role map leads to one of
 /// these is that one.
-const STANDARD: &[&str] = &[
+pub(crate) const STANDARD: &[&str] = &[
     "Document",
     "DocumentFragment",
     "Part",

@@ -9,6 +9,7 @@ mod text_state;
 pub use graphics_state::{
     ClipNode, GraphicsStack, GraphicsState, Matrix, PaintState, PatternRef, SoftMask,
 };
+pub(crate) use interpreter::page_contents;
 pub use interpreter::{
     FormUse, Glyph, GroupPaint, ImageSource, Interpreter, MarkedContent, OperationTrace,
     PageContent, PaintItem, PaintedPath, PaintedShading, PlacedImage,

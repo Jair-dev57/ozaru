@@ -78,6 +78,13 @@ impl Xmp {
         parse_xmp_date(&self.property(XMP, "ModifyDate")?)
     }
 
+    /// The property `name` of the namespace `namespace` (its URI), such as
+    /// `part` of `http://www.aiim.org/pdfa/ns/id/`: its text, or the items of
+    /// a list joined by `; `.
+    pub fn value(&self, namespace: &str, name: &str) -> Option<String> {
+        self.property(namespace, name)
+    }
+
     fn property(&self, namespace: &str, name: &str) -> Option<String> {
         self.property_joined(namespace, name, "; ")
     }
