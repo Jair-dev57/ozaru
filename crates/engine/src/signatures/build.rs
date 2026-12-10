@@ -42,12 +42,12 @@ pub(crate) fn tlv(tag: u8, content: &[u8]) -> Vec<u8> {
     out
 }
 
-fn sequence(parts: &[&[u8]]) -> Vec<u8> {
+pub(crate) fn sequence(parts: &[&[u8]]) -> Vec<u8> {
     tlv(0x30, &parts.concat())
 }
 
 // A SET OF, its members sorted as DER wants.
-fn set(parts: &[Vec<u8>]) -> Vec<u8> {
+pub(crate) fn set(parts: &[Vec<u8>]) -> Vec<u8> {
     let mut parts = parts.to_vec();
     parts.sort();
     tlv(0x31, &parts.concat())
@@ -75,7 +75,7 @@ pub(crate) fn oid(dotted: &str) -> Vec<u8> {
 }
 
 // A positive integer from its bytes, most significant first.
-fn integer(bytes: &[u8]) -> Vec<u8> {
+pub(crate) fn integer(bytes: &[u8]) -> Vec<u8> {
     let start = bytes.iter().position(|&b| b != 0).unwrap_or(bytes.len());
     let mut content = bytes[start..].to_vec();
     if content.first().is_none_or(|&b| b & 0x80 != 0) {
@@ -167,9 +167,20 @@ pub fn signed_data(
     attributes: &[u8],
     signature: &[u8],
 ) -> Option<Vec<u8>> {
+    signed_data_stamped(request, attributes, signature, None)
+}
+
+/// [`signed_data`] with the time stamp token of the signature, from
+/// [`super::read_timestamp_response`], as an unsigned attribute.
+pub fn signed_data_stamped(
+    request: &SignedDataRequest<'_>,
+    attributes: &[u8],
+    signature: &[u8],
+    token: Option<&[u8]>,
+) -> Option<Vec<u8>> {
     let signer = request.certificates.first()?;
     let certificate = Certificate::read(signer)?;
-    let issuer_serial = sequence(&[&certificate.issuer_der, &tlv(0x02, &certificate.serial)]);
+    let issuer_serial = sequence(&[&certificate.issuer_der, &certificate.serial_der]);
     // The attributes are signed as a SET and written as [0].
     let (_, content) = attributes.split_first()?;
     let signer_info = sequence(&[
@@ -179,6 +190,9 @@ pub fn signed_data(
         &[&[0xA0][..], content].concat(),
         &signature_algorithm(signer, request.hash)?,
         &tlv(0x04, signature),
+        &token
+            .map(|token| tlv(0xA1, &attribute("1.2.840.113549.1.9.16.2.14", token)))
+            .unwrap_or_default(),
     ]);
     let body = sequence(&[
         &integer(&[1]),

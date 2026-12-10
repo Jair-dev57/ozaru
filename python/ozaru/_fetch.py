@@ -34,9 +34,19 @@ def fetch(url: str, *, max_bytes: int = 256 * 1024 * 1024, timeout: float = 60) 
     """
     if not _is_web(url):
         raise ValueError(f"Only http and https URLs are downloaded, not {url!r}")
+    return _ask(url, None, None, max_bytes, timeout)
+
+
+def _ask(url: str, body: bytes | None, content_type: str | None, max_bytes: int, timeout: float) -> bytes:
+    """The answer of the server at `url` to a GET, or to a POST of `body`."""
+    if not _is_web(url):
+        raise ValueError(f"Only http and https servers are asked, not {url!r}")
     # On Windows before Python 3.13, `monotonic` moves in steps of 16 ms.
     deadline = time.perf_counter() + timeout
-    request = urllib.request.Request(url, headers={"User-Agent": "ozaru"})
+    headers = {"User-Agent": "ozaru"}
+    if content_type is not None:
+        headers["Content-Type"] = content_type
+    request = urllib.request.Request(url, data=body, headers=headers)
     data = bytearray()
     with urllib.request.build_opener(_WebRedirects).open(request, timeout=timeout) as response:
         # `read1` returns what has arrived, so a server that sends a byte at a
@@ -44,7 +54,12 @@ def fetch(url: str, *, max_bytes: int = 256 * 1024 * 1024, timeout: float = 60) 
         while chunk := response.read1(65536):
             data += chunk
             if len(data) > max_bytes:
-                raise ValueError(f"The file at the URL is larger than {max_bytes} bytes")
+                raise ValueError(f"The answer of {url} is larger than {max_bytes} bytes")
             if time.perf_counter() > deadline:
-                raise TimeoutError(f"Downloading took longer than {timeout} seconds")
+                raise TimeoutError(f"{url} took longer than {timeout} seconds to answer")
     return bytes(data)
+
+
+def _authority(url: str, body: bytes | None = None, content_type: str | None = None) -> bytes:
+    """What ozaru asks time stamp authorities and revocation servers."""
+    return _ask(url, body, content_type, 16 * 1024 * 1024, 30)

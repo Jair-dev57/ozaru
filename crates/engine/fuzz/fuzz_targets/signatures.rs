@@ -2,11 +2,13 @@
 
 use libfuzzer_sys::fuzz_target;
 use ozaru_engine::document::Date;
-use ozaru_engine::signatures::{Certificate, read_signatures, verify_signature};
+use ozaru_engine::signatures::{
+    Certificate, read_signatures, read_validation_data, verify_signature_with,
+};
 use ozaru_engine::{Document, OpenOptions};
 
 // Reads the input as a certificate, and as a PDF whose signatures are read and
-// checked. It never panics.
+// checked, with its validation data. It never panics.
 fuzz_target!(|data: &[u8]| {
     let _ = Certificate::read(data);
     let options = OpenOptions {
@@ -26,8 +28,9 @@ fuzz_target!(|data: &[u8]| {
             second: 0,
             utc_offset: Some(0),
         };
+        let stored = read_validation_data(&mut document);
         for signature in read_signatures(&mut document).iter().take(4) {
-            verify_signature(signature, data, &signature.certificates, now);
+            verify_signature_with(signature, data, &signature.certificates, now, &stored, true);
         }
     }
 });

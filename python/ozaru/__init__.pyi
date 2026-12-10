@@ -846,6 +846,10 @@ class Signature:
     def covers_whole_file(self) -> bool:
         """False if the file changed after signing."""
     @property
+    def only_validation_after(self) -> bool:
+        """True if all that was added after signing, if anything, is validation
+        data or document time stamps."""
+    @property
     def signed_length(self) -> int | None: ...
     @property
     def format(self) -> str:
@@ -868,7 +872,8 @@ class SignatureCheck:
     def signature(self) -> Signature: ...
     @property
     def ok(self) -> bool:
-        """Intact, trusted and covering the whole file. Revocation isn't checked."""
+        """Intact, trusted, nothing but validation data added after signing, and,
+        if `revocation` was asked for, no certificate revoked."""
     @property
     def intact(self) -> bool:
         """The signed bytes are unchanged, and the signer's key signed them."""
@@ -878,17 +883,59 @@ class SignatureCheck:
     @property
     def covers_whole_file(self) -> bool: ...
     @property
+    def changed_after(self) -> bool:
+        """Something was added after signing that isn't validation data."""
+    @property
     def timestamp_trusted(self) -> bool: ...
+    @property
+    def revocation_checked(self) -> bool:
+        """With `revocation`, every certificate was found not revoked."""
+    @property
+    def revoked(self) -> bool: ...
     @property
     def problems(self) -> list[str]: ...
 
 _Certificates = bytes | str | PathLike[str] | Collection[bytes | str | PathLike[str]]
 
 def verify_signatures(
-    path: PdfSource, *, trusted: _Certificates | None = None, password: str | None = None
+    path: PdfSource,
+    *,
+    trusted: _Certificates | None = None,
+    password: str | None = None,
+    revocation: bool = False,
+    online: bool = False,
 ) -> list[SignatureCheck]:
     """Check the signatures against the certificates you trust, in PEM or DER.
-    Whether a certificate was revoked isn't checked."""
+    With `revocation`, also that no certificate was revoked, with the data in the
+    file; with `online`, asking the authorities' servers for what is missing."""
+
+_Files = bytes | str | PathLike[str] | Collection[bytes | str | PathLike[str]]
+_Authority = str | Callable[[bytes], bytes]
+
+def timestamp(
+    path: PdfSource,
+    output: str | PathLike[str],
+    authority: _Authority,
+    *,
+    field: str | None = None,
+    hash: Literal["sha256", "sha384", "sha512"] = "sha256",
+) -> None:
+    """Add a document time stamp from `authority`, the URL of a time stamp
+    authority or a function that takes the request and returns the answer, and
+    save the result to `output`."""
+
+def add_validation_data(
+    path: PdfSource,
+    output: str | PathLike[str],
+    *,
+    certificates: _Certificates | None = None,
+    ocsps: _Files | None = None,
+    crls: _Files | None = None,
+    online: bool = True,
+) -> None:
+    """Keep certificates, OCSP responses and CRLs in the PDF, the given ones and,
+    if `online`, those the authorities' servers give, so its signatures can be
+    checked for years. Saves the result to `output`."""
 
 def sign(
     path: PdfSource,
@@ -910,14 +957,18 @@ def sign(
     certify: Literal["no_changes", "forms", "annotations"] | None = None,
     pades: bool = False,
     hash: Literal["sha256", "sha384", "sha512"] = "sha256",
+    timestamp: _Authority | None = None,
+    ltv: bool = False,
 ) -> None:
     """Sign the PDF with a certificate and save the result to `output`, as an
     incremental update. `key` is a `.p12`/`.pfx` file or a PEM or DER key, with
     `key_password` if protected; or `signer`, a function that signs the bytes it
     is given with `hash`, keeps the key elsewhere and needs `certificate`.
     Without `rect` the signature is invisible. `certify` makes it a
-    certification, and `pades` a PAdES signature. The key is used by ozaru's
-    own code, which isn't hardened against timing or power measurements."""
+    certification, and `pades` a PAdES signature. `timestamp`, a time stamp
+    authority's URL or a function, stamps it; `ltv` keeps revocation data from
+    the servers in the file. The key is used by ozaru's own code, which isn't
+    hardened against timing or power measurements."""
 
 class FormField:
     """A field of the form of a PDF: a text box, a check box, a list..."""
@@ -1562,7 +1613,9 @@ class Document:
         *,
         incremental: bool = False,
     ) -> None: ...
-    def verify_signatures(self, *, trusted: _Certificates | None = None) -> list[SignatureCheck]: ...
+    def verify_signatures(
+        self, *, trusted: _Certificates | None = None, revocation: bool = False, online: bool = False
+    ) -> list[SignatureCheck]: ...
     def sign(
         self,
         output: str | PathLike[str],
@@ -1583,6 +1636,25 @@ class Document:
         certify: Literal["no_changes", "forms", "annotations"] | None = None,
         pades: bool = False,
         hash: Literal["sha256", "sha384", "sha512"] = "sha256",
+        timestamp: _Authority | None = None,
+        ltv: bool = False,
+    ) -> None: ...
+    def timestamp(
+        self,
+        output: str | PathLike[str],
+        authority: _Authority,
+        *,
+        field: str | None = None,
+        hash: Literal["sha256", "sha384", "sha512"] = "sha256",
+    ) -> None: ...
+    def add_validation_data(
+        self,
+        output: str | PathLike[str],
+        *,
+        certificates: _Certificates | None = None,
+        ocsps: _Files | None = None,
+        crls: _Files | None = None,
+        online: bool = True,
     ) -> None: ...
     def encrypt(
         self,

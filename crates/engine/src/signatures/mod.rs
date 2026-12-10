@@ -7,8 +7,11 @@
 
 mod asn1;
 mod build;
+mod changes;
 mod cms;
 mod keys;
+mod revocation;
+mod timestamp;
 mod verify;
 mod x509;
 
@@ -19,9 +22,13 @@ use crate::base::deadline;
 use crate::document::{Date, Document, FieldKind, decode_text_string, parse_date};
 use crate::syntax::{Dictionary, Object, ObjectId};
 
-pub use build::{SignedDataRequest, signature_algorithm, signed_attributes, signed_data};
+pub use build::{
+    SignedDataRequest, signature_algorithm, signed_attributes, signed_data, signed_data_stamped,
+};
 pub use keys::{KeyError, KeyFile, PrivateKey, read_key_file};
-pub use verify::{Verification, verify_signature};
+pub use revocation::{Revocation, ocsp_request, revocation_status};
+pub use timestamp::{read_timestamp_response, timestamp_request};
+pub use verify::{Verification, revocation_pairs, verify_signature, verify_signature_with};
 pub use x509::{Certificate, Name};
 
 // The most signatures read, and the most steps up the tree of fields.
@@ -71,6 +78,10 @@ pub struct Signature {
     /// something was added after signing, or the signature isn't where it
     /// should be.
     pub covers_whole_file: bool,
+    /// Whether everything added after signing, if anything, only keeps
+    /// signatures checkable: validation data and document time stamps that
+    /// show nothing. Then what was signed still stands as it was.
+    pub only_validation_after: bool,
     /// `/Contents`, the signature itself, with the zeros that fill its space.
     pub contents: Vec<u8>,
     // The two pieces `/ByteRange` says are signed, as start and end, if the
@@ -204,6 +215,12 @@ fn read_one(document: &mut Document<'_>, value: &Object) -> Option<Signature> {
         covers_whole_file,
         ranges,
     } = coverage(document, &byte_range, &contents);
+    let only_validation_after = covers_whole_file
+        || (ranges.is_some()
+            && signed_length.is_some_and(|length| {
+                let resolver = document.resolver();
+                changes::only_validation_after(resolver.file(), length, resolver.limits())
+            }));
     Some(Signature {
         field: String::new(),
         page: None,
@@ -222,6 +239,7 @@ fn read_one(document: &mut Document<'_>, value: &Object) -> Option<Signature> {
         digest: signed.digest,
         signed_length,
         covers_whole_file,
+        only_validation_after,
         ranges,
         contents,
         subfilter,
@@ -303,4 +321,66 @@ fn certification(document: &mut Document<'_>, dictionary: &Dictionary) -> Option
         });
     }
     None
+}
+
+// The most items read from each list of the document security store.
+const MAX_STORED: usize = 10_000;
+
+/// What helps check signatures long after they were made: certificates, OCSP
+/// responses and CRLs, each as encoded (DER).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ValidationData {
+    pub certificates: Vec<Vec<u8>>,
+    pub ocsps: Vec<Vec<u8>>,
+    pub crls: Vec<Vec<u8>>,
+}
+
+impl ValidationData {
+    /// Whether it holds nothing.
+    pub fn is_empty(&self) -> bool {
+        self.certificates.is_empty() && self.ocsps.is_empty() && self.crls.is_empty()
+    }
+
+    /// Adds what `other` has that this doesn't.
+    pub fn merge(&mut self, other: &ValidationData) {
+        for (mine, theirs) in [
+            (&mut self.certificates, &other.certificates),
+            (&mut self.ocsps, &other.ocsps),
+            (&mut self.crls, &other.crls),
+        ] {
+            for item in theirs {
+                if !mine.contains(item) {
+                    mine.push(item.clone());
+                }
+            }
+        }
+    }
+}
+
+/// The document security store (`/DSS`, ISO 32000-2, section 12.8.4.3): the
+/// validation data a document keeps for its signatures. Empty if it has none.
+pub fn read_validation_data(document: &mut Document<'_>) -> ValidationData {
+    let mut data = ValidationData::default();
+    let catalog = document.catalog().dictionary().clone();
+    let store = entry(document, &catalog, "DSS");
+    let Some(store) = store.as_dictionary().cloned() else {
+        return data;
+    };
+    for (key, list) in [
+        ("Certs", &mut data.certificates),
+        ("OCSPs", &mut data.ocsps),
+        ("CRLs", &mut data.crls),
+    ] {
+        let items = entry(document, &store, key);
+        for item in items.as_array().into_iter().flatten().take(MAX_STORED) {
+            deadline::check();
+            if let Some(id) = item.as_reference()
+                && let Ok(decoded) = document.resolver().stream_data(id)
+                && !list.contains(&decoded.data)
+            {
+                list.push(decoded.data);
+            }
+        }
+    }
+    data
 }

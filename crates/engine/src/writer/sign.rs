@@ -16,14 +16,19 @@ use crate::base::Error;
 use crate::crypto::Hash;
 use crate::document::{Date, Document, FieldKind};
 use crate::signatures::{
-    Certificate, SignedDataRequest, read_signatures, signature_algorithm, signed_attributes,
-    signed_data,
+    Certificate, SignedDataRequest, ValidationData, read_signatures, read_timestamp_response,
+    read_validation_data, signature_algorithm, signed_attributes, signed_data_stamped,
+    timestamp_request,
 };
 use crate::syntax::{Dictionary, Name, Object, PdfString, StringFormat};
 
 /// The function that signs: given the bytes, it returns their signature or
 /// why it couldn't.
 pub type Signer<'a> = dyn FnMut(&[u8]) -> Result<Vec<u8>, String> + 'a;
+
+/// The function that asks a time stamping authority: given the request, it
+/// returns the answer, or why there is none.
+pub type Stamper<'a> = dyn FnMut(&[u8]) -> Result<Vec<u8>, String> + 'a;
 
 /// How to sign.
 #[derive(Debug, Clone)]
@@ -54,6 +59,8 @@ pub struct SignatureOptions {
     pub hash: Hash,
     /// When it is signed, in UTC.
     pub time: Date,
+    /// A number used once in the request of a time stamp: 8 random bytes.
+    pub nonce: [u8; 8],
 }
 
 impl SignatureOptions {
@@ -72,6 +79,7 @@ impl SignatureOptions {
             pades: false,
             hash: Hash::Sha256,
             time,
+            nonce: [0; 8],
         }
     }
 }
@@ -99,6 +107,8 @@ pub enum SignError {
     Invalid(String),
     /// The function that signs failed, with its message.
     Signer(String),
+    /// The time stamp couldn't be had, or isn't right, with why.
+    Timestamp(String),
 }
 
 impl std::fmt::Display for SignError {
@@ -130,6 +140,7 @@ impl std::fmt::Display for SignError {
             ),
             Self::Invalid(why) => write!(formatter, "{why}"),
             Self::Signer(why) => write!(formatter, "the signing failed: {why}"),
+            Self::Timestamp(why) => write!(formatter, "the time stamp failed: {why}"),
         }
     }
 }
@@ -165,6 +176,19 @@ pub fn sign_document(
     certificates: &[Vec<u8>],
     options: &SignatureOptions,
     sign: &mut Signer<'_>,
+) -> Result<Vec<u8>, SignError> {
+    sign_document_stamped(document, certificates, options, sign, None)
+}
+
+/// [`sign_document`], with a time stamp of the signature if `stamp` is given:
+/// it sends a request to a time stamping authority and gives its answer (RFC
+/// 3161). The stamp makes a PAdES signature of level B-T.
+pub fn sign_document_stamped(
+    document: &mut Document<'_>,
+    certificates: &[Vec<u8>],
+    options: &SignatureOptions,
+    sign: &mut Signer<'_>,
+    mut stamp: Option<&mut Stamper<'_>>,
 ) -> Result<Vec<u8>, SignError> {
     let signer = certificates.first().ok_or(SignError::Certificate)?;
     let certificate = Certificate::read(signer).ok_or(SignError::Certificate)?;
@@ -296,7 +320,9 @@ pub fn sign_document(
     };
 
     // Room for the certificates, the attributes and the largest signature.
-    let room = certificates.iter().map(Vec::len).sum::<usize>() + 8192;
+    let room = certificates.iter().map(Vec::len).sum::<usize>()
+        + 8192
+        + if stamp.is_some() { 24_576 } else { 0 };
     let original_length = document.resolver().file().len();
     let updated = {
         let mut editor = Editor::new(document)?;
@@ -312,24 +338,140 @@ pub fn sign_document(
         })?;
         editor.save_incremental()?
     };
-    fill_signature(updated, original_length, room, certificates, options, sign)
+    fill_placeholders(updated, original_length, room, &mut |pieces| {
+        let digest = options.hash.digest(pieces);
+        let request = SignedDataRequest {
+            certificates,
+            hash: options.hash,
+            digest: &digest,
+            time: Some(options.time),
+            pades: options.pades,
+        };
+        let attributes = signed_attributes(&request).ok_or(SignError::Certificate)?;
+        let signature = sign(&attributes).map_err(SignError::Signer)?;
+        let token = match stamp.as_deref_mut() {
+            Some(stamp) => {
+                let digest = options.hash.digest(&[&signature]);
+                let ask = timestamp_request(options.hash, &digest, &options.nonce);
+                let answer = stamp(&ask).map_err(SignError::Timestamp)?;
+                Some(
+                    read_timestamp_response(&answer, &[&signature], &options.nonce)
+                        .map_err(SignError::Timestamp)?,
+                )
+            }
+            None => None,
+        };
+        signed_data_stamped(&request, &attributes, &signature, token.as_deref())
+            .ok_or(SignError::Certificate)
+    })
 }
 
-// Writes the byte ranges and the signature into the places left for them.
-fn fill_signature(
+/// How to stamp a document.
+#[derive(Debug, Clone)]
+pub struct TimestampOptions {
+    /// The name of the new field, made if `None`.
+    pub field: Option<String>,
+    pub hash: Hash,
+    /// A number used once in the request, which the answer must repeat: 8
+    /// random bytes.
+    pub nonce: [u8; 8],
+}
+
+/// Adds a document time stamp (`ETSI.RFC3161`, ISO 32000-2, section 12.8.5):
+/// an authority's stamp of the whole file as it is, which proves that it
+/// existed then, and keeps the signatures before it verifiable once their
+/// own certificates or algorithms age. `stamp` sends a request to the
+/// authority and gives its answer.
+pub fn timestamp_document(
+    document: &mut Document<'_>,
+    options: &TimestampOptions,
+    stamp: &mut Stamper<'_>,
+) -> Result<Vec<u8>, SignError> {
+    let fields = document.form_fields();
+    let field_name = match &options.field {
+        Some(name) if name.is_empty() || name.contains('.') => {
+            return Err(SignError::Invalid(
+                "a new field's name can't be empty or have a dot".into(),
+            ));
+        }
+        Some(name) if fields.iter().any(|f| &f.name == name) => {
+            return Err(SignError::Invalid(format!("the field {name:?} exists")));
+        }
+        Some(name) => name.clone(),
+        None => (1..)
+            .map(|n| format!("Timestamp{n}"))
+            .find(|name| {
+                !fields
+                    .iter()
+                    .any(|f| &f.name == name || f.name.starts_with(&format!("{name}.")))
+            })
+            .unwrap_or_default(),
+    };
+    let mut entries = Dictionary::new();
+    entries.insert(Name::from("Type"), Object::Name(Name::from("DocTimeStamp")));
+    entries.insert(
+        Name::from("Filter"),
+        Object::Name(Name::from("Adobe.PPKLite")),
+    );
+    entries.insert(
+        Name::from("SubFilter"),
+        Object::Name(Name::from("ETSI.RFC3161")),
+    );
+    let room = 24_576;
+    let original_length = document.resolver().file().len();
+    let updated = {
+        let mut editor = Editor::new(document)?;
+        editor.add_signature(&Placeholder {
+            existing: None,
+            name: &field_name,
+            page: 0,
+            rect: None,
+            entries,
+            room,
+            certify: None,
+            text: Vec::new(),
+        })?;
+        editor.save_incremental()?
+    };
+    fill_placeholders(updated, original_length, room, &mut |pieces| {
+        let digest = options.hash.digest(pieces);
+        let ask = timestamp_request(options.hash, &digest, &options.nonce);
+        let answer = stamp(&ask).map_err(SignError::Timestamp)?;
+        read_timestamp_response(&answer, pieces, &options.nonce).map_err(SignError::Timestamp)
+    })
+}
+
+// What makes the value of `/Contents` from the bytes that the ranges cover.
+type Contents<'a> = dyn FnMut(&[&[u8]]) -> Result<Vec<u8>, SignError> + 'a;
+
+/// Adds `data` to the document security store (`/DSS`) in an incremental
+/// update, so the signatures can be checked once the authorities' servers are
+/// gone (PAdES B-LT). What the store already has isn't added again. ISO
+/// 32000-2 allows it after a certification that allows no changes.
+pub fn add_validation_data(
+    document: &mut Document<'_>,
+    data: &ValidationData,
+) -> Result<Vec<u8>, SignError> {
+    let known = read_validation_data(document);
+    let mut editor = Editor::new(document)?;
+    editor.add_validation_data(data, &known)?;
+    Ok(editor.save_incremental()?)
+}
+
+// Writes the byte ranges into the place left for them, then what `contents`
+// makes of the bytes they cover into the place of `/Contents`.
+fn fill_placeholders(
     mut file: Vec<u8>,
     original_length: usize,
     room: usize,
-    certificates: &[Vec<u8>],
-    options: &SignatureOptions,
-    sign: &mut Signer<'_>,
+    contents: &mut Contents<'_>,
 ) -> Result<Vec<u8>, SignError> {
     let missing = || SignError::Invalid("the places for the signature weren't written".into());
-    let mut contents = vec![b'<'];
-    contents.extend(std::iter::repeat_n(b'0', 2 * room));
-    contents.push(b'>');
-    let start = find(&file[original_length..], &contents).ok_or_else(missing)? + original_length;
-    let end = start + contents.len();
+    let mut zeros = vec![b'<'];
+    zeros.extend(std::iter::repeat_n(b'0', 2 * room));
+    zeros.push(b'>');
+    let start = find(&file[original_length..], &zeros).ok_or_else(missing)? + original_length;
+    let end = start + zeros.len();
     let placeholder = format!("[0 {0} {0} {0}]", BYTE_RANGE_PLACEHOLDER);
     let at = find(&file[original_length..], placeholder.as_bytes()).ok_or_else(missing)?
         + original_length;
@@ -337,24 +479,14 @@ fn fill_signature(
     let ranges = format!("{ranges:<width$}]", width = placeholder.len() - 1);
     file[at..at + placeholder.len()].copy_from_slice(ranges.as_bytes());
 
-    let digest = options.hash.digest(&[&file[..start], &file[end..]]);
-    let request = SignedDataRequest {
-        certificates,
-        hash: options.hash,
-        digest: &digest,
-        time: Some(options.time),
-        pades: options.pades,
-    };
-    let attributes = signed_attributes(&request).ok_or(SignError::Certificate)?;
-    let signature = sign(&attributes).map_err(SignError::Signer)?;
-    let cms = signed_data(&request, &attributes, &signature).ok_or(SignError::Certificate)?;
-    if cms.len() > room {
+    let value = contents(&[&file[..start], &file[end..]])?;
+    if value.len() > room {
         return Err(SignError::Signer(format!(
             "the signature takes {} bytes, more than the {room} left for it",
-            cms.len()
+            value.len()
         )));
     }
-    let hex: Vec<u8> = cms
+    let hex: Vec<u8> = value
         .iter()
         .flat_map(|b| format!("{b:02X}").into_bytes())
         .collect();

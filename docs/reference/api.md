@@ -730,7 +730,7 @@ list. **Nothing is verified**: this is what the file says. See
 
 A `Signature` has `field`, `page`, `signer`, `reason`, `location`, `contact`, `date`,
 `timestamped`, `timestamp`, `is_document_timestamp`, `certification`,
-`covers_whole_file`, `signed_length`, `format`, `digest`, `certificate` and
+`covers_whole_file`, `only_validation_after`, `signed_length`, `format`, `digest`, `certificate` and
 `certificates`.
 
 A `Certificate` has `name`, `subject`, `issuer_name`, `issuer`, `serial_number`,
@@ -746,21 +746,26 @@ A `Certificate` has `name`, `subject`, `issuer_name`, `issuer`, `serial_number`,
 ## `verify_signatures`
 
 ```python
-ozaru.verify_signatures(path: PdfSource, *, trusted=None, password: str | None = None) -> list[ozaru.SignatureCheck]
+ozaru.verify_signatures(path: PdfSource, *, trusted=None, password: str | None = None,
+                        revocation=False, online=False) -> list[ozaru.SignatureCheck]
 ```
 
 Checks each signature against the certificates you trust. `trusted` is one
 certificate or a collection of them, each as `bytes` or a path, in PEM or DER; a PEM
-file may hold several. Also `Document.verify_signatures(trusted=...)`. See
+file may hold several. With `revocation`, also checks that no certificate was
+revoked, with the validation data in the file and the signatures; with `online`
+too, it asks the servers the certificates name for what is missing. Also
+`Document.verify_signatures(trusted=..., revocation=..., online=...)`. See
 [Verify them](../tutorial/read-signatures.md#verify-them).
 
 A `SignatureCheck` has `signature`, `ok`, `intact`, `trusted`, `covers_whole_file`,
-`timestamp_trusted` and `problems`. **Revocation of certificates isn't checked.**
+`changed_after`, `timestamp_trusted`, `revocation_checked`, `revoked` and
+`problems`.
 
 **Raises**
 
-- `ValueError` if a trusted certificate can't be read, or the file is damaged or not
-  a PDF.
+- `ValueError` if a trusted certificate can't be read, the file is damaged or not
+  a PDF, or `online` is given without `revocation`.
 - `ozaru.PasswordError` (a `ValueError`) if the PDF is protected and the password
   is missing or wrong.
 - `OSError` subclasses if a file can't be read.
@@ -770,7 +775,8 @@ A `SignatureCheck` has `signature`, `ok`, `intact`, `trusted`, `covers_whole_fil
 ```python
 ozaru.sign(path: PdfSource, output, *, key=None, key_password=None, certificate=None, chain=None,
            signer=None, field=None, page=1, rect=None, reason=None, location=None, contact=None,
-           name=None, text=None, certify=None, pades=False, hash="sha256") -> None
+           name=None, text=None, certify=None, pades=False, hash="sha256", timestamp=None,
+           ltv=False) -> None
 ```
 
 Signs the PDF and saves the result to `output`, adding the signature at the end of
@@ -790,6 +796,8 @@ the file. Also `Document.sign(output, ...)`. See [Sign a PDF](../tutorial/sign.m
 | `certify` | `"no_changes"`, `"forms"`, `"annotations"` | Certifies the document, saying what may change afterwards. Only the first signature can. |
 | `pades` | `bool` | A PAdES signature (`ETSI.CAdES.detached`) instead of `adbe.pkcs7.detached`. |
 | `hash` | `"sha256"`, `"sha384"`, `"sha512"` | The hash of the signature. |
+| `timestamp` | `str` or `Callable[[bytes], bytes]` | A time stamp authority to stamp the signature: its `http` or `https` URL, or a function that takes the request and returns the answer. |
+| `ltv` | `bool` | Keep the certificates and the answers of the servers they name about revocation in the file. |
 
 **Raises**
 
@@ -799,9 +807,46 @@ the file. Also `Document.sign(output, ...)`. See [Sign a PDF](../tutorial/sign.m
   certificate's, the field is already signed or isn't a signature field, the
   document is certified against more signatures or a new box, the PDF is
   protected or damaged, or an argument is wrong.
+- `ValueError` if the time stamp authority's answer isn't one to the request, or,
+  with `ltv`, if no server of a certificate answers.
 - `IndexError` if `page` doesn't exist.
-- Whatever `signer` raises.
-- `OSError` subclasses if a file can't be read or written.
+- Whatever `signer` or a `timestamp` function raises.
+- `OSError` subclasses if a file can't be read or written, or a server can't be
+  reached.
+
+## `timestamp`
+
+```python
+ozaru.timestamp(path: PdfSource, output, authority, *, field=None, hash="sha256") -> None
+```
+
+Adds a document time stamp: a time stamp authority's stamp of the whole file, in
+a new invisible field (`Timestamp1` by default). `authority` is the authority's
+`http` or `https` URL, or a function that takes the request and returns the
+answer. Also `Document.timestamp(output, authority, ...)`. See
+[Valid for years](../tutorial/sign.md#valid-for-years-ltv).
+
+**Raises** `ValueError` if the answer isn't one to the request or the field
+exists, whatever an `authority` function raises, and `OSError` subclasses if a
+file can't be read or written or the server can't be reached.
+
+## `add_validation_data`
+
+```python
+ozaru.add_validation_data(path: PdfSource, output, *, certificates=None, ocsps=None, crls=None,
+                          online=True) -> None
+```
+
+Keeps in the PDF's document security store (`/DSS`) what shows that the
+certificates of its signatures weren't revoked: the given `certificates` (PEM or
+DER), `ocsps` (OCSP responses) and `crls` (revocation lists), each one or several
+as `bytes` or paths, and, if `online`, the answers of the servers the certificates
+name. What the file has isn't added twice. Also
+`Document.add_validation_data(output, ...)`.
+
+**Raises** `ValueError` if, `online`, no server of a certificate that names some
+answers, or a certificate can't be read; `OSError` subclasses if a file can't be
+read or written.
 
 ## `permissions`
 
