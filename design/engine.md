@@ -462,8 +462,9 @@ the numbers follow the rule of the last digit up to 5:
    `SECURITY.md` that says what is protected; then RC4 and AES-128 written (0.15.1, done: MuPDF, pypdf and qpdf open the files); reading (0.15.2, done: own ASN.1, certificates and signed data, tested on files signed by pyHanko and OpenSSL), validating (0.15.3, done: own RSA and ECDSA checked against OpenSSL, certificate chains to the caller's trusted ones, time stamps; revocation left for 0.15.5) and then making digital signatures (0.15.4, done: own
    key files, RSA and ECDSA signing, CMS, incremental signature fields, PAdES and certification, checked by pyHanko,
    OpenSSL and Poppler; then time stamps, validation data, revocation and the review of the block, 0.15.5, done).
-7. **Standards and structure** (0.16.x): reading and writing the structure tree and tags, PDF/UA and PDF/A checks
-   and what they need to be met, and optional content (layers).
+7. **Standards and structure** (0.16.x): optional content (layers: 0.16.0, done), reading the structure tree and
+   tags (0.16.1), editing them (0.16.2), PDF/A checks (0.16.3), PDF/UA checks (0.16.4), and converting to PDF/A
+   with the review of the block (0.16.5).
 8. **Extraction parity** (0.17.x), what PyMuPDF gives that ozaru doesn't: the vector graphics of a page
    (`get_drawings`), the text as structured data (dict, JSON, HTML, XML) with the characters, quads and the text
    trace, the placement of every image, the fonts of a file and their extraction, and the text under a selection.
@@ -630,6 +631,23 @@ metadata, if nothing but the trailer and the catalog points at them, in their da
 is a change people see). Everything else, or a file that can't be read
 that way, is a change. pyHanko rates the updates ozaru writes as `LTA_UPDATES`, the level of validation data only,
 and ozaru accepts the B-LTA files pyHanko writes.
+
+### Layers (0.16.0)
+
+Optional content is read from `/OCProperties`: the groups of `/OCGs`, and what the default configuration `/D`
+hides (`/BaseState`, `/ON`, `/OFF`). Content is hidden when it is marked `/OC` (`BDC` with a group or a
+membership dictionary, named in `/Properties`), when a form or image XObject has an `/OC`, or when an annotation
+has one. A membership dictionary is decided by its `/VE` expression (`And`, `Or`, `Not`, nested) or else by `/P`
+over `/OCGs`. The intent of a group doesn't change what shows: Poppler and MuPDF hide a `Design` group the
+configuration hides, and so does ozaru. MuPDF ignores `/P /AllOn` and `/VE` (it shows content they hide);
+Poppler follows them, and ozaru agrees with Poppler on the test file.
+
+Hiding is a choice of the interpreter (`following_layers`), not of the document: extraction, search, the image
+list and rendering follow layers, while redaction, image optimization, validation and the rest see everything,
+so a redaction removes the content of hidden layers too and `redact_text` searches them. Hidden content still
+changes the graphics state, as section 8.11.3.2 says: its text moves the text position. What the document hides
+is worked out once from the catalog and kept in the resolver, where `set_visibility` can change it.
+`Editor::set_layers` rewrites `/D` with `/BaseState /ON` and every group in `/ON` or `/OFF`.
 
 ### Review of block 6 (0.15.0 to 0.15.5)
 
@@ -975,7 +993,8 @@ Known gaps:
   `/BBox` of a form are listed like the others. Phase 9 may need it to leave
   out hidden text.
 - **Optional content isn't followed**: text in a hidden layer, `/OC` in
-  marked content or `/OC` of a form, is listed as visible.
+  marked content or `/OC` of a form, is listed as visible. (Followed since
+  0.16.0: see "Layers (0.16.0)".)
 - **Annotations aren't run**: the appearance streams of form fields and
   other annotations aren't part of a page's content.
 - **Images are skipped**: image XObjects and inline images are read but not

@@ -254,7 +254,7 @@ pub fn document_text(document: &mut Document<'_>) -> Vec<PageText> {
 ///
 /// A locked document has pages without blocks: unlock it first.
 pub fn document_blocks_colored(document: &mut Document<'_>) -> Vec<PageBlocks> {
-    let interpreter = Interpreter::coloring(document.limits());
+    let interpreter = Interpreter::coloring(document.limits()).following_layers();
     each_page_with(document, interpreter, page_blocks)
         .into_iter()
         .map(|(blocks, problem)| PageBlocks { blocks, problem })
@@ -274,7 +274,7 @@ pub struct PageTables {
 ///
 /// A locked document has pages without tables: unlock it first.
 pub fn document_tables(document: &mut Document<'_>, strategy: TableStrategy) -> Vec<PageTables> {
-    let interpreter = Interpreter::painting(document.limits());
+    let interpreter = Interpreter::painting(document.limits()).following_layers();
     each_page_with(document, interpreter, |content, visible| {
         let blocks = page_blocks(content, visible);
         page_tables(&content.paths, &blocks, strategy)
@@ -301,7 +301,7 @@ pub fn document_markdown(
     document: &mut Document<'_>,
     strategy: TableStrategy,
 ) -> Vec<PageMarkdown> {
-    let interpreter = Interpreter::painting(document.limits());
+    let interpreter = Interpreter::painting(document.limits()).following_layers();
     let pages = each_page_with(document, interpreter, |content, visible| {
         let blocks = page_blocks(content, visible);
         let tables = page_tables(&content.paths, &blocks, strategy);
@@ -366,7 +366,7 @@ fn each_page<T>(
     document: &mut Document<'_>,
     read: impl Fn(&PageContent, &Rectangle) -> T,
 ) -> Vec<(T, Option<PageProblem>)> {
-    let interpreter = Interpreter::new(document.limits());
+    let interpreter = Interpreter::new(document.limits()).following_layers();
     each_page_with(document, interpreter, read)
 }
 

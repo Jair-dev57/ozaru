@@ -134,7 +134,8 @@ def redact_text(
     from . import ozaru as native
 
     document = native.open(path, password=password)
-    found = document.search(text, case_sensitive=case_sensitive, pages=pages)
+    # Also in hidden layers: what a viewer can show must go too.
+    found = document.search(text, case_sensitive=case_sensitive, pages=pages, hidden=True)
     # One box for each line of each match, a point larger so the letters' edges go.
     items = [Redaction(m.page, (b[0] - 0.5, b[1], b[2] + 0.5, b[3]), fill) for m in found for b in m.boxes]
     redact(path, output, items, images=images, graphics=graphics, annotations=annotations, password=password)

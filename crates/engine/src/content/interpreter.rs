@@ -8,7 +8,7 @@ use super::operators::{ContentParser, Operation, Operator};
 use super::text_state::{TextObject, TextRenderingMode};
 use crate::base::deadline;
 use crate::base::{DiagnosticKind, Diagnostics, ErrorKind, Limits};
-use crate::document::{Page, Rectangle, Resources, decode_text_string};
+use crate::document::{Page, Rectangle, Resources, Visibility, decode_text_string, visibility};
 use crate::fonts::{Code, Font, VerticalMetrics, read_render_program};
 use crate::images::{ColorSpace, read_color_space};
 use crate::render::{BlendMode, FillRule, LineCap, LineJoin, Path};
@@ -280,6 +280,8 @@ pub struct Interpreter {
     painting: bool,
     // Whether colors are followed without painting.
     colors: bool,
+    // Whether content of hidden layers is left out.
+    layers: bool,
 }
 
 // The text of the codes of one font: single-byte codes by index, others by
@@ -319,7 +321,18 @@ impl Interpreter {
             texts: HashMap::new(),
             painting: false,
             colors: false,
+            layers: false,
         }
+    }
+
+    /// The same interpreter, leaving out the content of the layers that the
+    /// document hides (see [`crate::document::visibility`]): text, paths,
+    /// shadings and images marked with `/OC`, and forms and images with an
+    /// `/OC` of their own. Their graphics state still applies, as section
+    /// 8.11.3.2 says. Without it, everything is kept, as a redaction needs.
+    pub fn following_layers(mut self) -> Self {
+        self.layers = true;
+        self
     }
 
     /// An interpreter that follows the colors of the glyphs, which the one
@@ -558,6 +571,10 @@ struct Run<'i, 'r, 'f> {
     in_pattern: usize,
     // The marked-content sequences open, the outermost first.
     open_marked: Vec<usize>,
+    // What the document's layers hide, if followed and anything is hidden;
+    // and how many sequences were open when the outermost hidden one began.
+    layers: Option<Arc<Visibility>>,
+    hidden_from: Option<usize>,
     marked_content: Vec<MarkedContent>,
     glyphs: Vec<Glyph>,
     images: Vec<PlacedImage>,
@@ -605,6 +622,10 @@ impl<'i, 'r, 'f> Run<'i, 'r, 'f> {
         let limits = interpreter.limits;
         let painting = interpreter.painting;
         let colors = interpreter.colors;
+        let layers = interpreter
+            .layers
+            .then(|| visibility(resolver))
+            .filter(|v| **v != Visibility::all_visible());
         Self {
             interpreter,
             resolver,
@@ -621,6 +642,8 @@ impl<'i, 'r, 'f> Run<'i, 'r, 'f> {
             patterns: Vec::new(),
             in_pattern: 0,
             open_marked: Vec::new(),
+            layers,
+            hidden_from: None,
             marked_content: Vec::new(),
             glyphs: Vec::new(),
             images: Vec::new(),
@@ -770,6 +793,7 @@ impl<'i, 'r, 'f> Run<'i, 'r, 'f> {
                 .push(DiagnosticKind::UnbalancedMarkedContent, offset);
         }
         self.open_marked.truncate(marked);
+        self.settle_hidden();
     }
 
     // Counts one more operation or glyph. `false`, once, when the limit is
@@ -1114,6 +1138,7 @@ impl<'i, 'r, 'f> Run<'i, 'r, 'f> {
                     self.diagnostics
                         .push(DiagnosticKind::UnbalancedMarkedContent, offset);
                 }
+                self.settle_hidden();
             }
             Operator::BeginCompatibility => self.compatibility += 1,
             Operator::EndCompatibility => self.compatibility = self.compatibility.saturating_sub(1),
@@ -1177,8 +1202,10 @@ impl<'i, 'r, 'f> Run<'i, 'r, 'f> {
                 | CloseFillAndStroke
                 | CloseFillEvenOddAndStroke
         );
+        let hidden = self.is_hidden();
         // A pattern fill runs the pattern once for its images.
         if fill.is_some()
+            && !hidden
             && !self.painting
             && let Some(name) = self.stack.current().fill_pattern.clone()
         {
@@ -1187,6 +1214,7 @@ impl<'i, 'r, 'f> Run<'i, 'r, 'f> {
         let patterned = !self.painting && self.stack.current().fill_pattern.is_some();
         let fill = fill.filter(|_| !patterned);
         if self.painting
+            && !hidden
             && self.in_pattern == 0
             && !self.path.is_empty()
             && (fill.is_some() || stroke)
@@ -1393,6 +1421,9 @@ impl<'i, 'r, 'f> Run<'i, 'r, 'f> {
                 .push(DiagnosticKind::MissingResource, offset);
             return;
         };
+        if self.is_hidden() {
+            return;
+        }
         let state = self.stack.current();
         self.order.push(PaintItem::Shading(self.shadings.len()));
         self.shadings.push(PaintedShading {
@@ -1507,6 +1538,9 @@ impl<'i, 'r, 'f> Run<'i, 'r, 'f> {
     }
 
     fn place_image(&mut self, source: ImageSource) {
+        if self.is_hidden() {
+            return;
+        }
         // The images of a tiling pattern are painted once, where the pattern
         // is run (see `paint_pattern`).
         if self.painting {
@@ -1775,6 +1809,12 @@ impl<'i, 'r, 'f> Run<'i, 'r, 'f> {
             return;
         };
         let dictionary = stream.dictionary();
+        // A form or image of a hidden layer isn't painted at all.
+        if let (Some(layers), Some(oc)) = (self.layers.clone(), dictionary.get("OC"))
+            && layers.hides(self.resolver, oc)
+        {
+            return;
+        }
         let subtype = dictionary.get("Subtype").map(|entry| self.resolved(entry));
         match subtype
             .as_deref()
@@ -1907,6 +1947,23 @@ impl<'i, 'r, 'f> Run<'i, 'r, 'f> {
         }
     }
 
+    // Whether what is painted now belongs to a hidden layer: a hidden `/OC`
+    // sequence is still open.
+    fn is_hidden(&self) -> bool {
+        self.hidden_from
+            .is_some_and(|start| self.open_marked.len() > start)
+    }
+
+    // Forgets the hidden sequence once it is closed.
+    fn settle_hidden(&mut self) {
+        if self
+            .hidden_from
+            .is_some_and(|start| self.open_marked.len() <= start)
+        {
+            self.hidden_from = None;
+        }
+    }
+
     fn begin_marked_content(&mut self, tag: Name, properties: Option<Dictionary>) {
         let mcid = properties
             .as_ref()
@@ -1950,6 +2007,19 @@ impl<'i, 'r, 'f> Run<'i, 'r, 'f> {
             self.begin_marked_content(tag, None);
             return;
         };
+        // `/OC`: the content of a hidden layer, until its `EMC`.
+        if tag.as_bytes() == b"OC"
+            && !self.is_hidden()
+            && let Some(layers) = self.layers.clone()
+        {
+            let oc = match &properties {
+                Object::Name(name) => self.resource(resources, "Properties", name.as_bytes()),
+                other => Some(other.clone()),
+            };
+            if oc.is_some_and(|oc| layers.hides(self.resolver, &oc)) {
+                self.hidden_from = Some(self.open_marked.len());
+            }
+        }
         let properties = match properties {
             Object::Dictionary(dictionary) => Some(dictionary),
             Object::Name(name) => {
@@ -2011,6 +2081,8 @@ impl<'i, 'r, 'f> Run<'i, 'r, 'f> {
         let mut texts = self.interpreter.texts.remove(&font_key).unwrap_or_default();
         // What the glyphs of this string are painted with: the same for all.
         let mut paint: Option<Arc<PaintState>> = None;
+        // A hidden layer's glyphs still move the text position.
+        let hidden = self.is_hidden();
         while let Some((code, length)) = font.next_code(rest) {
             rest = &rest[length..];
             if !self.count(offset) {
@@ -2028,7 +2100,7 @@ impl<'i, 'r, 'f> Run<'i, 'r, 'f> {
             }
             // The glyphs of a pattern aren't text of the page.
             if self.in_pattern == 0 {
-                if self.painting {
+                if self.painting && !hidden {
                     self.order.push(PaintItem::Glyph(self.glyphs.len()));
                 }
                 if self.painting
@@ -2049,20 +2121,22 @@ impl<'i, 'r, 'f> Run<'i, 'r, 'f> {
                 let paint = paint
                     .get_or_insert_with(|| Arc::new(self.stack.current().paint.clone()))
                     .clone();
-                self.glyphs.push(Glyph {
-                    code,
-                    text: texts.text(&font, code),
-                    font: font.clone(),
-                    font_size: size,
-                    matrix,
-                    width,
-                    vertical,
-                    rendering_mode,
-                    marked_content: self.open_marked.last().copied(),
-                    paint,
-                });
+                if !hidden {
+                    self.glyphs.push(Glyph {
+                        code,
+                        text: texts.text(&font, code),
+                        font: font.clone(),
+                        font_size: size,
+                        matrix,
+                        width,
+                        vertical,
+                        rendering_mode,
+                        marked_content: self.open_marked.last().copied(),
+                        paint,
+                    });
+                }
             }
-            if self.painting && font.is_type3() {
+            if self.painting && !hidden && font.is_type3() {
                 self.run_type3_glyph(&font, code, &matrix, offset, resources);
             }
             // Word spacing applies to the byte 32 of a single-byte code.

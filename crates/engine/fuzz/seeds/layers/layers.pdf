@@ -1,0 +1,98 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [10 0 R 11 0 R 12 0 R] /D << /Name (Default) /Order [10 0 R 11 0 R 12 0 R] /ON [10 0 R] /OFF [11 0 R 12 0 R] /Locked [10 0 R] >> >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Annots [20 0 R] /Resources << /Font << /F1 5 0 R >> /XObject << /Fm1 6 0 R >> /Properties << /L1 10 0 R /L2 11 0 R /L3 12 0 R /AnyOn 13 0 R /AllOn 14 0 R /NotTwo 15 0 R /AndOneTwo 16 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 858 >>
+stream
+BT /F1 12 Tf 72 760 Td (shown always) Tj ET
+/OC /L1 BDC BT /F1 12 Tf 72 740 Td (shown layer one) Tj ET EMC
+/OC /L2 BDC BT /F1 12 Tf 72 720 Td (HIDDEN layer two) Tj ET EMC
+/OC /L3 BDC BT /F1 12 Tf 72 700 Td (HIDDEN design layer) Tj ET EMC
+/OC /AnyOn BDC BT /F1 12 Tf 72 680 Td (shown any of one and two) Tj ET EMC
+/OC /AllOn BDC BT /F1 12 Tf 72 660 Td (HIDDEN all of one and two) Tj ET EMC
+/OC /NotTwo BDC BT /F1 12 Tf 72 640 Td (shown not two) Tj ET EMC
+/OC /AndOneTwo BDC BT /F1 12 Tf 72 620 Td (HIDDEN one and two) Tj ET EMC
+/OC /L2 BDC /Span <</ActualText (x)>> BDC BT /F1 12 Tf 72 600 Td (HIDDEN nested) Tj ET EMC EMC
+/Span <<>> BDC BT /F1 12 Tf 72 580 Td (shown after the hidden one) Tj ET EMC
+BT /F1 12 Tf 72 560 Td /OC /L2 BDC (HIDDEN start ) Tj EMC (shown end) Tj ET
+/OC /L2 BDC 1 0 0 rg 300 300 100 100 re f EMC
+0 1 0 rg 300 150 100 100 re f
+/Fm1 Do
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 612 792] /OC 11 0 R /Resources << /Font << /F1 5 0 R >> >> /Length 42 >>
+stream
+BT /F1 12 Tf 72 100 Td (HIDDEN form) Tj ET
+endstream
+endobj
+10 0 obj
+<< /Type /OCG /Name (Layer one) >>
+endobj
+11 0 obj
+<< /Type /OCG /Name (Layer two) >>
+endobj
+12 0 obj
+<< /Type /OCG /Name (Design) /Intent /Design >>
+endobj
+13 0 obj
+<< /Type /OCMD /OCGs [10 0 R 11 0 R] >>
+endobj
+14 0 obj
+<< /Type /OCMD /OCGs [10 0 R 11 0 R] /P /AllOn >>
+endobj
+15 0 obj
+<< /Type /OCMD /VE [/Not 11 0 R] >>
+endobj
+16 0 obj
+<< /Type /OCMD /VE [/And 10 0 R [/Or 11 0 R]] /OCGs 10 0 R >>
+endobj
+20 0 obj
+<< /Type /Annot /Subtype /Square /Rect [450 600 500 650] /OC 11 0 R /AP << /N 21 0 R >> >>
+endobj
+21 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 50 50] /Length 23 >>
+stream
+1 0 0 rg 0 0 50 50 re f
+endstream
+endobj
+xref
+0 22
+0000000000 65535 f 
+0000000015 00000 n 
+0000000219 00000 n 
+0000000276 00000 n 
+0000000557 00000 n 
+0000001466 00000 n 
+0000001563 00000 n 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000001755 00000 n 
+0000001806 00000 n 
+0000001857 00000 n 
+0000001921 00000 n 
+0000001977 00000 n 
+0000002043 00000 n 
+0000002095 00000 n 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000002173 00000 n 
+0000002280 00000 n 
+trailer
+<< /Size 22 /Root 1 0 R >>
+startxref
+2402
+%%EOF

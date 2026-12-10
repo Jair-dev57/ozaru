@@ -314,7 +314,7 @@ pub fn document_structure(
     document: &mut Document<'_>,
     strategy: TableStrategy,
 ) -> Vec<PageStructure> {
-    let interpreter = Interpreter::painting(document.limits());
+    let interpreter = Interpreter::painting(document.limits()).following_layers();
     let pages = each_page_with(document, interpreter, |content, visible| {
         let blocks = page_blocks(content, visible);
         let tables = page_tables(&content.paths, &blocks, strategy);

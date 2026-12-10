@@ -37,6 +37,8 @@ Every command takes `-p PASSWORD` for protected PDFs.
 | `markdown FILE [--page-markers] [--strategy lines\|text\|both]` | the document as Markdown |
 | `bookmarks FILE [--json]` | the bookmarks, indented by level, with their pages |
 | `labels FILE` | the label of each page (`i`, `ii`, `1`, `A-1`...) |
+| `layers FILE [--json]` | lists the layers and whether each is shown |
+| `layers FILE --show NAME... --hide NAME... -o OUT` | saves the PDF with those layers shown and hidden |
 | `signatures FILE [--json]` | lists the digital signatures: who, when, and whether the file changed afterwards; it doesn't verify them |
 | `verify FILE [--trust CERT]... [--revocation] [--online] [--json]` | checks the signatures against the certificates you trust, and with `--revocation` that none was revoked (`--online` asks the servers); exit status 1 unless all are good |
 | `sign FILE -o OUT --key KEY [--key-password P] [--certificate C] [--chain C]... [--field F] [--page N] [--rect X0 Y0 X1 Y1] [--reason R] [--location L] [--contact C] [--name N] [--certify LEVEL] [--pades] [--hash H] [--timestamp URL] [--ltv]` | signs with a `.p12`, `.pfx`, PEM or DER key; the password comes from `--key-password`, `OZARU_KEY_PASSWORD` or a prompt |

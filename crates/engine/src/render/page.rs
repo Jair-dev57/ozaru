@@ -16,7 +16,7 @@ use crate::content::{
     ClipNode, Interpreter, Matrix, PageContent, PaintItem, PaintState, PatternRef, SoftMask,
     TextRenderingMode,
 };
-use crate::document::{Page, read_annotations};
+use crate::document::{Page, read_annotations, visibility};
 use crate::images::{ImageData, read_image};
 use crate::syntax::{Dictionary, Object, ObjectId};
 use crate::xref::Resolver;
@@ -146,7 +146,7 @@ pub fn render_page(
     if page.is_damaged() {
         return Ok(pixmap);
     }
-    let mut interpreter = Interpreter::painting(limits);
+    let mut interpreter = Interpreter::painting(limits).following_layers();
     let content = interpreter.run_page(resolver, page);
     let mut painter = Painter {
         page_to_device,
@@ -183,8 +183,19 @@ fn paint_annotations(
     page: &Page,
 ) {
     let annotations = read_annotations(resolver, page, &[], &Dictionary::new());
+    let layers = visibility(resolver);
     for annotation in annotations.iter().take(MAX_DRAWN_ANNOTATIONS) {
         if annotation.is_hidden() || annotation.subtype == "Popup" {
+            continue;
+        }
+        // An annotation of a hidden layer isn't drawn.
+        if let Some(id) = annotation.id
+            && let Some(oc) = resolver
+                .resolve(id)
+                .ok()
+                .and_then(|a| a.as_dictionary().and_then(|d| d.get("OC").cloned()))
+            && layers.hides(resolver, &oc)
+        {
             continue;
         }
         let Some(form) = annotation.appearance else {
@@ -761,7 +772,7 @@ impl Painter {
         let content = match self.cells.get(&(id, color)) {
             Some(content) => content.clone(),
             None => {
-                let mut interpreter = Interpreter::painting(self.limits);
+                let mut interpreter = Interpreter::painting(self.limits).following_layers();
                 let content = Arc::new(interpreter.run_pattern(
                     resolver,
                     id,
@@ -845,7 +856,7 @@ impl Painter {
         if soft.luminosity {
             pixmap.clear(soft.backdrop);
         }
-        let mut interpreter = Interpreter::painting(self.limits);
+        let mut interpreter = Interpreter::painting(self.limits).following_layers();
         // The form is painted with the matrix it had when the mask was set.
         let content = interpreter.run_form(resolver, soft.form, &soft.matrix);
         let mut inner = Painter {
