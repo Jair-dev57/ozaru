@@ -283,3 +283,146 @@ fn signed_files_for_other_programs() {
         }
     }
 }
+
+// A time stamping authority played by `openssl ts`, with the test keys. `None`
+// where OpenSSL isn't installed.
+fn openssl_tsa(request: &[u8]) -> Result<Vec<u8>, String> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let keys = format!("{}/tests/files/signatures/keys", env!("CARGO_MANIFEST_DIR"));
+    let work = std::env::temp_dir().join(format!(
+        "ozaru-tsa-{}-{}",
+        std::process::id(),
+        COUNT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    let config = format!(
+        "[tsa]\ndefault_tsa = here\n[here]\nserial = {0}/serial\nsigner_cert = {1}/tsa.pem\n\
+         signer_key = {1}/tsa.key\ncerts = {1}/ca.pem\ndefault_policy = 1.2.3.4.1\n\
+         digests = sha256, sha384, sha512\naccuracy = secs:1\ness_cert_id_alg = sha256\n\
+         signer_digest = sha256\n",
+        work.display(),
+        keys
+    );
+    std::fs::write(work.join("tsa.cnf"), config).map_err(|e| e.to_string())?;
+    std::fs::write(work.join("serial"), "01\n").map_err(|e| e.to_string())?;
+    std::fs::write(work.join("request.der"), request).map_err(|e| e.to_string())?;
+    let run = std::process::Command::new("openssl")
+        .args(["ts", "-reply", "-config"])
+        .arg(work.join("tsa.cnf"))
+        .arg("-queryfile")
+        .arg(work.join("request.der"))
+        .arg("-out")
+        .arg(work.join("response.der"))
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !run.status.success() {
+        return Err(String::from_utf8_lossy(&run.stderr).into_owned());
+    }
+    let answer = std::fs::read(work.join("response.der")).map_err(|e| e.to_string());
+    let _ = std::fs::remove_dir_all(&work);
+    answer
+}
+
+fn has_openssl() -> bool {
+    std::process::Command::new("openssl")
+        .arg("version")
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
+#[test]
+fn a_signature_gets_a_time_stamp() {
+    if !has_openssl() {
+        return;
+    }
+    let (key, certificates) = key_file("rsa.p12");
+    let original = file("report-flate.pdf");
+    let mut options = SignatureOptions::new(now());
+    options.pades = true;
+    options.nonce = [9, 8, 7, 6, 5, 4, 3, 2];
+    let mut document = Document::open(&original).unwrap();
+    let signed = ozaru_engine::writer::sign_document_stamped(
+        &mut document,
+        &certificates,
+        &options,
+        &mut |data| {
+            key.sign(Hash::Sha256, data, &[1; 8])
+                .ok_or_else(String::new)
+        },
+        Some(&mut openssl_tsa),
+    )
+    .unwrap();
+    let mut reopened = Document::open(&signed).unwrap();
+    let found = read_signatures(&mut reopened);
+    assert!(found[0].timestamped);
+    // The stamp's time is now, after `now()` of the tests: checked then.
+    let later = Date {
+        year: 2099,
+        ..now()
+    };
+    let check = verify_signature(&found[0], &signed, &[ca()], later);
+    assert!(
+        check.intact && check.timestamp_trusted,
+        "{:?}",
+        check.problems
+    );
+    if let Ok(out) = std::env::var("OZARU_SIGNED_OUT") {
+        std::fs::write(format!("{out}/stamped.pdf"), &signed).unwrap();
+    }
+
+    // An answer to another request is refused.
+    let mut document = Document::open(&original).unwrap();
+    let other = openssl_tsa(&ozaru_engine::signatures::timestamp_request(
+        Hash::Sha256,
+        &[0; 32],
+        &[9, 8, 7, 6, 5, 4, 3, 2],
+    ))
+    .unwrap();
+    let result = ozaru_engine::writer::sign_document_stamped(
+        &mut document,
+        &certificates,
+        &options,
+        &mut |data| {
+            key.sign(Hash::Sha256, data, &[1; 8])
+                .ok_or_else(String::new)
+        },
+        Some(&mut |_: &[u8]| Ok(other.clone())),
+    );
+    assert!(matches!(result, Err(SignError::Timestamp(_))));
+}
+
+#[test]
+fn a_document_gets_a_time_stamp() {
+    if !has_openssl() {
+        return;
+    }
+    let signed = sign(
+        &file("report-flate.pdf"),
+        "p256.pfx",
+        &SignatureOptions::new(now()),
+    )
+    .unwrap();
+    let mut document = Document::open(&signed).unwrap();
+    let options = ozaru_engine::writer::TimestampOptions {
+        field: None,
+        hash: Hash::Sha256,
+        nonce: [1, 2, 3, 4, 5, 6, 7, 8],
+    };
+    let stamped =
+        ozaru_engine::writer::timestamp_document(&mut document, &options, &mut openssl_tsa)
+            .unwrap();
+    let mut reopened = Document::open(&stamped).unwrap();
+    let found = read_signatures(&mut reopened);
+    assert_eq!(found.len(), 2);
+    assert!(found[1].is_document_timestamp);
+    assert_eq!(found[1].field, "Timestamp1");
+    assert!(found[1].covers_whole_file);
+    for signature in &found {
+        let check = verify_signature(signature, &stamped, &[ca()], now());
+        assert!(check.intact && check.trusted, "{:?}", check.problems);
+    }
+    if let Ok(out) = std::env::var("OZARU_SIGNED_OUT") {
+        std::fs::write(format!("{out}/document-stamp.pdf"), &stamped).unwrap();
+    }
+}

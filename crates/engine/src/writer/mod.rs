@@ -41,4 +41,7 @@ pub use optimize::{ImageOptions, ImageReport};
 pub use redact::{GraphicsMode, ImageMode, RedactArea, RedactOptions, RedactReport};
 pub use sanitize::{SanitizeOptions, SanitizeReport};
 pub use serialize::{write_dictionary, write_indirect, write_object};
-pub use sign::{SignError, SignatureOptions, Signer, sign_document};
+pub use sign::{
+    SignError, SignatureOptions, Signer, Stamper, TimestampOptions, sign_document,
+    sign_document_stamped, timestamp_document,
+};

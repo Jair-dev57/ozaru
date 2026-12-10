@@ -185,7 +185,7 @@ fn check_content(signature: &Signature, pieces: &[&[u8]; 2]) -> Result<SignedDat
 }
 
 // Checks the signature of the signer over content whose hash is `digest`.
-fn check_signer(signed: &SignedData, hash: Hash, digest: &[u8]) -> Result<(), String> {
+pub(super) fn check_signer(signed: &SignedData, hash: Hash, digest: &[u8]) -> Result<(), String> {
     let signer = signed
         .signer
         .map(|index| &signed.certificates[index])
@@ -213,7 +213,7 @@ fn check_signer(signed: &SignedData, hash: Hash, digest: &[u8]) -> Result<(), St
 }
 
 // The TSTInfo of a time stamp.
-fn stamp_content(signed: &SignedData) -> Result<&[u8], String> {
+pub(super) fn stamp_content(signed: &SignedData) -> Result<&[u8], String> {
     signed
         .content
         .as_deref()
@@ -222,7 +222,7 @@ fn stamp_content(signed: &SignedData) -> Result<&[u8], String> {
 }
 
 // Whether the time stamp saw `pieces`.
-fn imprint_matches(content: &[u8], pieces: &[&[u8]]) -> Result<bool, String> {
+pub(super) fn imprint_matches(content: &[u8], pieces: &[&[u8]]) -> Result<bool, String> {
     let (algorithm, imprint) = cms::imprint(content).ok_or("the time stamp can't be read")?;
     let hash = Hash::from_oid(&algorithm).ok_or("its hash isn't one that can be checked")?;
     Ok(hash.digest(pieces) == imprint)
@@ -255,11 +255,11 @@ fn may_stamp(certificate: &Certificate) -> bool {
         .is_some_and(|purposes| purposes.iter().any(|p| p == TIME_STAMPING))
 }
 
-fn name_of(certificate: &Certificate) -> &str {
+pub(super) fn name_of(certificate: &Certificate) -> &str {
     certificate.subject.common_name().unwrap_or("unnamed")
 }
 
-fn moment(date: &Date) -> (u16, u8, u8, u8, u8, u8) {
+pub(super) fn moment(date: &Date) -> (u16, u8, u8, u8, u8, u8) {
     (
         date.year,
         date.month,
@@ -270,7 +270,7 @@ fn moment(date: &Date) -> (u16, u8, u8, u8, u8, u8) {
     )
 }
 
-fn check_dates(certificate: &Certificate, time: Date) -> Result<(), String> {
+pub(super) fn check_dates(certificate: &Certificate, time: Date) -> Result<(), String> {
     let (Some(from), Some(to)) = (&certificate.not_before, &certificate.not_after) else {
         return Err(format!(
             "the dates of the certificate of {} can't be read",
@@ -293,7 +293,7 @@ fn check_dates(certificate: &Certificate, time: Date) -> Result<(), String> {
 }
 
 // Whether the key of `issuer` signed `certificate`.
-fn issued(issuer: &Certificate, certificate: &Certificate) -> bool {
+pub(super) fn issued(issuer: &Certificate, certificate: &Certificate) -> bool {
     issuer.subject_der == certificate.issuer_der
         && check_math(
             &certificate.signature_algorithm,
@@ -433,7 +433,7 @@ fn scheme(algorithm: &[u8]) -> Option<Scheme> {
 // Checks a signature made as `algorithm` says with the key of `info`. With
 // `hash`, `data` is already its digest; without it, as in a certificate, the
 // algorithm names the hash of `data`.
-fn check_math(
+pub(super) fn check_math(
     algorithm: &[u8],
     info: &[u8],
     hash: Option<Hash>,

@@ -105,12 +105,31 @@ pub(super) struct Extensions {
     pub key_usage: Option<u16>,
     // The purposes of extendedKeyUsage, if it has the extension.
     pub purposes: Option<Vec<String>>,
+    // Where to ask whether it was revoked: the URLs of OCSP responders, from
+    // the authority information access, and of CRLs.
+    pub ocsp: Vec<String>,
+    pub crl: Vec<String>,
     // Whether it has a critical extension this engine doesn't understand, which
     // means it can't be trusted (RFC 5280, section 4.2).
     pub unknown_critical: bool,
 }
 
 impl Certificate {
+    /// The URLs of the OCSP responders that answer whether it was revoked.
+    pub fn ocsp_urls(&self) -> &[String] {
+        &self.extensions.ocsp
+    }
+
+    /// The URLs of the lists of revoked certificates (CRLs) it may be on.
+    pub fn crl_urls(&self) -> &[String] {
+        &self.extensions.crl
+    }
+
+    /// Whether the certificate is its own issuer, as the root of an authority.
+    pub fn is_self_issued(&self) -> bool {
+        self.issuer_der == self.subject_der
+    }
+
     /// Reads a certificate in DER, `None` if it isn't one.
     pub fn read(der: &[u8]) -> Option<Self> {
         let (certificate, _) = asn1::read(der)?;
@@ -206,6 +225,13 @@ fn modulus_bits(bits: Value<'_>) -> Option<usize> {
     Some((modulus.len() - start) * 8 - leading)
 }
 
+// A URI of a GeneralName, `[6] IA5String`.
+fn uri(name: Value<'_>) -> Option<String> {
+    (name.tag == 0x86)
+        .then(|| String::from_utf8(name.content.to_vec()).ok())
+        .flatten()
+}
+
 // What the extensions say, and the subject key identifier.
 fn read_extensions(extensions: Value<'_>) -> (Extensions, Option<Vec<u8>>) {
     let mut found = Extensions::default();
@@ -257,6 +283,32 @@ fn read_extensions(extensions: Value<'_>) -> (Extensions, Option<Vec<u8>>) {
                         .filter_map(|oid| oid.oid())
                         .collect()
                 });
+            }
+            "1.3.6.1.5.5.7.1.1" => {
+                for access in value.iter().flat_map(|v| v.children()).take(MAX_ATTRIBUTES) {
+                    let mut parts = access.children();
+                    if parts.next().and_then(|oid| oid.oid()).as_deref()
+                        == Some("1.3.6.1.5.5.7.48.1")
+                        && let Some(url) = parts.next().and_then(uri)
+                    {
+                        found.ocsp.push(url);
+                    }
+                }
+                found.unknown_critical |= critical;
+            }
+            "2.5.29.31" => {
+                for point in value.iter().flat_map(|v| v.children()).take(MAX_ATTRIBUTES) {
+                    let names = point
+                        .children()
+                        .find(|p| p.tag == context(0))
+                        .and_then(|p| p.children().find(|n| n.tag == context(0)));
+                    for name in names.iter().flat_map(|n| n.children()).take(MAX_ATTRIBUTES) {
+                        if let Some(url) = uri(name) {
+                            found.crl.push(url);
+                        }
+                    }
+                }
+                found.unknown_critical |= critical;
             }
             // The alternative name, the authority's key and the policies don't
             // limit what is checked here.

@@ -9,6 +9,8 @@ mod asn1;
 mod build;
 mod cms;
 mod keys;
+mod revocation;
+mod timestamp;
 mod verify;
 mod x509;
 
@@ -19,8 +21,12 @@ use crate::base::deadline;
 use crate::document::{Date, Document, FieldKind, decode_text_string, parse_date};
 use crate::syntax::{Dictionary, Object, ObjectId};
 
-pub use build::{SignedDataRequest, signature_algorithm, signed_attributes, signed_data};
+pub use build::{
+    SignedDataRequest, signature_algorithm, signed_attributes, signed_data, signed_data_stamped,
+};
 pub use keys::{KeyError, KeyFile, PrivateKey, read_key_file};
+pub use revocation::{Revocation, ocsp_request, revocation_status};
+pub use timestamp::{read_timestamp_response, timestamp_request};
 pub use verify::{Verification, verify_signature};
 pub use x509::{Certificate, Name};
 

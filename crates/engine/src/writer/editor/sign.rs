@@ -39,7 +39,9 @@ impl Editor<'_, '_> {
     /// placeholders are then filled in.
     pub(crate) fn add_signature(&mut self, place: &Placeholder<'_>) -> Result<()> {
         let mut signature = place.entries.clone();
-        signature.insert(Name::from("Type"), name("Sig"));
+        if !signature.contains_key("Type") {
+            signature.insert(Name::from("Type"), name("Sig"));
+        }
         signature.insert(
             Name::from("ByteRange"),
             Object::Array(vec![
