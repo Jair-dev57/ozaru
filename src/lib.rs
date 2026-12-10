@@ -27,8 +27,9 @@ mod ozaru {
     use ozaru_engine::crypto::Hash;
     use ozaru_engine::document::{
         Annotation as EngineAnnotation, Bookmark as EngineBookmark, Date, FieldKind, FieldValue,
-        FormField as EngineField, Info, Layer as EngineLayer, Link, Page, Rectangle, Visibility,
-        Xmp, encode_pdf_doc, read_catalog, read_layers, read_xmp, set_visibility,
+        FormField as EngineField, Info, Layer as EngineLayer, Link, Page, Rectangle, TagElement,
+        TagNode, Visibility, Xmp, encode_pdf_doc, read_catalog, read_layers, read_tags, read_xmp,
+        set_visibility,
     };
     use ozaru_engine::fonts::StandardFont;
     use ozaru_engine::images::{ImageFormat, document_images};
@@ -44,7 +45,7 @@ mod ozaru {
     use ozaru_engine::text::{
         PageProblem, RegionKind, TableStrategy, TextBlock, document_blocks,
         document_blocks_colored, document_markdown, document_structure, document_tables,
-        document_text, line_text, page_search, page_spans, table_markdown,
+        document_text, element_text, line_text, page_search, page_spans, table_markdown, tag_texts,
     };
     use ozaru_engine::writer::{
         Algorithm, AnnotationChanges, AnnotationFilter, AnnotationShape, Canvas, CleanReport,
@@ -2488,6 +2489,154 @@ def saslprep(text):
             .unwrap_or_else(|_| Err(damaged()))?;
             write_file(&output, &saved)
         })?
+    }
+
+    /// An element of the PDF's tags (its structure tree): a heading, a
+    /// paragraph, a figure, a table and so on, with the elements inside it.
+    #[pyclass(frozen, module = "ozaru")]
+    struct Tag {
+        /// The standard kind: `Document`, `H1`, `P`, `Figure`, `Table`, `TR`,
+        /// `TD`, `L`, `LI`, `Link`, `Span`... after the PDF's role map.
+        #[pyo3(get)]
+        kind: String,
+        /// The name the PDF gives it, before the role map (`Heading1`, say).
+        #[pyo3(get)]
+        tag: String,
+        /// Its title, if it has one.
+        #[pyo3(get)]
+        title: Option<String>,
+        /// The alternate description, for figures and the like.
+        #[pyo3(get)]
+        alt: Option<String>,
+        /// The language of its content, such as `en-US`, if it says.
+        #[pyo3(get)]
+        language: Option<String>,
+        /// The text that stands for its content, if it gives one.
+        #[pyo3(get)]
+        actual_text: Option<String>,
+        /// What an abbreviation in it stands for.
+        #[pyo3(get)]
+        expansion: Option<String>,
+        /// The pages its content is on, counted from 1.
+        #[pyo3(get)]
+        pages: Vec<usize>,
+        /// Its text, in the tags' reading order.
+        #[pyo3(get)]
+        text: String,
+        /// The elements inside it, in reading order.
+        #[pyo3(get)]
+        children: Vec<Py<Tag>>,
+    }
+
+    #[pymethods]
+    impl Tag {
+        fn __repr__(&self) -> String {
+            let mut text: String = self.text.chars().take(40).collect();
+            if text.len() < self.text.len() {
+                text.push_str("...");
+            }
+            format!("Tag(kind={:?}, text={:?})", self.kind, text)
+        }
+    }
+
+    // A tag read in the engine's thread, before it becomes a `Tag`.
+    struct TagFound {
+        element: TagElement,
+        pages: Vec<usize>,
+        text: String,
+        children: Vec<TagFound>,
+    }
+
+    fn tag_found(element: &TagElement, texts: &HashMap<(usize, i64), String>) -> TagFound {
+        let mut pages: Vec<usize> = element.page.into_iter().collect();
+        let mut children = Vec::new();
+        for node in &element.children {
+            match node {
+                TagNode::Element(child) => {
+                    let child = tag_found(child, texts);
+                    pages.extend(&child.pages);
+                    children.push(child);
+                }
+                TagNode::Content {
+                    page: Some(page), ..
+                }
+                | TagNode::Object {
+                    page: Some(page), ..
+                } => pages.push(*page),
+                _ => {}
+            }
+        }
+        pages.sort_unstable();
+        pages.dedup();
+        TagFound {
+            element: TagElement {
+                id: element.id,
+                kind: element.kind.clone(),
+                tag: element.tag.clone(),
+                title: element.title.clone(),
+                language: element.language.clone(),
+                alt: element.alt.clone(),
+                actual_text: element.actual_text.clone(),
+                expansion: element.expansion.clone(),
+                page: element.page,
+                children: Vec::new(),
+            },
+            pages,
+            text: element_text(element, texts),
+            children,
+        }
+    }
+
+    fn to_tag(py: Python<'_>, found: TagFound) -> PyResult<Py<Tag>> {
+        let children = found
+            .children
+            .into_iter()
+            .map(|child| to_tag(py, child))
+            .collect::<PyResult<_>>()?;
+        let element = found.element;
+        Py::new(
+            py,
+            Tag {
+                kind: element.kind,
+                tag: element.tag,
+                title: element.title,
+                alt: element.alt,
+                language: element.language,
+                actual_text: element.actual_text,
+                expansion: element.expansion,
+                pages: found.pages.into_iter().map(|page| page + 1).collect(),
+                text: found.text,
+                children,
+            },
+        )
+    }
+
+    /// Return the PDF's tags (its structure tree): the top elements, each
+    /// with the ones inside it, in reading order. Empty if it isn't tagged.
+    ///
+    /// Each element brings its text, read in the tags' order rather than
+    /// the page's; page headers and other artifacts aren't in any.
+    #[pyfunction]
+    #[pyo3(signature = (path, *, password = None))]
+    fn tags(py: Python<'_>, path: Source, password: Option<String>) -> PyResult<Vec<Py<Tag>>> {
+        let password = password_candidates(py, password)?;
+        let found = work(py, || {
+            let data = path.load()?;
+            in_new_thread(move || {
+                let mut document = unlocked_document(&data, password.as_deref())?;
+                let Some(tags) = read_tags(&mut document) else {
+                    return Ok(Vec::new());
+                };
+                let texts = tag_texts(&mut document, &tags);
+                Ok(tags
+                    .roots
+                    .iter()
+                    .map(|root| tag_found(root, &texts))
+                    .collect::<Vec<_>>())
+            })
+            .unwrap_or_else(|_| Err(damaged()))
+        })??;
+        found.into_iter().map(|root| to_tag(py, root)).collect()
     }
 
     /// Turn pages of the PDF clockwise and save the result to another file.
@@ -7975,6 +8124,12 @@ def saslprep(text):
         #[getter]
         fn layers(&self, py: Python<'_>) -> PyResult<Vec<Layer>> {
             layers(py, self.source(), self.password.clone())
+        }
+
+        /// The tags (structure tree): see `ozaru.tags`.
+        #[getter]
+        fn tags(&self, py: Python<'_>) -> PyResult<Vec<Py<Tag>>> {
+            tags(py, self.source(), self.password.clone())
         }
 
         /// Show and hide layers and save the result to `output`: see

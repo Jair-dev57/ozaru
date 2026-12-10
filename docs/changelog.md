@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.16.1
+
+- New `ozaru.tags`, `Document.tags` and `ozaru tags`: the tags of a PDF (its structure tree), each element with
+  its standard kind after the role map, its own name, title, alternate description, language, actual text,
+  expansion, pages and the elements inside it.
+- Each element brings its text, read in the order of the tags rather than of the page: blocks on lines of their
+  own, the cells of a table row joined by tabs, artifacts such as page headers left out, and what hidden layers
+  have left out too.
+
 ## 0.16.0
 
 - New `ozaru.layers`, `Document.layers` and `ozaru layers`: the layers of a PDF (optional content), with whether

@@ -1206,6 +1206,18 @@ each is a name or several, and every layer with the name changes. Also
 **Raises** `ValueError` if the PDF has no layer of a name given, or a name is both shown and
 hidden; and what saving raises.
 
+## `tags`
+
+```python
+ozaru.tags(path: PdfSource, *, password: str | None = None) -> list[ozaru.Tag]
+```
+
+Returns the PDF's tags (its structure tree): the top elements, each with the ones inside it in
+`children`, in reading order; an empty list if it isn't tagged. A `Tag` has `kind` (the standard
+kind after the role map), `tag` (the PDF's own name), `title`, `alt`, `language`, `actual_text`,
+`expansion`, `pages` (counted from 1), `text` (read in the tags' order) and `children`. Also
+`Document.tags`. See [Tags](../tutorial/tags.md).
+
 ## `extract_spans`
 
 ```python
