@@ -37,12 +37,14 @@ def openssl_tsa(request: bytes) -> bytes:
         folder = Path(folder)
         (folder / "request.tsq").write_bytes(request)
         (folder / "serial").write_text("01\n")
+        # OpenSSL reads `\` in its configuration as an escape: Windows paths go
+        # with `/`, which it takes too.
         (folder / "tsa.cnf").write_text(
             "[tsa]\ndefault_tsa = here\n[here]\n"
-            f"serial = {folder / 'serial'}\n"
-            f"signer_cert = {KEYS / 'tsa.pem'}\n"
-            f"signer_key = {KEYS / 'tsa.key'}\n"
-            f"certs = {KEYS / 'tsa.pem'}\n"
+            f"serial = {(folder / 'serial').as_posix()}\n"
+            f"signer_cert = {(KEYS / 'tsa.pem').as_posix()}\n"
+            f"signer_key = {(KEYS / 'tsa.key').as_posix()}\n"
+            f"certs = {(KEYS / 'tsa.pem').as_posix()}\n"
             "signer_digest = sha256\ndefault_policy = 1.2.3.4.1\n"
             "digests = sha256, sha384, sha512\nordering = yes\ness_cert_id_alg = sha256\n"
         )
