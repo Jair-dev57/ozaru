@@ -1427,8 +1427,23 @@ class Document:
         self, *, page_markers: bool = False, strategy: TableStrategy = "both"
     ) -> str: ...
     def search(
-        self, text: str, *, case_sensitive: bool = False, pages: Sequence[int] | None = None
+        self,
+        text: str,
+        *,
+        case_sensitive: bool = False,
+        pages: Sequence[int] | None = None,
+        hidden: bool = False,
     ) -> list[Match]: ...
+    @property
+    def layers(self) -> list[Layer]: ...
+    def set_layers(
+        self,
+        output: str | PathLike[str],
+        *,
+        show: str | Sequence[str] | None = None,
+        hide: str | Sequence[str] | None = None,
+        incremental: bool = False,
+    ) -> None: ...
     def find_tables(self, *, strategy: TableStrategy = "both") -> list[Table]: ...
     @property
     def page_info(self) -> list[PageInfo]: ...
@@ -1671,6 +1686,37 @@ def open(path: PdfSource, *, password: str | None = None) -> Document:
     """Open a PDF once to read several things from it. Same as `Document(path)`."""
 
 def bookmarks(path: PdfSource, *, password: str | None = None) -> list[Bookmark]: ...
+
+class Layer:
+    """A layer of the PDF (optional content), which a viewer can show or hide."""
+
+    @property
+    def name(self) -> str: ...
+    @property
+    def visible(self) -> bool:
+        """Whether the PDF opens with it shown."""
+    @property
+    def locked(self) -> bool:
+        """Whether the PDF asks viewers not to let it be switched."""
+    @property
+    def intents(self) -> list[str]:
+        """`View`, `Design`, or both."""
+
+def layers(path: PdfSource, *, password: str | None = None) -> list[Layer]:
+    """The layers of the PDF, with whether it opens with each shown. What a hidden
+    layer has isn't extracted, searched or drawn."""
+
+def set_layers(
+    path: PdfSource,
+    output: str | PathLike[str],
+    *,
+    show: str | Sequence[str] | None = None,
+    hide: str | Sequence[str] | None = None,
+    password: str | None = None,
+    incremental: bool = False,
+) -> None:
+    """Show and hide layers, by name, and save the result to `output`, which then
+    opens with them so."""
 def page_labels(path: PdfSource, *, password: str | None = None) -> list[str]: ...
 def named_destinations(
     path: PdfSource, *, password: str | None = None
@@ -1889,8 +1935,10 @@ def search(
     case_sensitive: bool = False,
     pages: Sequence[int] | None = None,
     password: str | None = None,
+    hidden: bool = False,
 ) -> list[Match]:
-    """Find `text` and return where it is, page by page."""
+    """Find `text` and return where it is, page by page. Text of the layers the
+    PDF hides is found only with `hidden`."""
 
 def extract_tables(
     path: PdfSource, *, strategy: TableStrategy = "both", password: str | None = None

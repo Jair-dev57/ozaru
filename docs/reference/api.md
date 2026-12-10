@@ -1168,17 +1168,43 @@ added at the end, the page labels are removed, as they count pages by place.
 ## `search`
 
 ```python
-ozaru.search(path: PdfSource, text: str, *, case_sensitive: bool = False, pages: Sequence[int] | None = None, password: str | None = None) -> list[ozaru.Match]
+ozaru.search(path: PdfSource, text: str, *, case_sensitive: bool = False, pages: Sequence[int] | None = None, password: str | None = None, hidden: bool = False) -> list[ozaru.Match]
 ```
 
 Finds `text` and returns where it is, in reading order. Letters of any case match unless
 `case_sensitive`, runs of whitespace (in the page and in `text`) count as one space, and a match
 can go over several lines of a block. The search is for text, not for words: `"the"` is in
-`"other"`. `pages` are the pages to search, counted from 1 (all by default).
+`"other"`. `pages` are the pages to search, counted from 1 (all by default). Text of the
+[layers](../tutorial/layers.md) the PDF hides is found only with `hidden=True`.
 
 A `Match` has `page`, `text` (as the page has it), `boxes` (one for each line the match is on) and
 `bbox` (around all of them), measured from the top left of the visible area, as the boxes of words
 are.
+
+## `layers`
+
+```python
+ozaru.layers(path: PdfSource, *, password: str | None = None) -> list[ozaru.Layer]
+```
+
+Returns the layers of the PDF (optional content), in the order it lists them, or an empty list.
+A `Layer` has `name`, `visible` (whether the PDF opens with it shown), `locked` and `intents`.
+What a hidden layer has isn't extracted, searched, listed or drawn. Also `Document.layers`. See
+[Layers](../tutorial/layers.md).
+
+## `set_layers`
+
+```python
+ozaru.set_layers(path: PdfSource, output, *, show=None, hide=None, password: str | None = None,
+                 incremental: bool = False) -> None
+```
+
+Saves the PDF so that it opens with the layers named in `show` shown and those in `hide` hidden;
+each is a name or several, and every layer with the name changes. Also
+`Document.set_layers(output, ...)`.
+
+**Raises** `ValueError` if the PDF has no layer of a name given, or a name is both shown and
+hidden; and what saving raises.
 
 ## `extract_spans`
 

@@ -37,7 +37,7 @@ pub struct PageImages {
 pub fn document_images(document: &mut Document<'_>) -> Vec<PageImages> {
     let limits = document.limits();
     let pages = document.pages().to_vec();
-    let mut interpreter = Interpreter::new(limits);
+    let mut interpreter = Interpreter::new(limits).following_layers();
     let mut read: HashMap<ObjectId, (Option<ImageDescription>, Option<ImageFile>)> = HashMap::new();
     pages
         .iter()

@@ -8,6 +8,7 @@ mod draw;
 mod fields;
 mod flatten;
 mod images;
+mod layers;
 pub(crate) use clean::parallel_map;
 pub use flatten::FlattenReport;
 mod redact;

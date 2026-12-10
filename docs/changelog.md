@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.16.0
+
+- New `ozaru.layers`, `Document.layers` and `ozaru layers`: the layers of a PDF (optional content), with whether
+  it opens with each shown.
+- **Changed:** what a hidden layer has is no longer extracted, searched, listed or drawn, as viewers show the
+  page: `extract_text`, `extract_words`, `search`, `extract_images`, `render_page` and the rest follow the layers,
+  and the combinations of layers a PDF can make (`/OCMD` with `/P` and `/VE`), as Poppler does. `search` takes
+  `hidden=True` to find text in hidden layers too.
+- New `ozaru.set_layers`, `Document.set_layers` and `ozaru layers --show --hide -o`: save a PDF so that it opens
+  with the layers you name shown or hidden, also as an incremental update.
+- `redact` and `redact_text` reach every layer: text of a hidden layer is found and removed too.
+
 ## 0.15.5
 
 - `sign` takes `timestamp`, a time stamp authority's URL or a function, to stamp the signature (PAdES baseline T),
