@@ -610,6 +610,15 @@ fn with_inherited(
             let Some(node) = get(id.number).and_then(dictionary_of) else {
                 break;
             };
+            // Only page tree nodes give attributes: a damaged /Parent may
+            // point at anything, and readers don't inherit from it.
+            let is_node = node
+                .get("Type")
+                .and_then(Object::as_name)
+                .is_none_or(|kind| kind.as_bytes() == b"Pages");
+            if !is_node {
+                break;
+            }
             missing.retain(|&key| match node.get(key) {
                 Some(value) => {
                     let value = match value {
