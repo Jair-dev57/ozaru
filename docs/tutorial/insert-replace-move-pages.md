@@ -21,7 +21,8 @@ ozaru.insert_pages("report.pdf", "report-new.pdf", "appendix.pdf")
 their bookmarks, forms and destinations, which follow them to their new places. Only the page labels
 (`i, ii, iii...`), which count pages by their place, are removed if the new pages come before others. The
 inserted pages bring everything they use (fonts, images, annotations); the fields of their forms stay as
-drawings and are not fields of the report.
+drawings and are not fields of the report. Their [tags](tags.md) go into the report's, before the
+elements of the page they are put before.
 
 ## Replace pages
 
@@ -35,7 +36,8 @@ ozaru.replace_pages("report.pdf", "report-new.pdf", "fixed.pdf", at=3, count=3)
 
 `count` pages from `at` go (as many as are put in by default) and `pages` of the other PDF come in their
 place. The pages that go are **not in the saved file**, nor what only they used. Since bookmarks and
-destinations may point at them, those of the PDF are removed. With `count=0` it only inserts.
+destinations may point at them, those of the PDF are removed; the tags of the pages that go are removed,
+and those of the new pages come in their place. With `count=0` it only inserts.
 
 ## Move pages
 

@@ -91,7 +91,7 @@ impl Editor<'_, '_> {
         Ok(unique.len())
     }
 
-    fn dictionary_at(&mut self, id: ObjectId) -> Result<Dictionary> {
+    pub(super) fn dictionary_at(&mut self, id: ObjectId) -> Result<Dictionary> {
         Ok(self
             .object(id)?
             .as_dictionary()

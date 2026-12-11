@@ -17,9 +17,11 @@ pub(crate) use sign::{BYTE_RANGE_PLACEHOLDER, Placeholder};
 mod sanitize;
 mod structure;
 mod subset;
+mod tags;
 pub use subset::FontReport;
 
 pub use structure::{NewAttachment, PageLabel};
+pub use tags::TagChanges;
 
 use super::compress::{SaveOptions, SaveReport};
 use super::encrypt::{Encrypter, Encryption, RANDOM_BYTES};
@@ -494,13 +496,19 @@ impl<'d, 'a> Editor<'d, 'a> {
     /// `other`, and a `PasswordRequired` error if `other` is locked; the
     /// editor is then left as it was.
     pub fn import_pages(&mut self, other: &mut Document<'_>, indexes: &[usize]) -> Result<()> {
-        self.import_pages_raw(other, indexes)?;
+        self.import_pages_raw(other, indexes, self.pages.len())?;
         self.remove_page_references()
     }
 
     // `import_pages` without taking out the entries of the catalog that point
     // at pages: the imported pages are the last of the editor's.
-    fn import_pages_raw(&mut self, other: &mut Document<'_>, indexes: &[usize]) -> Result<()> {
+    // Their tags go before page `at`.
+    fn import_pages_raw(
+        &mut self,
+        other: &mut Document<'_>,
+        indexes: &[usize],
+        at: usize,
+    ) -> Result<()> {
         if other.needs_password() {
             return Err(Error::new(ErrorKind::PasswordRequired, 0));
         }
@@ -530,6 +538,16 @@ impl<'d, 'a> Editor<'d, 'a> {
         }
 
         let mut pending: Vec<(ObjectId, ObjectId)> = Vec::new();
+        // The tags of the pages come along with them.
+        let originals: HashSet<ObjectId> = copies.keys().copied().collect();
+        self.graft_tags(
+            other,
+            &originals,
+            &mut copies,
+            &other_pages,
+            &mut pending,
+            at,
+        )?;
         let mut imported = Vec::with_capacity(new_pages.len());
         for (id, page) in new_pages {
             let mut dictionary = if page.is_damaged() {
@@ -644,7 +662,7 @@ impl<'d, 'a> Editor<'d, 'a> {
             return Err(Error::new(ErrorKind::PageNotFound, 0));
         }
         let before = self.pages.len();
-        self.import_pages_raw(other, indexes)?;
+        self.import_pages_raw(other, indexes, at)?;
         let moved: Vec<PageSlot> = self.pages.drain(before..).collect();
         self.pages.splice(at..at, moved);
         let root = self.page_root.expect("importing makes a root");
@@ -652,7 +670,7 @@ impl<'d, 'a> Editor<'d, 'a> {
         if at < before {
             self.remove_catalog_entries(&["PageLabels"])?;
         }
-        Ok(())
+        self.keep_tags()
     }
 
     /// Replaces the `count` pages from page `at` of the editor with the pages at
@@ -683,7 +701,7 @@ impl<'d, 'a> Editor<'d, 'a> {
             return Err(Error::new(ErrorKind::InvalidBox, 0));
         }
         let before = self.pages.len();
-        self.import_pages_raw(other, indexes)?;
+        self.import_pages_raw(other, indexes, at)?;
         let moved: Vec<PageSlot> = self.pages.drain(before..).collect();
         let new = moved.len();
         self.pages.splice(at..at, moved);
@@ -697,8 +715,11 @@ impl<'d, 'a> Editor<'d, 'a> {
         self.write_page_tree(root)?;
         if count > 0 {
             self.remove_page_references()?;
-        } else if at < before {
-            self.remove_catalog_entries(&["PageLabels"])?;
+        } else {
+            if at < before {
+                self.remove_catalog_entries(&["PageLabels"])?;
+            }
+            self.keep_tags()?;
         }
         Ok(())
     }
@@ -805,16 +826,10 @@ impl<'d, 'a> Editor<'d, 'a> {
     // Removes the entries that point at pages by their place or object, which
     // would point at the wrong pages or at none.
     fn remove_page_references(&mut self) -> Result<()> {
+        // The tags stay, with what is on the pages there are now.
+        self.keep_tags()?;
         let mut catalog = self.catalog_dictionary()?;
-        for key in [
-            "Outlines",
-            "AcroForm",
-            "Dests",
-            "StructTreeRoot",
-            "MarkInfo",
-            "PageLabels",
-            "Threads",
-        ] {
+        for key in ["Outlines", "AcroForm", "Dests", "PageLabels", "Threads"] {
             catalog.remove(key);
         }
         // An opening action that isn't a destination, such as JavaScript,

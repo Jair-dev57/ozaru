@@ -56,8 +56,9 @@ too.
 
 What belongs to the whole document and points at its pages is left out,
 because it would point at the wrong pages: the bookmarks, the forms, the named
-links between pages, the page labels and the accessibility tags. A link to a
-page that wasn't saved stops working.
+links between pages and the page labels. A link to a page that wasn't saved
+stops working. The [tags](tags.md) of a tagged PDF are kept, with the elements
+of the pages saved.
 
 As with `rotate`, a protected PDF is saved without its password, and a damaged
 page is saved empty, with a `PageWarning`.

@@ -55,8 +55,8 @@ print(ozaru.compare("v1.pdf", "v2.pdf").summary())
 - **Read** the text in reading order, words and lines with their boxes, fonts and colors, and search with positions.
 - **Analyze** tables, headings, regions, the tags of tagged PDFs, and the whole document as Markdown for language models.
 - **Convert** pages to PNG, JPEG, BMP, PNM or TIFF, and pictures (JPEG, PNG, BMP, GIF, TIFF, JPEG 2000) to PDF.
-- **Organize** pages: merge, split, insert, replace, move, rotate, crop and delete; show and hide layers.
-- **Edit** with text, shapes, pictures, watermarks, highlights, notes and links; fill, create and flatten forms.
+- **Organize** pages: merge, split, insert, replace, move, rotate, crop and delete; show and hide layers; tags are kept.
+- **Edit** with text, shapes, pictures, watermarks, highlights, notes and links; fill, create and flatten forms; describe figures and set languages in the tags.
 - **Protect** with real redaction, sanitizing and passwords; **compare** two versions of a PDF.
 - **Sign** with a certificate, visible or not, certifying or PAdES, with time stamps and long-term validation data,
   and **verify** signatures, also whether a certificate was revoked.

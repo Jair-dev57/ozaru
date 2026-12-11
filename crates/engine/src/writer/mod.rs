@@ -29,7 +29,7 @@ pub use canvas::{
 pub use clean::{CleanReport, CleanedContent, UsedNames, clean_content};
 pub use compress::{SaveOptions, SaveReport};
 pub(crate) use editor::parallel_map;
-pub use editor::{Editor, FlattenReport, FontReport, NewAttachment, PageLabel};
+pub use editor::{Editor, FlattenReport, FontReport, NewAttachment, PageLabel, TagChanges};
 pub use encrypt::{Algorithm, Encrypter, Encryption, RANDOM_BYTES};
 pub use file::{FileWriter, Layout};
 pub use font::EmbeddedFont;
