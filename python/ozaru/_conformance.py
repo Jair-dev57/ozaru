@@ -1,5 +1,5 @@
 """Checking a PDF against a standard that restricts it for a purpose: PDF/A, for
-files kept for the long term."""
+files kept for the long term, and PDF/UA, for files everyone can read."""
 
 from __future__ import annotations
 
@@ -58,7 +58,9 @@ class ConformanceReport:
     def summary(self) -> str:
         """A few lines for a person: the verdict, then each failure."""
         claim = f", says {self.claimed}" if self.claimed else ", says no level"
-        verdict = "complies" if self.compliant else f"doesn't comply ({len(self.failures)} rules broken)"
+        count = len(self.failures)
+        rules = "rule" if count == 1 else "rules"
+        verdict = "complies" if self.compliant else f"doesn't comply ({count} {rules} broken)"
         lines = [f"{self.standard}{claim}: {verdict}"]
         lines.extend(str(failure) for failure in self.failures)
         return "\n".join(lines)
@@ -75,6 +77,26 @@ def check_pdfa(path: Any, level: str | None = None, *, password: str | None = No
     from . import ozaru as native
 
     standard, claimed, truncated, failures = native._check_pdfa(path, level, password)
+    return ConformanceReport(
+        standard,
+        claimed,
+        tuple(ConformanceFailure(*failure) for failure in failures),
+        truncated,
+    )
+
+
+def check_pdfua(path: Any, *, password: str | None = None) -> ConformanceReport:
+    """Check the PDF against PDF/UA-1 (ISO 14289-1), the standard for PDFs that
+    everyone can read, with a screen reader too: tagged, every piece of content
+    in the tags or marked as an artifact, figures and links described, the
+    language known, fonts embedded and mapped to Unicode.
+
+    Nothing is changed. Raises `ValueError` for a file that can't be opened,
+    and `PasswordError` for a locked one.
+    """
+    from . import ozaru as native
+
+    standard, claimed, truncated, failures = native._check_pdfua(path, password)
     return ConformanceReport(
         standard,
         claimed,

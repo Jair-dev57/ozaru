@@ -441,3 +441,10 @@ path = "fuzz_targets/pdfa.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "pdfua"
+path = "fuzz_targets/pdfua.rs"
+test = false
+doc = false
+bench = false

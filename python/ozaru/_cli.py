@@ -13,12 +13,15 @@ import os
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Iterator, Sequence
+from typing import TYPE_CHECKING, Any, Iterator, Sequence
 
 from . import ozaru as _native
 from ._redact import redact_text
 from ._fetch import fetch
 from ._annotate import Link, Note, delete_annotations, highlight
+
+if TYPE_CHECKING:
+    from ._conformance import ConformanceReport
 
 
 def _source(text: str) -> Any:
@@ -545,8 +548,17 @@ def _validate(args: argparse.Namespace) -> None:
 def _pdfa(args: argparse.Namespace) -> None:
     from ._conformance import check_pdfa
 
-    report = check_pdfa(_source(args.file), args.level, password=args.password)
-    if args.json:
+    _print_conformance(check_pdfa(_source(args.file), args.level, password=args.password), args.json)
+
+
+def _pdfua(args: argparse.Namespace) -> None:
+    from ._conformance import check_pdfua
+
+    _print_conformance(check_pdfua(_source(args.file), password=args.password), args.json)
+
+
+def _print_conformance(report: ConformanceReport, as_json: bool) -> None:
+    if as_json:
         import dataclasses
 
         _print_json({**dataclasses.asdict(report), "compliant": report.compliant})
@@ -1019,6 +1031,8 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("--json", action="store_true", help="print the report as JSON")
     sub = command("pdfa", "check a PDF against PDF/A, for files kept for the long term", _pdfa)
     sub.add_argument("--level", help="1a, 1b, 2a, 2b, 2u, 3a, 3b or 3u (default: the one the PDF claims, or 2b)")
+    sub.add_argument("--json", action="store_true", help="print the report as JSON")
+    sub = command("pdfua", "check a PDF against PDF/UA-1, for files everyone can read, with a screen reader too", _pdfua)
     sub.add_argument("--json", action="store_true", help="print the report as JSON")
     sub = command("add-note", "put a sticky note on a page, its top left corner at a position", _add_note)
     sub.add_argument("page", type=int, help="page number, from 1")
