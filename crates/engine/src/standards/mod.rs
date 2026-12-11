@@ -1,5 +1,6 @@
 //! Checking a file against a standard that restricts PDF for a purpose: PDF/A
-//! (ISO 19005), for files kept for the long term.
+//! (ISO 19005), for files kept for the long term, and PDF/UA (ISO 14289), for
+//! files everyone can read, with a screen reader too.
 //!
 //! A check reports each rule the file breaks once, with how many times and
 //! where it first breaks it. The rules have names of their own, such as
@@ -7,10 +8,12 @@
 //! from, such as 6.2.11.4.1.
 
 mod pdfa;
+mod pdfua;
 
 use std::collections::HashMap;
 
 pub use pdfa::{PdfaLevel, check_pdfa};
+pub use pdfua::check_pdfua;
 
 use crate::syntax::ObjectId;
 
@@ -95,6 +98,15 @@ impl Findings {
             page,
             object,
         });
+    }
+
+    /// Keeps a failure found by another check, with its count.
+    pub(crate) fn absorb(&mut self, failure: Failure) {
+        let key = (failure.rule, failure.message.clone());
+        self.add(failure.rule, failure.message, failure.page, failure.object);
+        if let Some(&at) = self.places.get(&key) {
+            self.failures[at].count += failure.count - 1;
+        }
     }
 
     /// The report, each failure given its clause by `clause`.

@@ -14,7 +14,6 @@ import sys
 import zlib
 from pathlib import Path
 
-OUT = Path(sys.argv[1])
 FONT = Path(__file__).parent.parent.parent / "src" / "fonts" / "data" / "standard" / "OzaruStdSans-Regular.ttf"
 TEXT = "PDF/A sample: kept for the long term."
 
@@ -133,7 +132,7 @@ def make(name, *, part=2, conformance="B", font_embedded=True, intent=True, java
          after_eof=b"", interpolate=False, operator=False, transfer=False, identify=True,
          attachment=False, need_appearances=False, no_id=False, spaced_header=False,
          glued_endstream=False, inherited_resources=False, colour=True, compatibility=False,
-         unnamed_file=False):
+         unnamed_file=False, composite=False, symbolic=False):
     font = FONT.read_bytes()
     codes = list(range(32, 127))
     objects = {}
@@ -182,12 +181,24 @@ def make(name, *, part=2, conformance="B", font_embedded=True, intent=True, java
         objects[4] = f"<</Filter /LZWDecode /Length {len(content)}>>\nstream\n{content}\nendstream".encode()
     else:
         stream(4, "", content.encode())
-    if font_embedded:
+    if composite:
+        # A composite font whose CMap is named but neither predefined nor
+        # embedded, and whose CIDFont has no /CIDToGIDMap.
+        objects[5] = (b"<</Type /Font /Subtype /Type0 /BaseFont /OzaruStdSans /Encoding /OzaruCustom-H "
+                      b"/DescendantFonts [14 0 R]>>")
+        objects[14] = (b"<</Type /Font /Subtype /CIDFontType2 /BaseFont /OzaruStdSans "
+                       b"/CIDSystemInfo <</Registry (Adobe) /Ordering (Identity) /Supplement 0>> "
+                       b"/FontDescriptor 6 0 R /DW 600>>")
+        objects[6] = (b"<</Type /FontDescriptor /FontName /OzaruStdSans /Flags 32 /FontBBox [-200 -220 1100 920] "
+                      b"/ItalicAngle 0 /Ascent 905 /Descent -212 /CapHeight 716 /StemV 80 /FontFile2 9 0 R>>")
+        stream(9, f" /Length1 {len(font)}", font)
+    elif font_embedded:
         widths = " ".join(str(w) for w in truetype_widths(font, codes))
         objects[5] = (f"<</Type /Font /Subtype /TrueType /BaseFont /OzaruStdSans /FirstChar 32 /LastChar 126 "
                       f"/Widths [{widths}] /Encoding /WinAnsiEncoding /FontDescriptor 6 0 R>>").encode()
-        objects[6] = (b"<</Type /FontDescriptor /FontName /OzaruStdSans /Flags 32 /FontBBox [-200 -220 1100 920] "
-                      b"/ItalicAngle 0 /Ascent 905 /Descent -212 /CapHeight 716 /StemV 80 /FontFile2 9 0 R>>")
+        flags = 4 if symbolic else 32
+        objects[6] = (f"<</Type /FontDescriptor /FontName /OzaruStdSans /Flags {flags} /FontBBox [-200 -220 1100 920] "
+                      f"/ItalicAngle 0 /Ascent 905 /Descent -212 /CapHeight 716 /StemV 80 /FontFile2 9 0 R>>").encode()
         stream(9, f" /Length1 {len(font)}", font)
     else:
         objects[5] = b"<</Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding>>"
@@ -225,28 +236,33 @@ def make(name, *, part=2, conformance="B", font_embedded=True, intent=True, java
     (OUT / f"{name}.pdf").write_bytes(bytes(out))
 
 
-OUT.mkdir(parents=True, exist_ok=True)
-make("pdfa-2b")
-make("pdfa-1b", part=1)
-make("font-not-embedded", font_embedded=False)
-make("device-colour", intent=False)
-make("action", javascript=True)
-make("annotation-print", hidden_annotation=True)
-make("info-xmp", part=1, info_title="changed")
-make("lzw", lzw=True)
-make("transparency", part=1, transparency=True)
-make("after-end", after_eof=b"junk after the end\n")
-make("image", interpolate=True)
-make("undefined-operator", operator=True)
-make("transfer-function", transfer=True)
-make("pdfa-identification", identify=False)
-make("embedded-file", attachment=True)
-make("need-appearances", need_appearances=True)
-make("trailer-id", no_id=True)
-make("object-header", spaced_header=True)
-make("stream-length", glued_endstream=True)
-make("resources", inherited_resources=True)
-make("implicit-gray", intent=False, colour=False)
-make("compatibility", compatibility=True)
-make("blending-space", intent=False, transparency=True)
-make("unnamed-file", attachment=True, unnamed_file=True)
+
+if __name__ == "__main__":
+    OUT = Path(sys.argv[1])
+    OUT.mkdir(parents=True, exist_ok=True)
+    make("pdfa-2b")
+    make("pdfa-1b", part=1)
+    make("font-not-embedded", font_embedded=False)
+    make("device-colour", intent=False)
+    make("action", javascript=True)
+    make("annotation-print", hidden_annotation=True)
+    make("info-xmp", part=1, info_title="changed")
+    make("lzw", lzw=True)
+    make("transparency", part=1, transparency=True)
+    make("after-end", after_eof=b"junk after the end\n")
+    make("image", interpolate=True)
+    make("undefined-operator", operator=True)
+    make("transfer-function", transfer=True)
+    make("pdfa-identification", identify=False)
+    make("embedded-file", attachment=True)
+    make("need-appearances", need_appearances=True)
+    make("trailer-id", no_id=True)
+    make("object-header", spaced_header=True)
+    make("stream-length", glued_endstream=True)
+    make("resources", inherited_resources=True)
+    make("implicit-gray", intent=False, colour=False)
+    make("compatibility", compatibility=True)
+    make("blending-space", intent=False, transparency=True)
+    make("unnamed-file", attachment=True, unnamed_file=True)
+    make("composite-font", composite=True)
+    make("symbolic-encoding", symbolic=True)

@@ -29,7 +29,7 @@ def test_each_failure_says_what_and_where():
         "font-not-embedded", "The font Helvetica isn't embedded", 1, 1, 5, "6.2.11.4.1"
     )
     assert str(failure) == "The font Helvetica isn't embedded (page 1, object 5) [font-not-embedded, 6.2.11.4.1]"
-    assert "doesn't comply (1 rules broken)" in report.summary()
+    assert "doesn't comply (1 rule broken)" in report.summary()
 
 
 def test_failures_say_their_clause_in_each_part():

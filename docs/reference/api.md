@@ -1600,6 +1600,18 @@ number), the last two `None` when not known, and `clause` (the clause of ISO 190
 `"6.2.11.4.1"`). `ValueError` for a level that isn't one of those or a file that can't
 be opened; `PasswordError` if it is protected and `password` isn't right.
 
+## Checking PDF/UA
+
+```python
+ozaru.check_pdfua(path: PdfSource, *, password=None) -> ConformanceReport
+```
+
+Checks the PDF against PDF/UA-1 (ISO 14289-1), the standard for accessible PDFs, changing nothing. The report is
+the `ConformanceReport` of `check_pdfa`, its `standard` `"PDF/UA-1"`, `claimed` the part the XMP's `pdfuaid`
+says, and each failure's `clause` one of ISO 14289-1 (such as `"7.18.3"`). See [Check PDF/UA](../tutorial/pdfua.md)
+for the rules. `ValueError` for a file that can't be opened; `PasswordError` if it is protected and `password`
+isn't right.
+
 ## Redacting
 
 ```python
