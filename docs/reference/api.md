@@ -1583,6 +1583,23 @@ Codes: those of the engine's diagnostics (such as `XrefRebuilt`, `WrongStreamLen
 `BrokenLinearization`, `TooManyProblems` and `CannotOpen` (the file can't be opened as a PDF: the report has only
 this error). `PasswordError` if it is protected and `password` isn't right.
 
+## Checking PDF/A
+
+```python
+ozaru.check_pdfa(path: PdfSource, level: str | None = None, *, password=None) -> ConformanceReport
+```
+
+Checks the PDF against a level of PDF/A, changing nothing: `"1a"`, `"1b"`, `"2a"`, `"2b"`, `"2u"`, `"3a"`, `"3b"`
+or `"3u"` (also written `"PDF/A-2b"`); without one, the level the PDF's XMP metadata claims, or else PDF/A-2b. See
+[Check PDF/A](../tutorial/pdfa.md) for the rules.
+
+`ConformanceReport` has `standard` (such as `"PDF/A-2b"`), `claimed` (the level the PDF says it meets, or `None`),
+`failures`, `truncated` (more than 1,000 different failures), `compliant` and `summary()`. Each
+`ConformanceFailure` has `rule`, `message`, `count`, `page` (the first, from 1), `object` (the first object
+number), the last two `None` when not known, and `clause` (the clause of ISO 19005 for the part checked, such as
+`"6.2.11.4.1"`). `ValueError` for a level that isn't one of those or a file that can't
+be opened; `PasswordError` if it is protected and `password` isn't right.
+
 ## Redacting
 
 ```python
