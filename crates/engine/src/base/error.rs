@@ -189,6 +189,8 @@ pub enum ErrorKind {
     /// An incremental update of a file whose cross-reference data is damaged
     /// was asked for: the update couldn't point back at it.
     DamagedUpdate,
+    /// An object to edit as an element of the tags isn't one.
+    NotATag,
 }
 
 impl fmt::Display for ErrorKind {
@@ -276,6 +278,7 @@ impl fmt::Display for ErrorKind {
             Self::DamagedUpdate => f.write_str(
                 "a file with damaged cross-reference data can't be updated incrementally",
             ),
+            Self::NotATag => f.write_str("the object isn't an element of the tags"),
         }
     }
 }

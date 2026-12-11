@@ -13,7 +13,7 @@ import os
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Iterator, Sequence
 
 from . import ozaru as _native
 from ._redact import redact_text
@@ -175,20 +175,45 @@ def _tag_record(tag: "_native.Tag") -> dict[str, object]:
     return {**_record(tag, TAG), "children": [_tag_record(child) for child in tag.children]}
 
 
+def _walk_tags(roots: "list[_native.Tag]") -> "Iterator[tuple[_native.Tag, int]]":
+    """Every tag under `roots`, with its depth, in reading order; iterative, so a
+    deep tree can't overflow Python's stack."""
+    pending = [(root, 0) for root in reversed(roots)]
+    while pending:
+        tag, depth = pending.pop()
+        yield tag, depth
+        pending.extend((child, depth + 1) for child in reversed(tag.children))
+
+
 def _tags(args: argparse.Namespace) -> None:
     pdf = _native.open(_source(args.file), password=args.password)
     roots = pdf.tags
+    if args.alt or args.language:
+        if not args.output:
+            raise SystemExit("ozaru: --alt and --language need -o OUT")
+        figures = [tag for tag, _ in _walk_tags(roots) if tag.kind == "Figure"]
+        changes = {}
+        for given in args.alt or []:
+            number, _, text = given.partition("=")
+            if not number.isdigit() or not 1 <= int(number) <= len(figures):
+                raise SystemExit(f"ozaru: --alt {given!r}: give N=TEXT, N a figure from 1 to {len(figures)}")
+            changes[figures[int(number) - 1]] = {"alt": text}
+        pdf.set_tags(args.output, changes, language=args.language)
+        print(args.output)
+        return
     if args.json:
         _print_json([_tag_record(root) for root in roots])
         return
     if not roots:
         print("No tags.")
         return
-    # Iterative, so a deep tree can't overflow Python's stack.
-    pending = [(root, 0) for root in reversed(roots)]
-    while pending:
-        tag, depth = pending.pop()
+    figures = 0
+    for tag, depth in _walk_tags(roots):
         name = tag.kind if tag.kind == tag.tag else f"{tag.kind} ({tag.tag})"
+        if tag.kind == "Figure":
+            # Numbered, for --alt.
+            figures += 1
+            name += f" #{figures}"
         # Text only on the leaves: a parent's is its children's.
         line = "" if tag.children else " ".join(tag.text.split())
         if len(line) > 60:
@@ -196,7 +221,6 @@ def _tags(args: argparse.Namespace) -> None:
         if tag.alt is not None:
             line = f"[alt: {tag.alt}] {line}".rstrip()
         print(f"{'  ' * depth}{_printable(name)}\t{_printable(line)}".rstrip())
-        pending.extend((child, depth + 1) for child in reversed(tag.children))
 
 
 def _signatures(args: argparse.Namespace) -> None:
@@ -824,6 +848,9 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("--json", action="store_true")
     sub = command("tags", "print the tags (structure tree), indented, with each element's text", _tags)
     sub.add_argument("--json", action="store_true", help="the whole tree as JSON")
+    sub.add_argument("--alt", action="append", metavar="N=TEXT", help="the description of figure N (#N in the tree)")
+    sub.add_argument("--language", metavar="LANG", help="the language of the document, such as es-CO")
+    sub.add_argument("-o", "--output", help="where to save the PDF with the tags changed")
     sub = command("signatures", "list the digital signatures, without verifying them", _signatures)
     sub.add_argument("--json", action="store_true", help="everything read, as JSON")
     sub = command("verify", "check the digital signatures", _verify)

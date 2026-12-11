@@ -53,8 +53,9 @@ mod ozaru {
         ImageOptions, ImageReport, ImagesToPdf, LineCap, LineJoin, LinkTarget, MarkupKind,
         NewAnnotation, NewAttachment, NewButton, NewField, NewFieldKind, Orientation, PageLabel,
         PageSize, RANDOM_BYTES, RedactArea, RedactOptions, SanitizeOptions, SaveOptions, SignError,
-        SignatureOptions, TimestampOptions, add_validation_data as store_validation_data,
-        fill_field, images_to_pdf as engine_images_to_pdf, sign_document_stamped, text_width,
+        SignatureOptions, TagChanges, TimestampOptions,
+        add_validation_data as store_validation_data, fill_field,
+        images_to_pdf as engine_images_to_pdf, sign_document_stamped, text_width,
         timestamp_document,
     };
     use ozaru_engine::xref::Resolver;
@@ -2526,6 +2527,9 @@ def saslprep(text):
         /// The elements inside it, in reading order.
         #[pyo3(get)]
         children: Vec<Py<Tag>>,
+        // Its object, to edit it with `set_tags`; `None` if it is written
+        // inside its parent.
+        id: Option<ozaru_engine::syntax::ObjectId>,
     }
 
     #[pymethods]
@@ -2536,6 +2540,24 @@ def saslprep(text):
                 text.push_str("...");
             }
             format!("Tag(kind={:?}, text={:?})", self.kind, text)
+        }
+
+        // Equal tags are the same element of the same file, as far as can be
+        // told: a key of `set_tags`.
+        fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+            other.cast::<Tag>().is_ok_and(|other| {
+                let other = other.get();
+                self.id.is_some() && self.id == other.id && self.tag == other.tag
+            })
+        }
+
+        fn __hash__(&self) -> u64 {
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            std::hash::Hash::hash(
+                &(self.id.map(|id| (id.number, id.generation)), &self.tag),
+                &mut hasher,
+            );
+            std::hash::Hasher::finish(&hasher)
         }
     }
 
@@ -2607,6 +2629,7 @@ def saslprep(text):
                 pages: found.pages.into_iter().map(|page| page + 1).collect(),
                 text: found.text,
                 children,
+                id: element.id,
             },
         )
     }
@@ -2637,6 +2660,114 @@ def saslprep(text):
             .unwrap_or_else(|_| Err(damaged()))
         })??;
         found.into_iter().map(|root| to_tag(py, root)).collect()
+    }
+
+    // The changes `value` asks for an element: a dictionary of `alt`,
+    // `title`, `language`, `actual_text` and `expansion`, each a text or
+    // `None` to remove it.
+    fn tag_changes(value: &Bound<'_, PyAny>) -> PyResult<TagChanges> {
+        let entries = value.cast::<PyDict>().map_err(|_| {
+            pyo3::exceptions::PyTypeError::new_err(
+                "The changes of a tag are a dict, such as {\"alt\": \"A chart\"}",
+            )
+        })?;
+        let mut changes = TagChanges::default();
+        for (key, text) in entries.iter() {
+            let key: String = key.extract()?;
+            let text: Option<String> = text.extract()?;
+            let slot = match key.as_str() {
+                "alt" => &mut changes.alt,
+                "title" => &mut changes.title,
+                "language" => &mut changes.language,
+                "actual_text" => &mut changes.actual_text,
+                "expansion" => &mut changes.expansion,
+                _ => {
+                    return Err(PyValueError::new_err(format!(
+                        "A tag has no {key:?} to change: use alt, title, language, actual_text \
+                         or expansion"
+                    )));
+                }
+            };
+            *slot = Some(text);
+        }
+        Ok(changes)
+    }
+
+    /// Change the tags of the PDF (its structure tree) and save the result to
+    /// `output`. `changes` gives, for tags read with `ozaru.tags` from this
+    /// PDF, their new `alt`, `title`, `language`, `actual_text` or
+    /// `expansion`; `None` removes one. `language` sets the language of the
+    /// whole document. With `incremental`, the change is added at the end of
+    /// the file, which keeps its signatures.
+    #[pyfunction]
+    #[pyo3(signature = (path, output, changes = None, *, language = None, password = None, incremental = false))]
+    #[allow(clippy::too_many_arguments)]
+    fn set_tags(
+        py: Python<'_>,
+        path: Source,
+        output: PathBuf,
+        changes: Option<&Bound<'_, PyAny>>,
+        language: Option<String>,
+        password: Option<String>,
+        incremental: bool,
+    ) -> PyResult<()> {
+        let mut edits = Vec::new();
+        if let Some(changes) = changes {
+            let pairs: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)> = match changes.cast::<PyDict>() {
+                Ok(dict) => dict.iter().collect(),
+                Err(_) => changes.extract()?,
+            };
+            for (tag, change) in pairs {
+                let tag = tag.cast::<Tag>().map_err(|_| {
+                    pyo3::exceptions::PyTypeError::new_err(
+                        "The keys of changes are tags read with ozaru.tags",
+                    )
+                })?;
+                let tag = tag.get();
+                let Some(id) = tag.id else {
+                    return Err(PyValueError::new_err(format!(
+                        "The {} tag is written inside the one above it, and can't be changed yet",
+                        tag.kind
+                    )));
+                };
+                edits.push((id, tag.tag.clone(), tag_changes(&change)?));
+            }
+        }
+        let password = password_candidates(py, password)?;
+        work(py, || {
+            let data = path.load()?;
+            let saved = in_new_thread(move || {
+                let mut document = unlocked_document(&data, password.as_deref())?;
+                let mut editor = Editor::new(&mut document).map_err(save_error)?;
+                for (id, tag, changes) in &edits {
+                    // The element must still be the one read.
+                    let same = editor.object(*id).ok().is_some_and(|object| {
+                        object
+                            .as_dictionary()
+                            .and_then(|element| element.get("S"))
+                            .and_then(|kind| kind.as_name())
+                            .is_some_and(|kind| kind.as_bytes() == tag.as_bytes())
+                    });
+                    if !same {
+                        return Err(PyValueError::new_err(format!(
+                            "The {tag} tag isn't one of this PDF: read the tags from the same file"
+                        )));
+                    }
+                    editor.set_tag(*id, changes).map_err(save_error)?;
+                }
+                if let Some(language) = &language {
+                    editor.set_language(Some(language)).map_err(save_error)?;
+                }
+                if incremental {
+                    editor.save_incremental()
+                } else {
+                    editor.save()
+                }
+                .map_err(save_error)
+            })
+            .unwrap_or_else(|_| Err(damaged()))?;
+            write_file(&output, &saved)
+        })?
     }
 
     /// Turn pages of the PDF clockwise and save the result to another file.
@@ -8130,6 +8261,28 @@ def saslprep(text):
         #[getter]
         fn tags(&self, py: Python<'_>) -> PyResult<Vec<Py<Tag>>> {
             tags(py, self.source(), self.password.clone())
+        }
+
+        /// Change the tags and save the result to `output`: see
+        /// `ozaru.set_tags`.
+        #[pyo3(signature = (output, changes = None, *, language = None, incremental = false))]
+        fn set_tags(
+            &self,
+            py: Python<'_>,
+            output: PathBuf,
+            changes: Option<&Bound<'_, PyAny>>,
+            language: Option<String>,
+            incremental: bool,
+        ) -> PyResult<()> {
+            set_tags(
+                py,
+                self.source(),
+                output,
+                changes,
+                language,
+                self.password.clone(),
+                incremental,
+            )
         }
 
         /// Show and hide layers and save the result to `output`: see

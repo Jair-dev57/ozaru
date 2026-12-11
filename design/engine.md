@@ -463,7 +463,7 @@ the numbers follow the rule of the last digit up to 5:
    key files, RSA and ECDSA signing, CMS, incremental signature fields, PAdES and certification, checked by pyHanko,
    OpenSSL and Poppler; then time stamps, validation data, revocation and the review of the block, 0.15.5, done).
 7. **Standards and structure** (0.16.x): optional content (layers: 0.16.0, done), reading the structure tree and
-   tags (0.16.1, done), editing them (0.16.2), PDF/A checks (0.16.3), PDF/UA checks (0.16.4), and converting to PDF/A
+   tags (0.16.1, done), editing them (0.16.2, done), PDF/A checks (0.16.3), PDF/UA checks (0.16.4), and converting to PDF/A
    with the review of the block (0.16.5).
 8. **Extraction parity** (0.17.x), what PyMuPDF gives that ozaru doesn't: the vector graphics of a page
    (`get_drawings`), the text as structured data (dict, JSON, HTML, XML) with the characters, quads and the text
@@ -667,6 +667,29 @@ element's pieces in the tree's order: its `/ActualText` if it has one, blocks (h
 captions...) on lines of their own, the cells of a row with tabs, and the rest with spaces. Poppler's
 `pdfinfo -struct-text` gives the same tree and texts on the test file, except that it doesn't apply an
 `/ActualText` of the content, which ozaru does as for page text.
+
+### Editing and keeping tags (0.16.2)
+
+`Editor::set_tag` changes `/T`, `/Lang`, `/Alt`, `/ActualText` and `/E` of an element that is an object of its
+own, and `set_language` the catalog's `/Lang`. Python finds the element by the object the `Tag` was read from,
+and refuses it if that object isn't an element with the same `/S` in the file it edits.
+
+Page operations no longer drop the tree. Whenever pages are left out or put in (`select_pages`, `import_pages`,
+`insert_pages`, `replace_pages`), `keep_tags` walks the tree once: an element whose kids are all on pages left out
+goes, and so does one with no kids whose own `/Pg` went; the rest stays as it was. The parent tree is then made
+again from what stays, as one flat `/Nums`: a key for each page with tagged content in page order, then for each
+form named by an MCR's `/Stm` and each object of an OBJR, written as `/StructParents` or `/StructParent` on
+them; annotations of kept pages that no element has lose theirs. `ParentTreeNextKey` follows, and `/IDTree` is
+made again from the `/ID` of the elements kept. Past 200,000 elements or 100 levels the tree is left as it is.
+
+Importing pages grafts the other document's tree: its elements with content on the imported pages are copied as
+new objects (their `/P` set, `/Ref` dropped, every other reference copied as the page's are) and go into the
+editor's single top element if it has one (the other's own `Document` opened, so the file keeps one), else
+next to its top elements, before the first kid whose content starts on or after the place of the new pages. The
+other's `/Lang` goes on the grafted elements if it isn't the editor's; its role map and class map fill the names
+the editor's lacks. `MarkInfo` stays the editor's: a tagged file joined to an untagged one is tagged only in
+part. Poppler's `pdfinfo -struct-text` reads every result without warnings, and on a 12,800-element LibreOffice
+file each page saved alone keeps exactly its elements.
 
 ### Review of block 6 (0.15.0 to 0.15.5)
 

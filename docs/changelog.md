@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.16.2
+
+- New `ozaru.set_tags`, `Document.set_tags` and `ozaru tags --alt N=TEXT --language LANG -o OUT`: change the
+  alternate description, title, language, actual text and expansion of tags, and the language of the document,
+  also as an incremental update.
+- **Changed:** `extract_pages`, `split`, `merge`, `insert_pages` and `replace_pages` keep the tags of tagged PDFs:
+  the elements of the pages that stay, those of the pages put in (in their place, inside the first document's
+  `Document`), and a parent tree made again, so each piece of content still leads to its element.
+- `ozaru tags` numbers figures (`Figure #1`), for `--alt`.
+- **Fixed:** saving linearized (`compress(linearize=True)`) a damaged file whose page points at something other than
+  the page tree as its parent no longer writes that object's entries in the page.
+
 ## 0.16.1
 
 - New `ozaru.tags`, `Document.tags` and `ozaru tags`: the tags of a PDF (its structure tree), each element with

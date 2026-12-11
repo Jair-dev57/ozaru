@@ -907,9 +907,9 @@ ozaru.extract_pages(path: PdfSource, output: str | os.PathLike[str], pages: Sequ
 Saves the pages numbered in `pages`, in that order, to `output`. See
 [Extract and split pages](../tutorial/split-pages.md). Pages can be repeated.
 Only what those pages use is saved, with the document information. The
-bookmarks, forms, named destinations, page labels and structure tags of the
-document are left out. The new file has no password. `output` can be `path`
-itself.
+bookmarks, forms, named destinations and page labels of the document are left
+out; its tags are kept, with the elements of those pages. The new file has no
+password. `output` can be `path` itself.
 
 **Parameters**
 
@@ -993,9 +993,9 @@ ozaru.merge(paths: Sequence[PdfSource], output: str | os.PathLike[str], *, passw
 Joins the PDFs of `paths`, in that order, into `output`. See
 [Merge PDFs](../tutorial/merge-pdfs.md). What the pages of a PDF share is
 saved once, and the document information comes from the first PDF. The
-bookmarks, forms, named destinations, page labels and structure tags of the
-documents are left out. The new file has no password. `output` can be one of
-`paths`.
+bookmarks, forms, named destinations and page labels of the documents are left
+out; their tags are joined, in order, in the first one's. The new file has no
+password. `output` can be one of `paths`.
 
 **Parameters**
 
@@ -1039,7 +1039,8 @@ page `to` (the end by default), in the order given, keeping the order of the oth
 
 Bookmarks, forms and destinations stay right when pages are inserted or moved, and are removed when
 pages are replaced (they could point at the pages that go); page labels are removed when pages come
-before others. An `IndexError` names a page or place that doesn't exist, a `PasswordError` a locked
+before others. Tags follow the pages: those of pages put in come with them, in their place, and those
+of pages that go are removed. An `IndexError` names a page or place that doesn't exist, a `PasswordError` a locked
 file whose password wasn't given. `Document` has the same three methods, without `path`.
 
 ## `open`, `Document` and `Page`
@@ -1217,6 +1218,22 @@ Returns the PDF's tags (its structure tree): the top elements, each with the one
 kind after the role map), `tag` (the PDF's own name), `title`, `alt`, `language`, `actual_text`,
 `expansion`, `pages` (counted from 1), `text` (read in the tags' order) and `children`. Also
 `Document.tags`. See [Tags](../tutorial/tags.md).
+
+## `set_tags`
+
+```python
+ozaru.set_tags(path: PdfSource, output, changes=None, *, language: str | None = None,
+               password: str | None = None, incremental: bool = False) -> None
+```
+
+Changes tags read with `tags` from the same PDF and saves the result to `output`. `changes` is a
+dict from each `Tag` to what changes, or a list of `(tag, what)` pairs; what changes is a dict of
+`alt`, `title`, `language`, `actual_text` and `expansion`, each a text or `None` to remove it. `language` sets the language of the whole
+document. With `incremental=True`, the change is added at the end of the file, which keeps its
+signatures. Also `Document.set_tags(output, ...)`.
+
+**Raises** `ValueError` for a key that isn't one of those, a tag read from another PDF, or a tag
+written inside its parent rather than as an object of its own; `TypeError` if a key isn't a `Tag`.
 
 ## `extract_spans`
 

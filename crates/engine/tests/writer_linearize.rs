@@ -375,3 +375,31 @@ fn off_by_default() {
     assert!(!report.linearized);
     assert!(find(&out, b"/Linearized", 0).is_none());
 }
+
+#[test]
+fn a_damaged_parent_gives_nothing_to_its_page() {
+    // The page's /Parent points at a font, not at the page tree: readers
+    // don't inherit from it, and the linearized file mustn't write its
+    // entries in the page (found by fuzzing).
+    let data = file_with(&[
+        (1, "<< /Type /Catalog /Pages 2 0 R >>".to_string()),
+        (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string()),
+        (
+            3,
+            "<< /Type /Page /Parent 4 0 R /MediaBox [0 0 200 200] /Resources << >> >>".to_string(),
+        ),
+        (
+            4,
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /CropBox /Type1 >>".to_string(),
+        ),
+    ]);
+    let (saved, report) = linearized(&data);
+    assert!(report.linearized);
+    let document = Document::open(&saved).unwrap();
+    assert_eq!(document.page_count(), 1);
+    assert!(
+        document.diagnostics().is_empty(),
+        "{:?}",
+        document.diagnostics()
+    );
+}
