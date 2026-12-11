@@ -27,6 +27,7 @@ from ._compare import Comparison, FieldChange, InfoChange, PageComparison, TextC
 from ._sanitize import SanitizeReport, sanitize
 from ._compress import CompressReport, compress
 from ._validate import ValidationIssue, ValidationReport, validate
+from ._conformance import ConformanceFailure, ConformanceReport, check_pdfa
 from ._redact import Redaction, RedactionReport, redact, redact_text
 from ._draw import Ellipse, Line, Picture, Polygon, Rect, Text
 from ._fetch import fetch

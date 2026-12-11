@@ -491,7 +491,7 @@ impl Interpreter {
 
 // The data of the page's content streams, joined by a line feed, and where
 // each one starts in it and in the file.
-fn page_contents(
+pub(crate) fn page_contents(
     resolver: &mut Resolver<'_>,
     page: &Page,
     diagnostics: &mut Diagnostics,

@@ -463,7 +463,7 @@ the numbers follow the rule of the last digit up to 5:
    key files, RSA and ECDSA signing, CMS, incremental signature fields, PAdES and certification, checked by pyHanko,
    OpenSSL and Poppler; then time stamps, validation data, revocation and the review of the block, 0.15.5, done).
 7. **Standards and structure** (0.16.x): optional content (layers: 0.16.0, done), reading the structure tree and
-   tags (0.16.1, done), editing them (0.16.2, done), PDF/A checks (0.16.3), PDF/UA checks (0.16.4), and converting to PDF/A
+   tags (0.16.1, done), editing them (0.16.2, done), PDF/A checks (0.16.3, done), PDF/UA checks (0.16.4), and converting to PDF/A
    with the review of the block (0.16.5).
 8. **Extraction parity** (0.17.x), what PyMuPDF gives that ozaru doesn't: the vector graphics of a page
    (`get_drawings`), the text as structured data (dict, JSON, HTML, XML) with the characters, quads and the text
@@ -691,6 +691,46 @@ the editor's lacks. `MarkInfo` stays the editor's: a tagged file joined to an un
 part. Poppler's `pdfinfo -struct-text` reads every result without warnings, and on a 12,800-element LibreOffice
 file each page saved alone keeps exactly its elements.
 
+### PDF/A checks (0.16.3)
+
+`standards::check_pdfa` checks parts 1, 2 and 3 at levels b, u and a; the level is the one asked for, else the
+one the XMP's `pdfaid` claims, else 2b. It reads the file in four passes. The file: header and binary comment,
+`/ID`, no `/Encrypt`, nothing after the last `%%EOF`. Every object in the cross-reference data: the limits of the
+part (32-bit integers, reals, strings of 65,535 bytes in part 1 and 32,767 after, names of 127, arrays and
+dictionaries in part 1, 8,388,607 objects), streams (no `/F`, LZW or Crypt, JPEG 2000 only from part 2, a
+`/Length` equal to the data the parser found), `/AA` anywhere, actions (a dictionary whose `/S` is an action type
+and isn't a structure element, or one written inside `/A`, `/OpenAction` or `/Next`) and file specifications
+with `/EF`. Each page as drawn: the content is parsed (not interpreted) and each resource it names is followed,
+once each, into forms, tiling patterns, Type 3 glyphs, soft-mask groups and annotation appearances, with the
+`q` depth, undefined operators (even inside `BX`/`EX`), colour spaces down to their bases and alternates, ICC profile
+headers, graphics states, images and inline images, and the fonts that show text (not in mode 3, invisible).
+Only fonts that draw are checked, as only colours that are used. Whether the fill and stroke colours were set is
+kept through `q`/`Q`: painting with one never set paints in DeviceGray. A form starts with its caller's colours,
+so it is read once for each way of being called (set or not). A page or form that looks up a resource without a
+`/Resources` of its own fails (part 2 on), and a page with transparency (a graphics state with a soft mask, alpha
+or blend mode, an image with a soft mask, a transparency group) needs `/Group /CS` when there is no output
+intent; what is transparent is remembered, so a state shared by pages counts on each. The layout of the file is
+read too: each object's `N G obj` and `endobj` on lines of their own (the `endobj` positions found once), and
+`stream` and `endstream` around the data. Device colours are kept by kind with the first page, and judged at the
+end against the PDF/A output intent's profile colour space, unless a `Default` colour space of the resources
+replaces them. Then the catalog, the metadata and, at level a, the tags.
+
+Level u looks at the codes each simple font without `/ToUnicode` shows (collected from the strings of `Tj`, `TJ`,
+`'` and `"` after `Tf`) and asks the engine's font for their text, as extraction does, so a Type 1 font with a
+built-in encoding of standard glyph names passes. Composite fonts need `/ToUnicode` or an Adobe CJK collection.
+
+Failures are kept once per rule and message, with a count and the first page and object. The rules have names
+of ozaru's own, and each gives the clause of ISO 19005 it comes from (part 1 numbers them otherwise than parts 2
+and 3, which share theirs), taken from veraPDF's profiles. Compared with veraPDF 1.30.4 on 93 files (Ghostscript's
+PDF/A-1b, 2b and 3b files made from the test files and the PDFs in `/usr/share/doc`, the originals, the test
+corpus and the files of `tests/corpus/pdfa.py`), the verdict is the same on every one, and so are the clauses
+broken, but for 6.2.11.5 (a font's `/Widths` against its program, not checked) and fonts veraPDF can't read
+(Type 1 programs compressed with LZW, which it calls not embedded). The comparison found what was missing at
+first: the object and stream layout, undefined operators inside `BX`/`EX`, the implicit DeviceGray, `/Resources`
+of their own, the blending colour space, `/F` and `/UF`, fonts written in place rather than as objects, and fonts
+set but never used, which veraPDF doesn't ask to be embedded. `info-xmp` is part 1 only, as in veraPDF. Checking is
+fast: 64 ms on a 3 MB file of 12,800 tags.
+
 ### Review of block 6 (0.15.0 to 0.15.5)
 
 Block 6, security, checked against its aim: protect, read, verify and make signatures and protected files with the
@@ -747,7 +787,7 @@ Known gaps, for later:
   only by fuzzing.
 - **Linearized files** have no object streams, encrypted files aren't linearized, and `validate` reads only the
   linearization dictionary, not the hint tables.
-- **`validate`** doesn't check PDF/A or PDF/UA (block 7) or signatures (block 6).
+- **`validate`** doesn't check PDF/A or PDF/UA (block 7) or signatures (block 6); `check_pdfa` (0.16.3) checks PDF/A.
 
 ### Review of block 4 (0.13.0 to 0.13.5)
 

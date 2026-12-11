@@ -12,6 +12,7 @@ mod open;
 mod pages;
 mod resources;
 mod tags;
+pub(crate) use tags::STANDARD as TAG_TYPES;
 mod text;
 mod xmp;
 

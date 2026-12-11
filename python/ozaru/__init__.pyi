@@ -621,6 +621,42 @@ class ValidationReport:
     def warnings(self) -> tuple[ValidationIssue, ...]: ...
     def summary(self) -> str: ...
 
+@dataclass(frozen=True)
+class ConformanceFailure:
+    """A rule of the standard that the PDF breaks."""
+
+    rule: str
+    """The rule's name, such as `font-not-embedded`."""
+    message: str
+    count: int = 1
+    page: int | None = None
+    """The first page where it breaks it, from 1."""
+    object: int | None = None
+    clause: str = ""
+    """The clause of the standard, such as `6.2.11.4.1`."""
+
+@dataclass(frozen=True)
+class ConformanceReport:
+    """What checking a PDF against a standard found."""
+
+    standard: str
+    """The standard checked, such as `"PDF/A-2b"`."""
+    claimed: str | None
+    """The standard the PDF says it meets."""
+    failures: tuple[ConformanceFailure, ...] = ()
+    truncated: bool = False
+    @property
+    def compliant(self) -> bool: ...
+    def summary(self) -> str: ...
+
+PdfaLevel = Literal["1a", "1b", "2a", "2b", "2u", "3a", "3b", "3u"]
+
+def check_pdfa(
+    path: PdfSource, level: PdfaLevel | str | None = None, *, password: str | None = None
+) -> ConformanceReport:
+    """Check the PDF against a level of PDF/A; without one, the level it claims,
+    or else PDF/A-2b."""
+
 def validate(path: PdfSource, *, password: str | None = None) -> ValidationReport:
     """Read all of the PDF as a reader would and report what is wrong with it."""
 

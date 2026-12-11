@@ -542,6 +542,21 @@ def _validate(args: argparse.Namespace) -> None:
         raise SystemExit(1)
 
 
+def _pdfa(args: argparse.Namespace) -> None:
+    from ._conformance import check_pdfa
+
+    report = check_pdfa(_source(args.file), args.level, password=args.password)
+    if args.json:
+        import dataclasses
+
+        _print_json({**dataclasses.asdict(report), "compliant": report.compliant})
+    else:
+        print(report.summary())
+    # 1 if it doesn't comply, as a check in a script expects.
+    if not report.compliant:
+        raise SystemExit(1)
+
+
 def _add_note(args: argparse.Namespace) -> None:
     pdf = _native.open(_source(args.file), password=args.password)
     pdf.annotate(args.output, [Note(args.page, args.x, args.y, args.text, author=args.author, open=args.open)])
@@ -1001,6 +1016,9 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("--jpeg-quality", type=int, help="compress photographs as JPEG at this quality, 1 to 100 (loses detail)")
     sub.add_argument("--keep-layout", action="store_true", help="write the objects as the original did (no object streams if it had none)")
     sub = command("validate", "read all of a PDF and report what is wrong with it", _validate)
+    sub.add_argument("--json", action="store_true", help="print the report as JSON")
+    sub = command("pdfa", "check a PDF against PDF/A, for files kept for the long term", _pdfa)
+    sub.add_argument("--level", help="1a, 1b, 2a, 2b, 2u, 3a, 3b or 3u (default: the one the PDF claims, or 2b)")
     sub.add_argument("--json", action="store_true", help="print the report as JSON")
     sub = command("add-note", "put a sticky note on a page, its top left corner at a position", _add_note)
     sub.add_argument("page", type=int, help="page number, from 1")

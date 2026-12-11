@@ -7237,6 +7237,58 @@ def saslprep(text):
         Ok(*counts)
     }
 
+    /// Check the PDF against a level of PDF/A (the Python function
+    /// `ozaru.check_pdfa` calls this). Returns the standard checked, the one
+    /// the file claims, whether the report was cut, and the failures: rule,
+    /// message, count, page (from 1) and object.
+    #[pyfunction]
+    #[pyo3(name = "_check_pdfa", signature = (path, level = None, password = None))]
+    #[allow(clippy::type_complexity)]
+    fn check_pdfa_file(
+        py: Python<'_>,
+        path: Source,
+        level: Option<String>,
+        password: Option<String>,
+    ) -> PyResult<(
+        String,
+        Option<String>,
+        bool,
+        Vec<(String, String, usize, Option<usize>, Option<u32>, String)>,
+    )> {
+        let level = match level {
+            None => None,
+            Some(text) => Some(ozaru_engine::standards::PdfaLevel::parse(&text).ok_or_else(|| {
+                PyValueError::new_err(format!(
+                    "{text:?} isn't a level of PDF/A ozaru checks: use 1a, 1b, 2a, 2b, 2u, 3a, 3b or 3u"
+                ))
+            })?),
+        };
+        let password = password_candidates(py, password)?;
+        work(py, || {
+            let data = path.load()?;
+            in_new_thread(move || {
+                let mut document = unlocked_document(&data, password.as_deref())?;
+                let report = ozaru_engine::standards::check_pdfa(&mut document, level);
+                let failures = report
+                    .failures
+                    .into_iter()
+                    .map(|failure| {
+                        (
+                            failure.rule.to_string(),
+                            failure.message,
+                            failure.count,
+                            failure.page.map(|page| page + 1),
+                            failure.object.map(|id| id.number),
+                            failure.clause.to_string(),
+                        )
+                    })
+                    .collect();
+                Ok((report.standard, report.claimed, report.truncated, failures))
+            })
+            .unwrap_or_else(|_| Err(damaged()))
+        })?
+    }
+
     /// Check the integrity of the PDF (the Python function `ozaru.validate`
     /// calls this). Returns its version, pages, objects, whether it is encrypted
     /// and linearized, and the problems found: severity, code, message, page
