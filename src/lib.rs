@@ -7303,6 +7303,50 @@ def saslprep(text):
         })?
     }
 
+    /// Convert the PDF to a level of PDF/A and save it to `output` (the Python
+    /// function `ozaru.convert_to_pdfa` calls this). Returns what was changed,
+    /// by kind, and the check of the file written, as `_check_pdfa` gives it.
+    #[pyfunction]
+    #[pyo3(name = "_convert_to_pdfa", signature = (path, output, level, password = None))]
+    #[allow(clippy::type_complexity)]
+    fn convert_to_pdfa_file(
+        py: Python<'_>,
+        path: Source,
+        output: PathBuf,
+        level: String,
+        password: Option<String>,
+    ) -> PyResult<(
+        Vec<(String, usize)>,
+        (
+            String,
+            Option<String>,
+            bool,
+            Vec<(String, String, usize, Option<usize>, Option<u32>, String)>,
+        ),
+    )> {
+        let level = ozaru_engine::standards::PdfaLevel::parse(&level).ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "{level:?} isn't a level of PDF/A ozaru converts to: use 1a, 1b, 2a, 2b, 2u, 3a, 3b or 3u"
+            ))
+        })?;
+        let password = password_candidates(py, password)?;
+        work(py, || {
+            let data = path.load()?;
+            let conversion = in_new_thread(move || {
+                let mut document = unlocked_document(&data, password.as_deref())?;
+                ozaru_engine::standards::convert_to_pdfa(&mut document, level).map_err(save_error)
+            })
+            .unwrap_or_else(|_| Err(damaged()))?;
+            write_file(&output, &conversion.data)?;
+            let changes = conversion
+                .changes
+                .into_iter()
+                .map(|(name, count)| (name.to_string(), count))
+                .collect();
+            Ok((changes, conformance_tuple(conversion.report)))
+        })?
+    }
+
     /// Check the PDF against PDF/UA-1 (the Python function `ozaru.check_pdfua`
     /// calls this). Returns what `_check_pdfa` does.
     #[pyfunction]

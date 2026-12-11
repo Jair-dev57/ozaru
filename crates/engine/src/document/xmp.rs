@@ -123,13 +123,33 @@ pub fn read_xmp(resolver: &mut Resolver<'_>, catalog: &Dictionary) -> Option<Xmp
     if data.len() > MAX_LENGTH {
         return None;
     }
-    let text = match data.as_slice() {
+    Xmp::parse(&decode(&data))
+}
+
+// The text of an XMP packet in UTF-8, 16 or 32, told by its byte order mark
+// or else by how its first `<` is written (XML 1.0, Appendix F).
+fn decode(data: &[u8]) -> String {
+    match data {
+        [0x00, 0x00, 0xFE, 0xFF, rest @ ..] => utf32(rest, u32::from_be_bytes),
+        [0xFF, 0xFE, 0x00, 0x00, rest @ ..] => utf32(rest, u32::from_le_bytes),
         [0xFE, 0xFF, rest @ ..] => utf16(rest, u16::from_be_bytes),
         [0xFF, 0xFE, rest @ ..] => utf16(rest, u16::from_le_bytes),
         [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
-        _ => String::from_utf8_lossy(&data).into_owned(),
-    };
-    Xmp::parse(&text)
+        [0x00, 0x00, 0x00, b'<', ..] => utf32(data, u32::from_be_bytes),
+        [b'<', 0x00, 0x00, 0x00, ..] => utf32(data, u32::from_le_bytes),
+        [0x00, b'<', ..] => utf16(data, u16::from_be_bytes),
+        [b'<', 0x00, ..] => utf16(data, u16::from_le_bytes),
+        _ => String::from_utf8_lossy(data).into_owned(),
+    }
+}
+
+fn utf32(bytes: &[u8], unit: fn([u8; 4]) -> u32) -> String {
+    bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|quad| char::from_u32(unit(*quad)).unwrap_or('\u{FFFD}'))
+        .collect()
 }
 
 fn utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> String {

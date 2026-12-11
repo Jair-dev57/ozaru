@@ -1600,6 +1600,24 @@ number), the last two `None` when not known, and `clause` (the clause of ISO 190
 `"6.2.11.4.1"`). `ValueError` for a level that isn't one of those or a file that can't
 be opened; `PasswordError` if it is protected and `password` isn't right.
 
+## Converting to PDF/A
+
+```python
+ozaru.convert_to_pdfa(path: PdfSource, output, level: str = "2b", *, password=None) -> PdfaConversion
+```
+
+Converts the PDF to a level of PDF/A (the levels of `check_pdfa`, `"2b"` by default) and saves it to `output`; the
+original isn't changed and the pages look the same. See [Convert to PDF/A](../tutorial/pdfa.md#convert-to-pdfa) for
+what it does.
+
+`PdfaConversion` has `standard` (such as `"PDF/A-2b"`), `changes` (a `dict` of what was changed, by kind, and how
+many times: `metadata`, `output-intent`, `fonts-embedded`, `fonts`, `scripts`, `actions`, `additional-actions`,
+`annotations-removed`, `annotations`, `attachments`, `attachments-described`, `lzw`, `graphics-states`, `images`,
+`forms`, `layers`, `interactive-form`, `signatures`, `catalog`, `resources`, `information`, `marked`), `report`
+(the `ConformanceReport` of the file written: what the conversion couldn't fix), `compliant` and `summary()`.
+`ValueError` for a level that isn't one of those or a file that can't be opened; `PasswordError` if it is protected
+and `password` isn't right.
+
 ## Checking PDF/UA
 
 ```python

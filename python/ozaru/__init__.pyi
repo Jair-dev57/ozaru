@@ -661,6 +661,30 @@ def check_pdfua(path: PdfSource, *, password: str | None = None) -> ConformanceR
     """Check the PDF against PDF/UA-1: tagged, all content in the tags or an
     artifact, described, its language known, fonts embedded."""
 
+@dataclass(frozen=True)
+class PdfaConversion:
+    """What converting a PDF to PDF/A did, and the check of the file written."""
+
+    standard: str
+    """The level converted to, such as `"PDF/A-2b"`."""
+    changes: dict[str, int]
+    """What was changed, by kind, and how many times."""
+    report: ConformanceReport
+    """The check of the file written: what the conversion couldn't fix."""
+    @property
+    def compliant(self) -> bool: ...
+    def summary(self) -> str: ...
+
+def convert_to_pdfa(
+    path: PdfSource,
+    output: str | PathLike[str],
+    level: PdfaLevel | str = "2b",
+    *,
+    password: str | None = None,
+) -> PdfaConversion:
+    """Convert the PDF to a level of PDF/A and save it to `output`: the pages look
+    the same; what PDF/A forbids is taken out, fonts embedded, metadata written."""
+
 def validate(path: PdfSource, *, password: str | None = None) -> ValidationReport:
     """Read all of the PDF as a reader would and report what is wrong with it."""
 

@@ -557,6 +557,22 @@ def _pdfua(args: argparse.Namespace) -> None:
     _print_conformance(check_pdfua(_source(args.file), password=args.password), args.json)
 
 
+def _to_pdfa(args: argparse.Namespace) -> None:
+    from ._conformance import convert_to_pdfa
+
+    conversion = convert_to_pdfa(_source(args.file), args.output, args.level, password=args.password)
+    if args.json:
+        import dataclasses
+
+        _print_json({**dataclasses.asdict(conversion), "compliant": conversion.compliant})
+    else:
+        print(args.output)
+        print(conversion.summary())
+    # 1 if what was written still doesn't comply.
+    if not conversion.compliant:
+        raise SystemExit(1)
+
+
 def _print_conformance(report: ConformanceReport, as_json: bool) -> None:
     if as_json:
         import dataclasses
@@ -1034,6 +1050,10 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("--json", action="store_true", help="print the report as JSON")
     sub = command("pdfua", "check a PDF against PDF/UA-1, for files everyone can read, with a screen reader too", _pdfua)
     sub.add_argument("--json", action="store_true", help="print the report as JSON")
+    sub = command("to-pdfa", "convert a PDF to PDF/A, for files kept for the long term", _to_pdfa)
+    sub.add_argument("-o", "--output", required=True)
+    sub.add_argument("--level", default="2b", help="1a, 1b, 2a, 2b, 2u, 3a, 3b or 3u (default: 2b)")
+    sub.add_argument("--json", action="store_true", help="print what was done and the check as JSON")
     sub = command("add-note", "put a sticky note on a page, its top left corner at a position", _add_note)
     sub.add_argument("page", type=int, help="page number, from 1")
     sub.add_argument("x", type=float)

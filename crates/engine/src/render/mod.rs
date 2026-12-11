@@ -5,6 +5,7 @@
 mod blend;
 mod canvas;
 mod glyphs;
+pub(crate) use glyphs::standard_program;
 mod image;
 mod mesh;
 mod page;

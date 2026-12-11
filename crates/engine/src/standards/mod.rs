@@ -7,11 +7,13 @@
 //! `font-not-embedded`, and each says the clause of the standard it comes
 //! from, such as 6.2.11.4.1.
 
+mod convert;
 mod pdfa;
 mod pdfua;
 
 use std::collections::HashMap;
 
+pub use convert::{PdfaConversion, convert_to_pdfa};
 pub use pdfa::{PdfaLevel, check_pdfa};
 pub use pdfua::check_pdfua;
 
