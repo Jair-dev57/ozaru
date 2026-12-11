@@ -27,6 +27,7 @@ Run it on the [sample report](assets/report.pdf){ download } and you get:
 
 - **One line per task.** Pass a path and get the result. There are no objects to manage.
 - **Reads, draws, edits and protects.** Text, words, images, annotations and forms, pages as images; rotate, split, merge, draw text (with fonts of your own), images and shapes, watermarks, annotate, redact for good, create, fill and flatten forms, and encrypt.
+- **Checks and converts to the standards.** Validate a PDF, check it against PDF/A and PDF/UA, and convert it to PDF/A for archiving, with the fonts embedded and what PDF/A forbids taken out.
 - **Easy to install.** `uv add ozaru`: prebuilt wheels mean you don't need Rust or a compiler.
 - **No Python dependencies.** ozaru installs nothing else into your environment.
 - **Built on Rust.** Every PDF is read by OZARU ENGINE, ozaru's own PDF engine, written in Rust with no other PDF library inside.

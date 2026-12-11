@@ -233,6 +233,53 @@ impl EmbeddedFont {
         f64::from(units) * 1000.0 / f64::from(self.units_per_em)
     }
 
+    /// The descriptor of the whole font as a simple TrueType font named `name`
+    /// with its program at `file`, for text in the Latin alphabet (`/Flags`
+    /// non-symbolic; `serif` adds the serif flag).
+    pub(crate) fn simple_descriptor(&self, name: &str, serif: bool, file: Object) -> Dictionary {
+        let mut descriptor = Dictionary::new();
+        descriptor.insert(
+            Name::from("Type"),
+            Object::Name(Name::from("FontDescriptor")),
+        );
+        descriptor.insert(Name::from("FontName"), Object::Name(Name::from(name)));
+        let mut flags = 32;
+        if self.fixed {
+            flags |= 1;
+        }
+        if serif {
+            flags |= 2;
+        }
+        if self.italic_angle != 0.0 {
+            flags |= 64;
+        }
+        descriptor.insert(Name::from("Flags"), Object::Integer(flags));
+        let [x0, y0, x1, y1] = self.bounding_box.map(|v| self.scaled(i32::from(v)).round());
+        descriptor.insert(
+            Name::from("FontBBox"),
+            Object::Array(vec![
+                Object::Real(x0),
+                Object::Real(y0),
+                Object::Real(x1),
+                Object::Real(y1),
+            ]),
+        );
+        descriptor.insert(Name::from("ItalicAngle"), Object::Real(self.italic_angle));
+        let (ascent, descent) = self.ascender_descender();
+        descriptor.insert(Name::from("Ascent"), Object::Real(ascent.round()));
+        descriptor.insert(Name::from("Descent"), Object::Real(descent.round()));
+        descriptor.insert(
+            Name::from("CapHeight"),
+            Object::Real(self.scaled(i32::from(self.cap_height)).round()),
+        );
+        descriptor.insert(
+            Name::from("StemV"),
+            Object::Integer(if self.bold { 140 } else { 80 }),
+        );
+        descriptor.insert(Name::from("FontFile2"), file);
+        descriptor
+    }
+
     /// The glyphs of `text`, or the first character the font doesn't have as
     /// an `UnsupportedCharacter` error.
     pub fn glyphs(&self, text: &str) -> Result<Vec<(u16, char)>> {

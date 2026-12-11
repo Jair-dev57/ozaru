@@ -443,6 +443,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "pdfa_convert"
+path = "fuzz_targets/pdfa_convert.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "pdfua"
 path = "fuzz_targets/pdfua.rs"
 test = false

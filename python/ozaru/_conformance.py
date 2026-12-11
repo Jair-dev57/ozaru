@@ -1,5 +1,6 @@
 """Checking a PDF against a standard that restricts it for a purpose: PDF/A, for
-files kept for the long term, and PDF/UA, for files everyone can read."""
+files kept for the long term, and PDF/UA, for files everyone can read. And
+converting a PDF to PDF/A."""
 
 from __future__ import annotations
 
@@ -103,3 +104,64 @@ def check_pdfua(path: Any, *, password: str | None = None) -> ConformanceReport:
         tuple(ConformanceFailure(*failure) for failure in failures),
         truncated,
     )
+
+
+@dataclass(frozen=True)
+class PdfaConversion:
+    """What converting a PDF to PDF/A did, and the check of the file written."""
+
+    standard: str
+    """The level converted to, such as `"PDF/A-2b"`."""
+    changes: dict[str, int]
+    """What was changed, by kind, in the order first done: `fonts-embedded`,
+    `actions`, `output-intent`... and how many times."""
+    report: ConformanceReport
+    """The check of the file written: what the conversion couldn't fix."""
+
+    @property
+    def compliant(self) -> bool:
+        """Whether the file written breaks none of the rules checked."""
+        return self.report.compliant
+
+    def summary(self) -> str:
+        """A few lines for a person: what was changed, then the check."""
+        if self.changes:
+            changed = ", ".join(
+                name if count == 1 else f"{name} ({count})" for name, count in self.changes.items()
+            )
+        else:
+            changed = "nothing"
+        return f"Changed: {changed}\n{self.report.summary()}"
+
+
+def convert_to_pdfa(
+    path: Any, output: Any, level: str = "2b", *, password: str | None = None
+) -> PdfaConversion:
+    """Convert the PDF to a level of PDF/A (`"1b"`, `"2b"`, `"3b"`, `"2u"`...,
+    `"2b"` by default) and save it to `output`; the original isn't changed.
+
+    The pages look as they did. The conversion writes the XMP metadata that says
+    the level, adds an sRGB output intent, embeds Helvetica, Times and Courier
+    (and Arial, Times New Roman, Courier New) when they aren't, takes out what
+    PDF/A forbids (JavaScript and other actions, additional actions, attachments
+    it doesn't allow, transfer functions, hidden annotations, signatures that
+    would no longer be valid...), compresses LZW streams with Flate, and sets the
+    flags annotations need. What it can't fix (transparency in PDF/A-1, fonts
+    it doesn't have, missing tags at level a) is left as it is: `report`, the
+    check of the file written, says what remains.
+
+    Raises `ValueError` for a level that isn't one of those, or a file that
+    can't be opened, and `PasswordError` for a locked one.
+    """
+    from . import ozaru as native
+
+    changes, (standard, claimed, truncated, failures) = native._convert_to_pdfa(
+        path, output, level, password
+    )
+    report = ConformanceReport(
+        standard,
+        claimed,
+        tuple(ConformanceFailure(*failure) for failure in failures),
+        truncated,
+    )
+    return PdfaConversion(standard, dict(changes), report)

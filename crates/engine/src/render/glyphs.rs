@@ -82,6 +82,29 @@ fn substitutes() -> &'static [Option<TrueType>] {
     })
 }
 
+/// The bundled font program that has the metrics of `font`: Liberation for
+/// Helvetica, Times and Courier and their styles. `None` for Symbol and
+/// ZapfDingbats, which have no such twin.
+pub(crate) fn standard_program(font: StandardFont) -> Option<&'static [u8]> {
+    use StandardFont::*;
+    let index = match font {
+        Helvetica => 0,
+        HelveticaBold => 1,
+        HelveticaOblique => 2,
+        HelveticaBoldOblique => 3,
+        TimesRoman => 4,
+        TimesBold => 5,
+        TimesItalic => 6,
+        TimesBoldItalic => 7,
+        Courier => 8,
+        CourierBold => 9,
+        CourierOblique => 10,
+        CourierBoldOblique => 11,
+        Symbol | ZapfDingbats => return None,
+    };
+    Some(SUBSTITUTES[index].1)
+}
+
 /// Which of the bundled fonts draws a font that isn't embedded: the standard
 /// 14 and the fonts metrically the same are themselves, and other fonts take
 /// the family their flags and name suggest.

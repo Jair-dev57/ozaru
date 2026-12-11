@@ -34,13 +34,13 @@ const MAX_OBJECTS: usize = 8_388_607;
 // The deepest `q` nesting.
 const MAX_SAVES: usize = 28;
 
-const RENDERING_INTENTS: &[&[u8]] = &[
+pub(super) const RENDERING_INTENTS: &[&[u8]] = &[
     b"Perceptual",
     b"RelativeColorimetric",
     b"AbsoluteColorimetric",
     b"Saturation",
 ];
-const BLEND_MODES: &[&[u8]] = &[
+pub(super) const BLEND_MODES: &[&[u8]] = &[
     b"Normal",
     b"Compatible",
     b"Multiply",
@@ -59,7 +59,7 @@ const BLEND_MODES: &[&[u8]] = &[
     b"Color",
     b"Luminosity",
 ];
-const ANNOTATIONS_1: &[&[u8]] = &[
+pub(super) const ANNOTATIONS_1: &[&[u8]] = &[
     b"Text",
     b"Link",
     b"FreeText",
@@ -77,7 +77,7 @@ const ANNOTATIONS_1: &[&[u8]] = &[
     b"PrinterMark",
     b"TrapNet",
 ];
-const ANNOTATIONS_2: &[&[u8]] = &[
+pub(super) const ANNOTATIONS_2: &[&[u8]] = &[
     b"Polygon",
     b"PolyLine",
     b"Caret",
@@ -86,7 +86,7 @@ const ANNOTATIONS_2: &[&[u8]] = &[
     b"Watermark",
     b"Projection",
 ];
-const ACTIONS: &[&[u8]] = &[
+pub(super) const ACTIONS: &[&[u8]] = &[
     b"GoTo",
     b"GoToR",
     b"GoToE",
@@ -107,7 +107,7 @@ const ACTIONS: &[&[u8]] = &[
     b"GoTo3DView",
     b"RichMediaExecute",
 ];
-const FORBIDDEN_ACTIONS_1: &[&[u8]] = &[
+pub(super) const FORBIDDEN_ACTIONS_1: &[&[u8]] = &[
     b"Launch",
     b"Sound",
     b"Movie",
@@ -115,7 +115,7 @@ const FORBIDDEN_ACTIONS_1: &[&[u8]] = &[
     b"ImportData",
     b"JavaScript",
 ];
-const FORBIDDEN_ACTIONS_2: &[&[u8]] = &[
+pub(super) const FORBIDDEN_ACTIONS_2: &[&[u8]] = &[
     b"Hide",
     b"SetOCGState",
     b"Rendition",
@@ -123,7 +123,7 @@ const FORBIDDEN_ACTIONS_2: &[&[u8]] = &[
     b"GoTo3DView",
     b"RichMediaExecute",
 ];
-const NAMED_ACTIONS: &[&[u8]] = &[b"NextPage", b"PrevPage", b"FirstPage", b"LastPage"];
+pub(super) const NAMED_ACTIONS: &[&[u8]] = &[b"NextPage", b"PrevPage", b"FirstPage", b"LastPage"];
 // The orderings of the character collections whose CIDs map to Unicode by
 // Adobe's tables.
 const ORDERINGS: &[&[u8]] = &[b"GB1", b"CNS1", b"Japan1", b"Korea1"];
@@ -346,9 +346,10 @@ fn clause(rule: &str, part: u8) -> &'static str {
         "trailer-id" | "encrypted" | "after-end" => ("6.1.3", "6.1.3"),
         "external-stream" | "stream-length" => ("6.1.7", "6.1.7.1"),
         "object-header" => ("6.1.8", "6.1.9"),
-        "lzw" | "crypt-filter" | "jpeg2000" => ("6.1.10", "6.1.7.2"),
+        "lzw" | "crypt-filter" | "jpeg2000" | "filter" => ("6.1.10", "6.1.7.2"),
         "limits" => ("6.1.12", "6.1.13"),
         "permissions" => ("", "6.1.12"),
+        "signature" => ("", "6.4.3"),
         "output-intent" => ("6.2.2", "6.2.3"),
         "icc-profile" => ("6.2.3.2", "6.2.4.2"),
         "device-colour" => ("6.2.3.3", "6.2.4.3"),
@@ -367,6 +368,7 @@ fn clause(rule: &str, part: u8) -> &'static str {
         "annotation-print" => ("6.5.3", "6.3.2"),
         "annotation-appearance" => ("6.5.3", "6.3.3"),
         "need-appearances" => ("6.9", "6.4.1"),
+        "form-action" => ("", "6.4.1"),
         "xfa" | "needs-rendering" => ("", "6.4.2"),
         "action" => ("6.6.1", "6.5.1"),
         "additional-actions" => ("6.6.2", "6.5.2"),
@@ -492,10 +494,15 @@ impl Checker<'_, '_> {
     // The file's header, trailer and end.
     fn file(&mut self, encrypted: bool) {
         let file = self.resolver.file();
+        // PDF/A-1 takes any version m.n, as veraPDF does; PDF/A-2 and 3 a
+        // version 1.0 to 1.7 and an end of line after it.
         let header_ok = file.len() > 8
-            && file.starts_with(b"%PDF-1.")
+            && file.starts_with(b"%PDF-")
+            && file[5].is_ascii_digit()
+            && file[6] == b'.'
             && file[7].is_ascii_digit()
-            && (self.level.part == 1 || (file[7] <= b'7' && matches!(file[8], b'\r' | b'\n')));
+            && (self.level.part == 1
+                || (file[5] == b'1' && file[7] <= b'7' && matches!(file[8], b'\r' | b'\n')));
         if !header_ok {
             self.fail(
                 "header",
@@ -610,6 +617,16 @@ impl Checker<'_, '_> {
     // its own (the first after `from`).
     fn object_header(&mut self, id: ObjectId, start: usize, from: usize, ends: &[usize]) {
         let file = self.resolver.file();
+        // An offset at the end of line before the object, as some writers
+        // give, is taken as the object's (veraPDF does).
+        let start = start
+            + file
+                .get(start..)
+                .unwrap_or_default()
+                .iter()
+                .take(2)
+                .take_while(|b| matches!(b, b'\r' | b'\n'))
+                .count();
         let Some(rest) = file.get(start..) else {
             return;
         };
@@ -753,7 +770,16 @@ impl Checker<'_, '_> {
                     "A stream is compressed with JPEG 2000, which PDF/A-1 doesn't allow",
                     Some(id),
                 ),
-                _ => {}
+                b"FlateDecode" | b"RunLengthDecode" | b"ASCIIHexDecode" | b"ASCII85Decode"
+                | b"CCITTFaxDecode" | b"JBIG2Decode" | b"DCTDecode" | b"JPXDecode" => {}
+                other => self.fail(
+                    "filter",
+                    format!(
+                        "A stream has the filter {}, which PDF doesn't define",
+                        String::from_utf8_lossy(other)
+                    ),
+                    Some(id),
+                ),
             }
         }
         let declared = self.get(dictionary, "Length").as_integer();
@@ -805,6 +831,43 @@ impl Checker<'_, '_> {
         }
         if dictionary.contains_key("EF") {
             self.file_specification(id, dictionary);
+        }
+    }
+
+    // A signature: what it signs is the whole file but the signature itself
+    // (PDF/A-2 and 3).
+    fn signature(&mut self, id: Option<ObjectId>, dictionary: &Dictionary) {
+        let range: Vec<i64> = match self.get(dictionary, "ByteRange") {
+            Object::Array(items) => items.iter().filter_map(Object::as_integer).collect(),
+            _ => Vec::new(),
+        };
+        let file = self.resolver.file();
+        let covers = match range.as_slice() {
+            &[0, length, start, rest] => {
+                let (Ok(length), Ok(start), Ok(rest)) = (
+                    usize::try_from(length),
+                    usize::try_from(start),
+                    usize::try_from(rest),
+                ) else {
+                    return self.fail(
+                        "signature",
+                        "A signature's /ByteRange isn't the whole file but its signature",
+                        id,
+                    );
+                };
+                start.checked_add(rest) == Some(file.len())
+                    && start > length
+                    && file.get(length) == Some(&b'<')
+                    && file.get(start - 1) == Some(&b'>')
+            }
+            _ => false,
+        };
+        if !covers {
+            self.fail(
+                "signature",
+                "A signature's /ByteRange isn't the whole file but its signature",
+                id,
+            );
         }
     }
 
@@ -977,6 +1040,26 @@ impl Checker<'_, '_> {
     fn page_rules(&mut self, page: &Dictionary) {
         let group = self.dictionary(page.get("Group").unwrap_or(&Object::Null));
         self.group(&group, &Dictionary::new());
+        if self.level.part >= 2 {
+            for key in ["MediaBox", "CropBox", "BleedBox", "TrimBox", "ArtBox"] {
+                let corners: Vec<f64> = match self.get(page, key) {
+                    Object::Array(items) => items.iter().filter_map(Object::as_number).collect(),
+                    _ => continue,
+                };
+                if let [x0, y0, x1, y1] = corners[..] {
+                    let fits = |size: f64| (3.0..=14_400.0).contains(&size.abs());
+                    if !fits(x1 - x0) || !fits(y1 - y0) {
+                        self.fail(
+                            "limits",
+                            format!(
+                                "A page's /{key} is smaller than 3 or larger than 14,400 units"
+                            ),
+                            None,
+                        );
+                    }
+                }
+            }
+        }
         if self.level.part >= 2 && page.contains_key("PresSteps") {
             self.fail(
                 "alternate-presentation",
@@ -1381,9 +1464,11 @@ impl Checker<'_, '_> {
         let soft_mask = state
             .get("SMask")
             .is_some_and(|mask| mask.as_name().is_none_or(|n| n.as_bytes() != b"None"));
-        let alpha = ["CA", "ca"]
-            .iter()
-            .any(|key| self.get(&state, key).as_number().is_some_and(|a| a != 1.0));
+        let alpha = ["CA", "ca"].iter().any(|key| {
+            self.get(&state, key)
+                .as_number()
+                .is_some_and(|a| !is_one(a))
+        });
         let blend = state.get("BM").is_some_and(|mode| {
             mode.as_name()
                 .is_none_or(|n| !matches!(n.as_bytes(), b"Normal" | b"Compatible"))
@@ -1413,10 +1498,10 @@ impl Checker<'_, '_> {
         if let Some(intent) = state.get("RI").cloned() {
             self.rendering_intent(&intent);
         }
+        if self.level.part >= 2 && state.contains_key("HTP") {
+            self.fail("halftone", "A graphics state has /HTP", id);
+        }
         if self.level.part == 1 {
-            if state.contains_key("HTP") {
-                self.fail("halftone", "A graphics state has /HTP", id);
-            }
             if let Some(mask) = state.get("SMask")
                 && mask.as_name().is_none_or(|n| n.as_bytes() != b"None")
             {
@@ -1424,7 +1509,7 @@ impl Checker<'_, '_> {
             }
             for key in ["CA", "ca"] {
                 if let Some(alpha) = self.get(&state, key).as_number()
-                    && alpha != 1.0
+                    && !is_one(alpha)
                 {
                     self.fail(
                         "transparency",
@@ -2040,6 +2125,37 @@ impl Checker<'_, '_> {
                 continue;
             }
             let popup = subtype == b"Popup";
+            if self.level.part >= 2 && subtype == b"Widget" && dictionary.contains_key("A") {
+                self.fail(
+                    "form-action",
+                    "A form field's widget has an action (/A)",
+                    id,
+                );
+            }
+            // A button's normal appearance is a dictionary of its states.
+            let parent = self.dictionary(dictionary.get("Parent").unwrap_or(&Object::Null));
+            let button = subtype == b"Widget"
+                && dictionary
+                    .get("FT")
+                    .or_else(|| parent.get("FT"))
+                    .and_then(Object::as_name)
+                    .is_some_and(|t| t.as_bytes() == b"Btn");
+            if button {
+                let appearance = self.dictionary(dictionary.get("AP").unwrap_or(&Object::Null));
+                if let Some(normal) = appearance.get("N") {
+                    let states = match self.resolve(normal) {
+                        Object::Dictionary(states) => !states.is_empty(),
+                        _ => false,
+                    };
+                    if !states {
+                        self.fail(
+                            "annotation-appearance",
+                            "A button's normal appearance isn't a dictionary of its states",
+                            id,
+                        );
+                    }
+                }
+            }
             let flags = self.get(&dictionary, "F").as_integer().unwrap_or(0);
             if !popup {
                 let mut hidden = flags & (1 | 2 | 32) != 0;
@@ -2063,7 +2179,7 @@ impl Checker<'_, '_> {
             }
             if self.level.part == 1
                 && let Some(alpha) = self.get(&dictionary, "CA").as_number()
-                && alpha != 1.0
+                && !is_one(alpha)
             {
                 self.fail(
                     "transparency",
@@ -2222,6 +2338,9 @@ impl Checker<'_, '_> {
         if self.level.part >= 2 && form.contains_key("XFA") {
             self.fail("xfa", "The form has XFA", None);
         }
+        if self.level.part >= 2 {
+            self.signature_fields(&form);
+        }
         if let Some(properties) = catalog.get("OCProperties") {
             if self.level.part == 1 {
                 self.fail("optional-content", "PDF/A-1 doesn't allow layers", None);
@@ -2247,6 +2366,39 @@ impl Checker<'_, '_> {
                             None,
                         );
                     }
+                }
+            }
+        }
+    }
+
+    // The signatures of the form's signature fields.
+    fn signature_fields(&mut self, form: &Dictionary) {
+        let mut stack = match self.get(form, "Fields") {
+            Object::Array(fields) => fields,
+            _ => return,
+        };
+        let mut seen = HashSet::new();
+        while let Some(field) = stack.pop() {
+            if let Some(id) = field.as_reference()
+                && !seen.insert(id)
+            {
+                continue;
+            }
+            if seen.len() > 100_000 {
+                break;
+            }
+            let field = self.dictionary(&field);
+            if let Object::Array(kids) = self.get(&field, "Kids") {
+                stack.extend(kids);
+            }
+            let is_signature = field
+                .get("FT")
+                .and_then(Object::as_name)
+                .is_some_and(|t| t.as_bytes() == b"Sig");
+            if let Some(value) = field.get("V").filter(|_| is_signature) {
+                let signature = self.dictionary(value);
+                if signature.contains_key("ByteRange") {
+                    self.signature(value.as_reference(), &signature);
                 }
             }
         }
@@ -2447,7 +2599,13 @@ fn is_transparency_group(group: &Dictionary) -> bool {
 }
 
 // Whether `data` is a PDF that says it is PDF/A-1 or PDF/A-2.
-fn embedded_is_pdfa(data: &[u8]) -> bool {
+// Whether an opacity is 1, as single-precision numbers have it: 0.9999999
+// and 1.0000001 are.
+fn is_one(alpha: f64) -> bool {
+    (alpha - 1.0).abs() < 1e-6
+}
+
+pub(super) fn embedded_is_pdfa(data: &[u8]) -> bool {
     if !data.starts_with(b"%PDF") {
         return false;
     }

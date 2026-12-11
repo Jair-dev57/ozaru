@@ -463,8 +463,8 @@ the numbers follow the rule of the last digit up to 5:
    key files, RSA and ECDSA signing, CMS, incremental signature fields, PAdES and certification, checked by pyHanko,
    OpenSSL and Poppler; then time stamps, validation data, revocation and the review of the block, 0.15.5, done).
 7. **Standards and structure** (0.16.x): optional content (layers: 0.16.0, done), reading the structure tree and
-   tags (0.16.1, done), editing them (0.16.2, done), PDF/A checks (0.16.3, done), PDF/UA checks (0.16.4), and converting to PDF/A
-   with the review of the block (0.16.5).
+   tags (0.16.1, done), editing them (0.16.2, done), PDF/A checks (0.16.3, done), PDF/UA checks (0.16.4, done), and converting to PDF/A
+   with the review of the block (0.16.5, done).
 8. **Extraction parity** (0.17.x), what PyMuPDF gives that ozaru doesn't: the vector graphics of a page
    (`get_drawings`), the text as structured data (dict, JSON, HTML, XML) with the characters, quads and the text
    trace, the placement of every image, the fonts of a file and their extraction, and the text under a selection.
@@ -766,6 +766,80 @@ than one structure element. The comparison also found rules the PDF/A check miss
 symbolic TrueType fonts with `/Encoding` (in every part, as veraPDF's PDF/A-2 profile asks too), and `/ToUnicode`
 values U+0000, U+FEFF and U+FFFE. The files of `tests/corpus/pdfua.py` (an accessible file written by hand, and
 copies that each break a rule) fail in veraPDF exactly on the clause they are named after.
+
+### Converting to PDF/A (0.16.5)
+
+`standards::convert_to_pdfa` opens an `Editor` on the document, changes it, saves it and checks the file written
+with `check_pdfa`, so the report says what remains. It changes only what can be changed without changing how the
+pages look, and never interprets content streams.
+
+First the catalog's own entries: the XMP packet is written again from the document information (title, author,
+subject, keywords, creator, producer, dates; control characters taken out of both), uncompressed, with
+`pdfaid:part` and `conformance`; the PDF/A output intent is kept if its profile can be read, is a display or output
+profile and of a version the part allows, else an sRGB profile made by the engine (ICC 2.1, D50, gamma 2.2, 500
+bytes) replaces every output intent (parts 2 and 3 ask all to have one profile); then JavaScript names, attachments
+of part 1, alternate presentations, `/NeedsRendering`, XFA, `/NeedAppearances`, `/Perms` and `/Version` go, layers
+are removed in part 1 or their configurations named and stripped of `/AS`, and `/MarkInfo` is written for level
+a. Then every object the catalog reaches, once, breadth first, each dictionary (also those written inside
+others) changed as its keys say: `/AA` anywhere; `/A`, `/OpenAction` and `/Next` that hold an action the part
+forbids; pages (the resources they inherit written in them, `/PresSteps`, annotations of kinds not allowed and
+hidden ones taken off the page, so the page looks the same); annotations (print flag on, invisible and
+toggle-no-view off, notes not zoomed or rotated, `/CA` 1 in part 1, appearances other than `/N`, widgets'
+actions from part 2); signature fields' values; graphics states (`/TR`, `/TR2` to `/Default`, `/HTP`, halftones of
+types other than 1 and 5, unknown rendering intents and blend modes); images (`/Interpolate`, `/Alternates`,
+`/OPI`); forms (`/OPI`, `/Ref`, PostScript); file specifications (`/EF` taken where the part doesn't allow it,
+`/F`, `/UF`, `/AFRelationship` and the stream's `/Subtype` written where it does); streams with LZW, decoded and
+compressed with Flate (an image filter after it kept). The file is saved without encryption, with its identifier
+(or one made), as PDF 1.4 for part 1 (no object streams) and 1.7 otherwise.
+
+Fonts: a simple font that isn't embedded and whose name is one of the standard 14 or a metric twin (`Arial`,
+`TimesNewRoman`, `CourierNew`, with styles) is embedded with the bundled Liberation font of its metrics, the one
+`render_page` draws it with, so the pages look as before. It becomes a non-symbolic TrueType font in
+`WinAnsiEncoding`, with `/Differences` for each code whose glyph name (from its encoding and differences, or the
+font's built-in encoding) isn't WinAnsi's but is in the bundled font, `/Widths` from the program when it had none,
+and the whole program (25 KB) written once for all the fonts that use it. Embedded fonts get what they lack where
+the glyphs drawn stay the same: `/CIDToGIDMap /Identity` (the default) on TrueType CIDFonts, and a symbolic
+TrueType font with an `/Encoding` is said to be non-symbolic if its program has a Unicode cmap and the encoding is
+WinAnsi or MacRoman, or loses the encoding (without differences) if its program has a symbol or Macintosh cmap.
+
+Checked against veraPDF 1.30.4: the 1,555 PDF/A-1b and 2b files of veraPDF's corpus, each converted to its part,
+are accepted by veraPDF on 1,341 (the converter's own check accepts 1,408; the 71 veraPDF still rejects break rules
+`check_pdfa` doesn't check, on things the converter doesn't touch). Every page of the 31 files of the tests and of
+a quarter of the corpus (388 files) draws the same before and after, pixel for pixel. The same corpus checked as it
+is made `check_pdfa` better: it now fails none of the files veraPDF accepts (17 before: XMP in UTF-16 and UTF-32
+without a byte order mark, version 2.0 in a PDF/A-1 header, opacities of 0.9999999, an object offset one byte
+early, a usage-rights signature checked as a field's); of the 581 failing files it lets pass, 492 break only the
+XMP schema rules. The corpus showed rules that were missing too: undefined filters, the byte range of field
+signatures, page box sizes, widgets' actions, buttons' appearances by state, and `/HTP`, which is a rule of part 2,
+not 1.
+
+### Review of block 7 (0.16.0 to 0.16.5)
+
+Block 7, standards and structure, checked against its aim: layers, the structure tree read and edited, and PDF/A
+and PDF/UA checked as veraPDF does, with PDF/A made from any file where it can be.
+
+| Criterion | Result |
+|---|---|
+| Layers are read, followed and shown or hidden | Met: text, search, rendering and images follow the configuration, `set_layers` changes it (0.16.0). |
+| Tags are read with their text | Met: kinds after the role map, titles, alternates, languages, actual text and pages, each element's text from its marked content (0.16.1). |
+| Tags are edited and kept | Met: alternates, titles, languages; splitting, joining, inserting and replacing pages keep the tags and their parent tree (0.16.2). |
+| PDF/A is checked as veraPDF does | Met for what it checks: the verdict of veraPDF on 974 of its 1,555 PDF/A-1b and 2b files, none it accepts failed; the XMP schema rules aren't checked (0.16.3, 0.16.5). |
+| PDF/UA-1 is checked as veraPDF does | Met: veraPDF's verdict on 290 of its 297 PDF/UA-1 files (0.16.4). |
+| Files are made PDF/A | Met: veraPDF accepts 1,341 of its 1,555 files after the conversion; pages draw the same (0.16.5). |
+| It doesn't crash or hang on damaged files | Met: fuzz targets `layers`, `tags`, `pdfa`, `pdfua` and `pdfa_convert`. |
+
+What PyMuPDF and pypdf do here that ozaru doesn't: PyMuPDF makes new layers (`add_ocg`) and puts content in them;
+neither reads tags as a tree with their text, checks PDF/A or PDF/UA, or converts to PDF/A (Ghostscript and
+OCRmyPDF do, by drawing the file again; veraPDF checks, in Java).
+
+Known gaps, for later:
+
+- **Making layers**, and the layer states for printing and zoom (`/AS`).
+- **Making tags** for untagged files (level a, PDF/UA), and the attributes `/A` and `/C` in `tags`.
+- **The XMP schema rules** of PDF/A, font programs against `/Widths`, `CharSet` and `CIDSet`, `.notdef`, overprint
+  and JPEG 2000 details; PDF/A-4, PDF/UA-2.
+- **Converting** fonts other than the standard ones (no twin to embed), device colours of another kind than the
+  output intent's (a CMYK profile isn't bundled), and transparency in PDF/A-1.
 
 ### Review of block 6 (0.15.0 to 0.15.5)
 
