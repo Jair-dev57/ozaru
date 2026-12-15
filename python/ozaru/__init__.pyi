@@ -1200,6 +1200,42 @@ class Drawing:
         """Its place among everything the page painted (paths, text and
         images), from 0."""
 
+class Font:
+    """A font of a PDF, and where it is used."""
+
+    @property
+    def name(self) -> str | None:
+        """Its `/BaseFont`, with the subset tag `ABCDEF+` if it has one."""
+    @property
+    def subtype(self) -> str:
+        """`"Type1"`, `"TrueType"`, `"Type0"`, `"Type3"` or `"MMType1"`."""
+    @property
+    def descendant(self) -> str | None:
+        """For a `"Type0"` font, the subtype of its descendant: `"CIDFontType0"` or `"CIDFontType2"`."""
+    @property
+    def encoding(self) -> str | None:
+        """The name of its encoding: `"WinAnsiEncoding"`, `"Identity-H"`, `"Custom"`..."""
+    @property
+    def embedded(self) -> bool:
+        """Whether its font program is in the file."""
+    @property
+    def subset(self) -> bool:
+        """Whether its name has a subset tag, so only the glyphs the PDF uses are embedded."""
+    @property
+    def xref(self) -> int | None:
+        """The number of its object in the file, or `None` for a font written inside the resources."""
+    @property
+    def pages(self) -> list[int]:
+        """The pages, from 1, whose resources have it, directly or through a form."""
+    @property
+    def extension(self) -> str | None:
+        """The extension of its font file: `"ttf"`, `"otf"`, `"cff"` or `"pfa"`. `None` if not embedded."""
+    @property
+    def data(self) -> bytes | None:
+        """The font file, or `None` if the font isn't embedded."""
+    def save(self, path: str | os.PathLike[str]) -> None:
+        """Write the font file to `path`. A `ValueError` if the font isn't embedded."""
+
 class Image:
     """An image of a PDF, and where it is on its page.
 
@@ -1524,6 +1560,8 @@ class Page:
     @property
     def drawings(self) -> list[Drawing]: ...
     @property
+    def fonts(self) -> list[Font]: ...
+    @property
     def annotations(self) -> list[Annotation]: ...
     @property
     def form_fields(self) -> list[FormField]:
@@ -1591,6 +1629,8 @@ class Document:
     def images(self) -> list[Image]: ...
     @property
     def drawings(self) -> list[Drawing]: ...
+    @property
+    def fonts(self) -> list[Font]: ...
     @property
     def annotations(self) -> list[Annotation]: ...
     @property
@@ -2340,6 +2380,11 @@ def extract_text_between(
 ) -> str:
     """Return the text from the character nearest `start` to the one nearest `end`, as selecting with the
     mouse from one point to the other gives it. The points can come in either order."""
+    ...
+
+def extract_fonts(path: PdfSource, *, password: str | None = None) -> list[Font]:
+    """Return the fonts of the PDF, with the pages they are used on and, for those that are embedded,
+    the font file."""
     ...
 
 def extract_images(path: PdfSource, *, password: str | None = None) -> list[Image]:

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.4
+
+- New `ozaru.extract_fonts`, `Document.fonts` and `Page.fonts`: the fonts of a PDF as `Font` objects with their name,
+  kind (`Type1`, `TrueType`, `Type0` and its descendant, `Type3`), encoding, whether they are embedded or a subset,
+  their object number, the pages that use them (also through forms and patterns) and, for embedded fonts, the font
+  file (`data`, `extension`, `save`). The files are byte for byte what PyMuPDF's `extract_font` gives, on every
+  embedded font of the Amway catalogs and of the test corpus.
+
 ## 0.17.3
 
 - `Image` now says how it is placed on its page, as PyMuPDF's `get_image_info` does: `matrix` (the same six
