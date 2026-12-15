@@ -46,3 +46,14 @@ fn turned_text_has_a_turned_quad() {
     assert!(line.direction.0.abs() < 1e-6 && line.direction.1 > 0.9);
     assert!((line.quad[1].0 - line.quad[0].0).abs() < 1e-6);
 }
+
+#[test]
+fn a_character_that_ends_in_spaces_is_cut_with_its_span() {
+    // An /ActualText with spaces after it: the text of the span and of its
+    // characters are trimmed alike.
+    let blocks = tree("/Span << /ActualText (fi   ) >> BDC BT /F1 12 Tf 10 100 Td (x) Tj ET EMC");
+    let span = &blocks[0].lines[0].spans[0];
+    let joined: String = span.chars.iter().map(|c| c.text.as_str()).collect();
+    assert_eq!(span.text, "fi");
+    assert_eq!(joined, span.text);
+}
