@@ -74,6 +74,22 @@ pub fn read_image(
     read(resolver, source, limits, true)
 }
 
+/// What the dictionary of the image of `source` says about it, without
+/// reading its data: size, bits, color space. `None` if it isn't usable.
+pub fn describe_image(
+    resolver: &mut Resolver<'_>,
+    source: &ImageSource,
+) -> Option<ImageDescription> {
+    let dictionary = match source {
+        ImageSource::XObject { id, .. } => {
+            let object = resolver.resolve(*id).ok()?;
+            resolved_entries(resolver, object.as_stream()?.dictionary())
+        }
+        ImageSource::Inline { dictionary, .. } => resolved_entries(resolver, &expanded(dictionary)),
+    };
+    describe(&dictionary, 0).ok()
+}
+
 /// Reads the image of `source` without its mask, as [`read_image`] does
 /// otherwise: to check its data, when the mask is checked on its own.
 pub(crate) fn read_image_alone(

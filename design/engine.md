@@ -467,7 +467,7 @@ the numbers follow the rule of the last digit up to 5:
    with the review of the block (0.16.5, done).
 8. **Extraction parity** (0.17.x), what PyMuPDF gives that ozaru doesn't: the vector graphics of a page
    (`get_drawings`, 0.17.0, done), the text as structured data (dict, JSON, HTML, XML; 0.17.1, done) with the characters, quads (0.17.1) and the text
-   trace (0.17.2, done), the placement of every image (0.17.3, done), the fonts of a file and their extraction (0.17.4, done), and the text under a selection (0.17.2, done).
+   trace (0.17.2, done), the placement of every image (0.17.3, done), the fonts of a file and their extraction (0.17.4, done), and the text under a selection (0.17.2, done); the review of the block (0.17.5, done).
 9. **Writing text and drawing** (0.18.x): text in a box with wrapping and alignment, text in a rectangle that fits,
    a `Shape` builder of paths, the built-in fonts of Asian scripts, kerning and ligatures, replacing text in place
    and redaction that writes a replacement, and rich text.
@@ -812,6 +812,39 @@ early, a usage-rights signature checked as a field's); of the 581 failing files 
 XMP schema rules. The corpus showed rules that were missing too: undefined filters, the byte range of field
 signatures, page box sizes, widgets' actions, buttons' appearances by state, and `/HTP`, which is a rule of part 2,
 not 1.
+
+### Review of block 8 (0.17.0 to 0.17.5)
+
+Block 8, extraction parity, checked against its aim: give what PyMuPDF gives when it reads a page (graphics, text as
+structured data, the trace of the text, where images are and the fonts), as fast or faster and compared with MuPDF
+on real files.
+
+| Criterion | Result |
+|---|---|
+| The vector graphics of a page, as `get_drawings` | Met: 99.2 to 99.9 % of the drawings of three illustrated catalogs are MuPDF's (kind and box); colors have 8 bits, Type 3 glyphs are text, the paths inside soft masks aren't walked. 3.2 times faster (0.17.0). |
+| The text as a tree, JSON, HTML and XML | Met: the same characters at the same origins as MuPDF (99.7 %), the same boxes for embedded fonts, quads that turn with the text; lines and spans are grouped by ozaru's rules, so counts differ. 1.7 times faster than `rawdict` (0.17.1). |
+| The trace of the text, the text in a rectangle and between two points | Met for the trace (spans equal MuPDF's in count on three of six files, close on the catalogs, where MuPDF splits more); the text of a rectangle is MuPDF's for most boxes. The trace takes as long as MuPDF (0.9 times) (0.17.2). |
+| Where each image is | Met: the matrix equals MuPDF's on every image both find; `dpi` is the real resolution as placed. With `data=False` it is 1.5 times faster than `get_image_info` (0.17.3, 0.17.5). |
+| The fonts and their files | Met: the same fonts and, on every embedded one, the same bytes as `extract_font`; 2 times faster (0.17.4). |
+| It doesn't crash or hang on damaged files | Met so far: the fuzz targets `drawings`, `text_tree` and `fonts_inventory` were added with their seeds and run for 20 seconds each without a failure; the long sweep of the block comes before publishing. |
+
+What PyMuPDF does here that ozaru doesn't: `get_drawings(extended=True)` with the clips and nesting levels of the
+drawings, and the paths of Type 3 glyphs and soft masks; images as blocks of the text dictionary (with their bytes),
+the superscript flag and the `get_text` options (`clip`, ligatures, sorting); glyph numbers and space widths in the
+trace; the fonts of annotations; the declared resolution, size in bytes and digest of images in `get_image_info`;
+`get_svg_image` (a page as SVG); and OCR.
+
+What ozaru does that PyMuPDF doesn't: the exact resolution of an image as placed (`dpi`), `fill_pattern` and
+`stroke_pattern` on drawings, one count (`sequence`, `seqno`) to tell what is over what across drawings and text,
+text between two points of a page in reading order, and drawings, the text tree and the trace that follow layers.
+
+Known gaps, for later:
+
+- **Extended drawings** (clips and levels), Type 3 glyph and soft mask paths, and colors with more than 8 bits.
+- **Images in the text tree** and the other `get_text` options.
+- **A page as SVG**, and glyph numbers in the trace.
+- **The speed of the trace**, which only equals MuPDF's, and of `extract_images` with data on illustrated catalogs
+  (800 ms against 40 ms for the information alone: decoding the images is the cost, and `data=False` skips it).
 
 ### Review of block 7 (0.16.0 to 0.16.5)
 

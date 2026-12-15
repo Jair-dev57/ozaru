@@ -44,6 +44,23 @@ words, and its text of 1000 pages takes too long to measure here.
 | 1000 pages of text | 25 ms | 35 ms | - |
 | 12 pages of photographs | 48 ms | 104 ms | - |
 
+## Extraction of drawings, text trees, traces, images and fonts
+
+Version 0.17. Median of three runs on three illustrated catalogs of 30 to 60 pages
+with photographs, vector shapes and embedded fonts, each library reading the whole
+document:
+
+| What | ozaru 0.17 | PyMuPDF 2.1 | Times faster |
+|---|---|---|---|
+| `extract_drawings` (`get_drawings`) | 34 ms | 111 ms | 3.2 |
+| `extract_dict(chars=True)` (`get_text("rawdict")`) | 100 ms | 173 ms | 1.7 |
+| `extract_trace` (`get_texttrace`) | 53 ms | 49 ms | 0.9 |
+| `extract_images(data=False)` (`get_image_info`) | 27 ms | 40 ms | 1.5 |
+| `extract_fonts` (`get_fonts`) | 5 ms | 10 ms | 2.0 |
+
+`extract_images` with its files decodes every image and takes from 130 to 800 ms on
+these catalogs: use `data=False` when only the place of the images matters.
+
 ## What to read in the numbers
 
 - **Text and words:** ozaru is faster than PyMuPDF, from 1.3 to 1.5 times on pages full of
