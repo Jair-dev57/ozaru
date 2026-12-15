@@ -24,6 +24,7 @@ mod ozaru {
     use ozaru_engine::base::ErrorKind as EngineError;
     use ozaru_engine::base::{Diagnostics, Limits, deadline};
     use ozaru_engine::compare::{CompareOptions, PageStatus, compare_documents, diff_image};
+    use ozaru_engine::content::TextRenderingMode;
     use ozaru_engine::crypto::Hash;
     use ozaru_engine::document::{
         Annotation as EngineAnnotation, Bookmark as EngineBookmark, Date, FieldKind, FieldValue,
@@ -46,8 +47,8 @@ mod ozaru {
     use ozaru_engine::text::{
         PageProblem, RegionKind, TableStrategy, TextBlock, document_blocks,
         document_blocks_colored, document_markdown, document_structure, document_tables,
-        document_text, element_text, line_text, page_search, page_spans, page_tree, table_markdown,
-        tag_texts,
+        document_text, document_trace, element_text, line_text, page_search, page_spans, page_tree,
+        table_markdown, tag_texts, text_between, text_in_rectangle,
     };
     use ozaru_engine::writer::{
         Algorithm, AnnotationChanges, AnnotationFilter, AnnotationShape, Canvas, CleanReport,
@@ -5835,6 +5836,181 @@ def saslprep(text):
         dicts_of(py, &found, only.as_deref(), chars)
     }
 
+    // The text inside `rect`, `(x0, y0, x1, y1)` from the top left of the
+    // visible area of page `index`.
+    fn selected_in(pages: &[PageOfBlocks], index: usize, rect: (f64, f64, f64, f64)) -> String {
+        let (area, blocks) = &pages[index];
+        let (x0, x1) = (rect.0.min(rect.2), rect.0.max(rect.2));
+        let (y0, y1) = (rect.1.min(rect.3), rect.1.max(rect.3));
+        text_in_rectangle(
+            blocks,
+            &Rectangle {
+                left: area.left + x0,
+                right: area.left + x1,
+                top: area.top - y0,
+                bottom: area.top - y1,
+            },
+        )
+    }
+
+    // The text from `start` to `end`, points from the top left of the visible
+    // area of page `index`.
+    fn selected_between(
+        pages: &[PageOfBlocks],
+        index: usize,
+        start: (f64, f64),
+        end: (f64, f64),
+    ) -> String {
+        let (area, blocks) = &pages[index];
+        let at = |(x, y): (f64, f64)| (area.left + x, area.top - y);
+        text_between(blocks, at(start), at(end))
+    }
+
+    // The page of `pages` that `page`, counted from 1, says.
+    fn one_page_index(page: i64, count: usize) -> PyResult<usize> {
+        Ok(page_indexes(Some(vec![page]), count)?[0])
+    }
+
+    /// Return the text inside a rectangle of a page: the characters whose
+    /// center is in it, a line of the page on each line.
+    ///
+    /// `page` counts from 1, and `rect` is `(x0, y0, x1, y1)` in points from the
+    /// top left corner of the page, as the box of a `Word` is.
+    #[pyfunction]
+    #[pyo3(signature = (path, page, rect, *, password = None))]
+    fn extract_text_in(
+        py: Python<'_>,
+        path: Source,
+        page: i64,
+        rect: (f64, f64, f64, f64),
+        password: Option<String>,
+    ) -> PyResult<String> {
+        let password = password_candidates(py, password)?;
+        let (found, failures) = work(py, || {
+            let data = path.load()?;
+            in_new_thread(move || extract_colored_blocks(&data, password.as_deref()))
+                .unwrap_or_else(|_| Err(damaged()))
+        })??;
+        let index = one_page_index(page, found.len())?;
+        for failure in failures.iter().filter(|f| f.index == index) {
+            warn(py, failure, "text")?;
+        }
+        Ok(selected_in(&found, index, rect))
+    }
+
+    /// Return the text from the character nearest `start` to the one nearest
+    /// `end`, as selecting from one point to the other gives it.
+    ///
+    /// `page` counts from 1; the points are `(x, y)` in points from the top
+    /// left corner of the page, in either order.
+    #[pyfunction]
+    #[pyo3(signature = (path, page, start, end, *, password = None))]
+    fn extract_text_between(
+        py: Python<'_>,
+        path: Source,
+        page: i64,
+        start: (f64, f64),
+        end: (f64, f64),
+        password: Option<String>,
+    ) -> PyResult<String> {
+        let password = password_candidates(py, password)?;
+        let (found, failures) = work(py, || {
+            let data = path.load()?;
+            in_new_thread(move || extract_colored_blocks(&data, password.as_deref()))
+                .unwrap_or_else(|_| Err(damaged()))
+        })??;
+        let index = one_page_index(page, found.len())?;
+        for failure in failures.iter().filter(|f| f.index == index) {
+            warn(py, failure, "text")?;
+        }
+        Ok(selected_between(&found, index, start, end))
+    }
+
+    /// Return the trace of the text of the PDF: one dictionary for each page,
+    /// with its `spans`, the strings it shows in the order they were painted,
+    /// with how each was painted and its glyphs.
+    ///
+    /// `pages` are the pages to read, counted from 1 (all by default).
+    #[pyfunction]
+    #[pyo3(signature = (path, *, pages = None, password = None))]
+    fn extract_trace<'py>(
+        py: Python<'py>,
+        path: Source,
+        pages: Option<Vec<i64>>,
+        password: Option<String>,
+    ) -> PyResult<Vec<Bound<'py, PyDict>>> {
+        let password = password_candidates(py, password)?;
+        let (traces, areas, failures) = work(py, || {
+            let data = path.load()?;
+            in_new_thread(move || {
+                let mut document = unlocked_document(&data, password.as_deref())?;
+                let areas: Vec<Rectangle> = document.pages().iter().map(Page::crop_box).collect();
+                let mut failures = Vec::new();
+                let traces = document_trace(&mut document);
+                for (index, trace) in traces.iter().enumerate() {
+                    note_problem(&mut failures, index, trace.problem);
+                }
+                Ok((traces, areas, failures))
+            })
+            .unwrap_or_else(|_| Err(damaged()))
+        })??;
+        let only = pages
+            .map(|pages| page_indexes(Some(pages), traces.len()))
+            .transpose()?;
+        let mut result = Vec::new();
+        for (index, trace) in traces.into_iter().enumerate() {
+            if only.as_ref().is_some_and(|only| !only.contains(&index)) {
+                continue;
+            }
+            for failure in failures.iter().filter(|f| f.index == index) {
+                warn(py, failure, "text")?;
+            }
+            let area = areas[index];
+            let point = |(x, y): (f64, f64)| (x - area.left, area.top - y);
+            let mut spans = Vec::new();
+            for span in trace.spans {
+                let d = PyDict::new(py);
+                d.set_item("seqno", span.sequence)?;
+                d.set_item(
+                    "type",
+                    match span.mode {
+                        TextRenderingMode::Fill => "fill",
+                        TextRenderingMode::Stroke => "stroke",
+                        TextRenderingMode::FillStroke => "fill_stroke",
+                        TextRenderingMode::Invisible => "invisible",
+                        TextRenderingMode::FillClip => "fill_clip",
+                        TextRenderingMode::StrokeClip => "stroke_clip",
+                        TextRenderingMode::FillStrokeClip => "fill_stroke_clip",
+                        TextRenderingMode::Clip => "clip",
+                    },
+                )?;
+                d.set_item("font", span.font)?;
+                d.set_item("size", span.size)?;
+                d.set_item("flags", span.flags)?;
+                d.set_item("color", (span.color[0], span.color[1], span.color[2]))?;
+                d.set_item("opacity", span.opacity)?;
+                d.set_item("linewidth", span.line_width)?;
+                d.set_item("dir", (span.direction.0 + 0.0, 0.0 - span.direction.1))?;
+                d.set_item("wmode", u8::from(span.vertical))?;
+                d.set_item("ascender", span.ascender)?;
+                d.set_item("descender", span.descender)?;
+                d.set_item("bbox", from_top_left(span.bbox, area))?;
+                let chars: Vec<_> = span
+                    .chars
+                    .into_iter()
+                    .map(|c| (c.text, c.code, point(c.origin), from_top_left(c.bbox, area)))
+                    .collect();
+                d.set_item("chars", chars)?;
+                spans.push(d);
+            }
+            let page = PyDict::new(py);
+            page.set_item("page", index + 1)?;
+            page.set_item("spans", spans)?;
+            result.push(page);
+        }
+        Ok(result)
+    }
+
     /// Find `text` in the PDF and return where it is, page by page.
     ///
     /// Letters of any case match unless `case_sensitive`, runs of whitespace
@@ -9411,6 +9587,30 @@ def saslprep(text):
         #[getter]
         fn blocks<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
             self.list(py, self.document.get().block_lists(py))
+        }
+
+        /// The text inside `rect`, `(x0, y0, x1, y1)` in points from the top
+        /// left corner of the page: the characters whose center is in it.
+        fn text_in(&self, py: Python<'_>, rect: (f64, f64, f64, f64)) -> PyResult<String> {
+            let document = self.document.get();
+            Ok(selected_in(document.block_pages(py)?, self.index, rect))
+        }
+
+        /// The text from the character nearest `start` to the one nearest
+        /// `end`, points in the page's points from its top left corner.
+        fn text_between(
+            &self,
+            py: Python<'_>,
+            start: (f64, f64),
+            end: (f64, f64),
+        ) -> PyResult<String> {
+            let document = self.document.get();
+            Ok(selected_between(
+                document.block_pages(py)?,
+                self.index,
+                start,
+                end,
+            ))
         }
 
         /// The spans of text of the page: each piece of a line with one font,

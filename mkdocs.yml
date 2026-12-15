@@ -65,6 +65,7 @@ nav:
       - Extract images: tutorial/extract-images.md
       - Extract drawings: tutorial/extract-drawings.md
       - Text as a tree: tutorial/extract-dict.md
+      - Text trace and selections: tutorial/extract-trace.md
       - Count pages: tutorial/count-pages.md
       - Read the metadata: tutorial/read-metadata.md
       - Page sizes: tutorial/page-sizes.md

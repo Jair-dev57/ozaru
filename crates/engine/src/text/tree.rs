@@ -92,7 +92,7 @@ fn quad_around<'a>(
     [at(a0, u0), at(a1, u0), at(a1, u1), at(a0, u1)]
 }
 
-fn flags_of(name: Option<&str>) -> u32 {
+pub(super) fn flags_of(name: Option<&str>) -> u32 {
     let Some(name) = name else { return 0 };
     let lower = name.to_ascii_lowercase();
     let lower = lower.rsplit('+').next().unwrap_or(&lower);
