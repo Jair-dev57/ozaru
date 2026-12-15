@@ -1665,6 +1665,23 @@ impl<'i, 'r, 'f> Run<'i, 'r, 'f> {
         };
         if self.painting {
             self.paint_parameters(&parameters);
+        } else {
+            // Without painting, only the opacities are kept: images say with
+            // what they were painted.
+            for (key, stroke) in [("ca", false), ("CA", true)] {
+                let value = parameters
+                    .get(key)
+                    .and_then(|v| self.resolved(v).as_number())
+                    .filter(|v| v.is_finite());
+                if let Some(a) = value {
+                    let paint = &mut self.stack.current_mut().paint;
+                    if stroke {
+                        paint.stroke_alpha = a.clamp(0.0, 1.0);
+                    } else {
+                        paint.fill_alpha = a.clamp(0.0, 1.0);
+                    }
+                }
+            }
         }
         let Some(font) = parameters.get("Font") else {
             return;

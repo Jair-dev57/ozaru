@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use super::description::{ImageDescription, read_image};
 use super::export::{ImageFile, image_file};
 use crate::base::DiagnosticKind;
-use crate::content::{ImageSource, Interpreter};
+use crate::content::{ImageSource, Interpreter, Matrix};
 use crate::document::{Document, Rectangle};
 use crate::syntax::ObjectId;
 use crate::text::PageProblem;
@@ -13,6 +13,12 @@ use crate::text::PageProblem;
 pub struct PageImage {
     /// Its box on the page, in default user space.
     pub bbox: Rectangle,
+    /// Where the image is placed: the matrix that takes the unit square the
+    /// image fills to the default user space of the page. Its corners are
+    /// the image's lower left, lower right, upper right and upper left.
+    pub matrix: Matrix,
+    /// The opacity it was painted with, from 0 to 1.
+    pub opacity: f64,
     /// The image XObject, or `None` for an inline image.
     pub id: Option<ObjectId>,
     /// What it is. `None` if it can't be read.
@@ -73,6 +79,8 @@ pub fn document_images(document: &mut Document<'_>) -> Vec<PageImages> {
                     });
                     PageImage {
                         bbox: placed.bounding_box(),
+                        matrix: placed.matrix,
+                        opacity: placed.paint.fill_alpha,
                         id,
                         description,
                         file,

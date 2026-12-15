@@ -1225,6 +1225,48 @@ class Image:
     def bbox(self) -> tuple[float, float, float, float]:
         """The box as `(x0, y0, x1, y1)`."""
     @property
+    def matrix(self) -> tuple[float, float, float, float, float, float]:
+        """Where the image is placed: `(a, b, c, d, e, f)`, the matrix that takes the unit square the image
+        fills (its upper left corner at `(0, 0)`, its lower right at `(1, 1)`, `y` growing down as its rows
+        do) to the page, in points from the top left corner of the visible area, with `y` growing
+        downwards. An image that isn't turned or mirrored is `(width, 0, 0, height, x, y)`."""
+    @property
+    def quad(self) -> tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float]]:
+        """The corners of the image on the page, turned as the image is: upper left, upper right, lower left
+        and lower right."""
+    @property
+    def rotation(self) -> float:
+        """How far the image is turned on the page, counterclockwise, from 0 up to 360 degrees."""
+    @property
+    def flipped(self) -> bool:
+        """Whether the image is mirrored."""
+    @property
+    def display_size(self) -> tuple[float, float]:
+        """The size the image has on the page, `(width, height)` in points."""
+    @property
+    def dpi(self) -> tuple[float, float] | None:
+        """The resolution the image has on the page, `(x, y)` in pixels per inch: `None` if the image is
+        damaged or has no size on the page."""
+    @property
+    def opacity(self) -> float:
+        """The opacity it was painted with, from 0 to 1."""
+    @property
+    def colorspace(self) -> str | None:
+        """The name of its color space: `"DeviceRGB"`, `"ICCBased"`, `"Indexed"`, `"Separation"`... `None` for a
+        stencil mask or when the image doesn't say."""
+    @property
+    def bpc(self) -> int | None:
+        """The bits of each color component, 1 to 16; `None` if the image is damaged."""
+    @property
+    def mask(self) -> bool:
+        """Whether it is a stencil mask, painted with the fill color where its bits say."""
+    @property
+    def xref(self) -> int | None:
+        """The number of its object in the file, or `None` for an inline image."""
+    @property
+    def inline(self) -> bool:
+        """Whether it is an inline image, written in the content of the page."""
+    @property
     def width(self) -> int | None:
         """Its width in pixels, or `None` if the image is damaged."""
     @property
