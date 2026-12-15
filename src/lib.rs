@@ -33,7 +33,7 @@ mod ozaru {
         set_visibility,
     };
     use ozaru_engine::drawings::{DrawItem, document_drawings};
-    use ozaru_engine::fonts::StandardFont;
+    use ozaru_engine::fonts::{StandardFont, document_fonts};
     use ozaru_engine::images::{ImageFormat, document_images};
     use ozaru_engine::render::{
         PictureFormat, PictureOptions, RenderOptions, render_page as draw_page,
@@ -5977,6 +5977,125 @@ def saslprep(text):
         Ok(page_indexes(Some(vec![page]), count)?[0])
     }
 
+    /// A font of a PDF, and where it is used.
+    #[pyclass(frozen, module = "ozaru", name = "Font")]
+    struct PdfFont {
+        #[pyo3(get)]
+        name: Option<String>,
+        #[pyo3(get)]
+        subtype: String,
+        #[pyo3(get)]
+        descendant: Option<String>,
+        #[pyo3(get)]
+        encoding: Option<String>,
+        #[pyo3(get)]
+        embedded: bool,
+        #[pyo3(get)]
+        subset: bool,
+        #[pyo3(get)]
+        xref: Option<u32>,
+        // The pages, from 1.
+        #[pyo3(get)]
+        pages: Vec<usize>,
+        #[pyo3(get)]
+        extension: Option<&'static str>,
+        file: Option<Vec<u8>>,
+    }
+
+    #[pymethods]
+    impl PdfFont {
+        /// The font file, in the format `extension` says: `None` for a font that
+        /// isn't embedded.
+        #[getter]
+        fn data<'py>(&self, py: Python<'py>) -> Option<Bound<'py, PyBytes>> {
+            self.file.as_deref().map(|data| PyBytes::new(py, data))
+        }
+
+        /// Writes the font file to `path`.
+        fn save(&self, py: Python<'_>, path: &Bound<'_, PyAny>) -> PyResult<()> {
+            let Some(content) = &self.file else {
+                return Err(PyValueError::new_err(
+                    "Could not save the font: it isn't embedded in the PDF",
+                ));
+            };
+            let path: PathBuf = path.extract()?;
+            work(py, || write_file(&path, content))?
+        }
+
+        fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+            other.cast::<Self>().is_ok_and(|other| {
+                let o = other.get();
+                (
+                    &self.name,
+                    &self.subtype,
+                    self.xref,
+                    &self.pages,
+                    &self.file,
+                ) == (&o.name, &o.subtype, o.xref, &o.pages, &o.file)
+            })
+        }
+
+        fn __hash__(&self) -> u64 {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            (&self.name, &self.subtype, self.xref, &self.pages).hash(&mut hasher);
+            hasher.finish()
+        }
+
+        fn __repr__(&self) -> String {
+            let name = self
+                .name
+                .as_ref()
+                .map_or("None".to_string(), |n| format!("'{n}'"));
+            format!(
+                "Font(name={name}, subtype='{}', embedded={}, pages={:?})",
+                self.subtype,
+                py_bool(self.embedded),
+                self.pages
+            )
+        }
+    }
+
+    // The fonts of the document in `data`, with their files.
+    fn extract_page_fonts(data: &[u8], password: Option<&[Vec<u8>]>) -> PyResult<Vec<PdfFont>> {
+        let mut document = unlocked_document(data, password)?;
+        let entries = document_fonts(&mut document);
+        let mut fonts = Vec::new();
+        for entry in entries {
+            let file = entry.read_file(&mut document);
+            fonts.push(PdfFont {
+                name: entry.base_font,
+                subtype: entry.subtype,
+                descendant: entry.descendant,
+                encoding: entry.encoding,
+                embedded: entry.embedded,
+                subset: entry.subset,
+                xref: entry.id.map(|id| id.number),
+                pages: entry.pages.iter().map(|p| p + 1).collect(),
+                extension: entry.file_kind.map(|kind| kind.extension()),
+                file: file.map(|f| f.data),
+            });
+        }
+        Ok(fonts)
+    }
+
+    /// Return the fonts of the PDF, with the pages they are used on and, for
+    /// those that are embedded, the font file.
+    #[pyfunction]
+    #[pyo3(signature = (path, *, password = None))]
+    fn extract_fonts(
+        py: Python<'_>,
+        path: Source,
+        password: Option<String>,
+    ) -> PyResult<Vec<PdfFont>> {
+        let password = password_candidates(py, password)?;
+        work(py, || {
+            let data = path.load()?;
+            in_new_thread(move || extract_page_fonts(&data, password.as_deref()))
+                .unwrap_or_else(|_| Err(damaged()))
+        })?
+    }
+
     /// Return the text inside a rectangle of a page: the characters whose
     /// center is in it, a line of the page on each line.
     ///
@@ -8369,6 +8488,7 @@ def saslprep(text):
         blocks: OnceLock<Vec<Py<PyList>>>,
         images: OnceLock<Vec<Py<PyList>>>,
         drawings: OnceLock<Vec<Py<PyList>>>,
+        fonts: OnceLock<Vec<Py<PdfFont>>>,
         annotations: OnceLock<Vec<Py<PyList>>>,
         fields: OnceLock<Vec<Py<PyList>>>,
         info: OnceLock<Vec<Py<PageInfo>>>,
@@ -8462,6 +8582,15 @@ def saslprep(text):
             self.page_lists(py, &self.images, |py| {
                 let images = extract_images(py, self.source(), self.password.clone())?;
                 per_page(py, images, self.count, |image| Some(image.page))
+            })
+        }
+
+        fn font_list(&self, py: Python<'_>) -> PyResult<&Vec<Py<PdfFont>>> {
+            kept(&self.fonts, || {
+                extract_fonts(py, self.source(), self.password.clone())?
+                    .into_iter()
+                    .map(|font| Py::new(py, font))
+                    .collect()
             })
         }
 
@@ -8616,6 +8745,7 @@ def saslprep(text):
                 blocks: OnceLock::new(),
                 images: OnceLock::new(),
                 drawings: OnceLock::new(),
+                fonts: OnceLock::new(),
                 annotations: OnceLock::new(),
                 fields: OnceLock::new(),
                 info: OnceLock::new(),
@@ -8736,6 +8866,12 @@ def saslprep(text):
         #[getter]
         fn images<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
             joined(py, self.image_lists(py)?)
+        }
+
+        /// Every font, with the pages it is used on.
+        #[getter]
+        fn fonts<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+            PyList::new(py, self.font_list(py)?.iter().map(|font| font.bind(py)))
         }
 
         /// Every vector drawing, page by page.
@@ -9773,6 +9909,21 @@ def saslprep(text):
         #[getter]
         fn images<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
             self.list(py, self.document.get().image_lists(py))
+        }
+
+        /// The fonts in the resources of the page.
+        #[getter]
+        fn fonts<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+            let number = self.index + 1;
+            let document = self.document.get();
+            PyList::new(
+                py,
+                document
+                    .font_list(py)?
+                    .iter()
+                    .filter(|font| font.get().pages.contains(&number))
+                    .map(|font| font.bind(py)),
+            )
         }
 
         /// The vector drawings of the page.

@@ -56,4 +56,4 @@ columns. The points can come in either order.
 In a `Document`, `page.text_in(rect)` and `page.text_between(start, end)` do the same,
 reading the document once.
 
-Next: [count pages](count-pages.md).
+Next: [fonts](extract-fonts.md).
