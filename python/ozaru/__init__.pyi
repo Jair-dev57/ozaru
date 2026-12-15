@@ -1471,6 +1471,10 @@ class Page:
     def text(self) -> str: ...
     @property
     def words(self) -> list[Word]: ...
+    def text_in(self, rect: tuple[float, float, float, float]) -> str:
+        """The text inside `rect`, `(x0, y0, x1, y1)` in points from the top left corner of the page."""
+    def text_between(self, start: tuple[float, float], end: tuple[float, float]) -> str:
+        """The text from the character nearest `start` to the one nearest `end`."""
     @property
     def blocks(self) -> list[Block]: ...
     @property
@@ -2251,6 +2255,49 @@ def extract_xml(
     password: str | None = None,
 ) -> str:
     """Return the text of the PDF as XML, down to each character with its quad."""
+    ...
+
+def extract_trace(
+    path: PdfSource,
+    *,
+    pages: Sequence[int] | None = None,
+    password: str | None = None,
+) -> list[dict]:
+    """Return the trace of the text of the PDF, one dictionary for each page.
+
+    A page has `page` (from 1) and `spans`: every string it shows, in the order it was painted.
+    A span has `seqno` (its place among everything the page painted, from 0), `type` (`"fill"`,
+    `"stroke"`, `"fill_stroke"`, `"invisible"`, `"fill_clip"`, `"stroke_clip"`, `"fill_stroke_clip"` or
+    `"clip"`), `font`, `size`, `flags`, `color` (`(red, green, blue)`, from 0 to 1), `opacity`,
+    `linewidth`, `dir`, `wmode`, `ascender`, `descender`, `bbox` and `chars`: tuples
+    `(text, code, origin, bbox)`, with the character code in the string. Text of hidden layers isn't
+    traced. Points are measured as the box of a `Word` is.
+    """
+    ...
+
+def extract_text_in(
+    path: PdfSource,
+    page: int,
+    rect: tuple[float, float, float, float],
+    *,
+    password: str | None = None,
+) -> str:
+    """Return the text inside a rectangle of a page: the characters whose center is in it.
+
+    `page` counts from 1; `rect` is `(x0, y0, x1, y1)` in points from the top left corner of the page.
+    """
+    ...
+
+def extract_text_between(
+    path: PdfSource,
+    page: int,
+    start: tuple[float, float],
+    end: tuple[float, float],
+    *,
+    password: str | None = None,
+) -> str:
+    """Return the text from the character nearest `start` to the one nearest `end`, as selecting with the
+    mouse from one point to the other gives it. The points can come in either order."""
     ...
 
 def extract_images(path: PdfSource, *, password: str | None = None) -> list[Image]:

@@ -39,6 +39,9 @@ pub struct Glyph {
     /// position down and where its vertical origin is.
     pub vertical: Option<VerticalMetrics>,
     pub rendering_mode: TextRenderingMode,
+    /// The text object (`BT` to `ET`) that showed it, counted from 0 on the
+    /// page.
+    pub text_object: usize,
     /// The innermost marked-content sequence the glyph is in, an index into
     /// [`PageContent::marked_content`].
     pub marked_content: Option<usize>,
@@ -558,6 +561,8 @@ struct Run<'i, 'r, 'f> {
     stack: GraphicsStack,
     text: TextObject,
     in_text_object: bool,
+    // How many text objects have begun.
+    text_objects: usize,
     reported_outside_text: bool,
     // How many `BX` sections are open: unknown operators in them are expected.
     compatibility: usize,
@@ -636,6 +641,7 @@ impl<'i, 'r, 'f> Run<'i, 'r, 'f> {
             stack: GraphicsStack::new(GraphicsState::default(), MAX_SAVED_STATES),
             text: TextObject::default(),
             in_text_object: false,
+            text_objects: 0,
             reported_outside_text: false,
             compatibility: 0,
             operations: 0,
@@ -848,6 +854,7 @@ impl<'i, 'r, 'f> Run<'i, 'r, 'f> {
                         .push(DiagnosticKind::UnbalancedTextObject, offset);
                 }
                 self.in_text_object = true;
+                self.text_objects += 1;
                 self.text = TextObject::default();
                 self.text_clip.clear();
             }
@@ -2135,6 +2142,7 @@ impl<'i, 'r, 'f> Run<'i, 'r, 'f> {
                         width,
                         vertical,
                         rendering_mode,
+                        text_object: self.text_objects,
                         marked_content: self.open_marked.last().copied(),
                         paint,
                     });

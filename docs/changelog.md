@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.17.2
+
+- New `ozaru.extract_trace`: the trace of the text of a page, as PyMuPDF's `get_texttrace`. Every string the page
+  shows in the order it was painted, with how (fill, stroke, invisible, clip), font, color, opacity, line width,
+  direction, ascender, descender and each glyph with its code, origin and box, and its place among everything
+  the page painted (the same count as `Drawing.sequence`). On `factura.pdf` and the WhatsApp guide it gives
+  MuPDF's spans one for one.
+- New `ozaru.extract_text_in(path, page, rect)`, the text inside a rectangle, and `ozaru.extract_text_between`,
+  the text a mouse selection between two points gives, in reading order across lines. `Page.text_in` and
+  `Page.text_between` do the same on an open document.
+
 ## 0.17.1
 
 - New `ozaru.extract_dict`: the text of a PDF as a tree of pages, blocks, lines, spans and (with `chars=True`)
