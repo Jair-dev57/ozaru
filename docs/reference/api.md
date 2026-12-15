@@ -247,6 +247,27 @@ The box is measured as the box of a `Word` is, and holds every word of the
 block. Two `Block` are equal when all their attributes are, and they can be
 used in sets and as dictionary keys.
 
+## `extract_dict`
+
+```python
+ozaru.extract_dict(path: PdfSource, *, chars: bool = False, pages: Sequence[int] | None = None, password: str | None = None) -> list[dict]
+ozaru.extract_json(path, *, chars=False, pages=None, password=None, indent=None) -> str
+ozaru.extract_html(path, *, pages=None, password=None) -> str
+ozaru.extract_xml(path, *, pages=None, password=None) -> str
+```
+
+`extract_dict` returns the text of the document as a tree, one dictionary for each
+page: blocks of lines of spans (and, with `chars=True`, of characters), each with
+its box, its quad, its origin and its font. The keys of every level are in
+[Text as a tree](../tutorial/extract-dict.md). `extract_json` is the same as JSON,
+`extract_html` places each line on a `div` the size of its page, and `extract_xml`
+gives every character with its quad.
+
+`pages` are the pages to read, counted from 1 (all by default); a page that
+doesn't exist is an `IndexError`.
+
+**Warns / Raises**: as `extract_text`.
+
 ## `extract_images`
 
 ```python

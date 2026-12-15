@@ -50,7 +50,7 @@ pub fn is_italic_name(name: &str) -> bool {
         || name.ends_with(",it")
 }
 
-fn same_style(a: &TextChar, b: &TextChar) -> bool {
+pub(super) fn same_style(a: &TextChar, b: &TextChar) -> bool {
     a.color == b.color
         && (a.size - b.size).abs() < 0.05
         && (std::sync::Arc::ptr_eq(&a.font, &b.font)
