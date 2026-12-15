@@ -243,11 +243,18 @@ fn tree_line(line: &super::line::TextLine) -> Option<TreeLine> {
     })
 }
 
-// Removes the spaces at the end of a span, and their characters.
+// Removes the spaces at the end of a span, from its text and from its
+// characters: one whose text ends in spaces (an `/ActualText`) is cut too.
 fn trim_end(span: &mut TreeSpan) {
     let trimmed = span.text.trim_end().len();
     span.text.truncate(trimmed);
-    while span.chars.last().is_some_and(|c| c.text.trim().is_empty()) {
-        span.chars.pop();
+    while let Some(last) = span.chars.last_mut() {
+        if last.text.trim().is_empty() {
+            span.chars.pop();
+            continue;
+        }
+        let cut = last.text.trim_end().len();
+        last.text.truncate(cut);
+        break;
     }
 }
