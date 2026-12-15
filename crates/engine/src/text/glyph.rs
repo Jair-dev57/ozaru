@@ -26,6 +26,9 @@ pub struct TextChar {
     /// The box around its glyphs, from the descent of their font to its
     /// ascent: see [`Glyph::corners`].
     pub bbox: Rectangle,
+    /// The corners of its box, turned as the glyph is: bottom left, bottom
+    /// right, top right and top left, as the glyph's own sides see them.
+    pub quad: [(f64, f64); 4],
     /// The font of the glyph; of the first one if the text stands for several.
     pub font: Arc<Font>,
     /// The color the glyph was filled with, as RGB.
@@ -70,6 +73,8 @@ pub fn characters(content: &PageContent) -> Vec<TextChar> {
                 if let Some(last) = characters.last_mut() {
                     last.end = placed.end;
                     last.bbox = last.bbox.union(&placed.bbox);
+                    last.quad[1] = placed.quad[1];
+                    last.quad[2] = placed.quad[2];
                 }
                 continue;
             }
@@ -137,6 +142,7 @@ fn placed(glyph: &Glyph, text: String) -> TextChar {
         direction,
         size,
         bbox: glyph.bounding_box(),
+        quad: glyph.corners(),
         font: Arc::clone(&glyph.font),
         color: glyph.paint.fill_color,
     }

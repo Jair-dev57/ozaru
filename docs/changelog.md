@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.17.1
+
+- New `ozaru.extract_dict`: the text of a PDF as a tree of pages, blocks, lines, spans and (with `chars=True`)
+  characters, as PyMuPDF's `get_text("dict")` and `"rawdict"` give it. Every level has its box and its quad (the
+  four corners, turned as the text is), spans have font, size, flags (italic, serif, monospaced, bold), color,
+  ascender, descender and origin, and a line says its direction and whether it is vertical. New `extract_json`,
+  `extract_html` (each line placed where it is, with its fonts and colors) and `extract_xml` (down to each
+  character with its quad). On the Amway catalogs it finds the same characters at the same origins as MuPDF
+  (99.7 %), with the same boxes for embedded fonts, and is faster than PyMuPDF's `rawdict` (about 1.3 to 3 times).
+
 ## 0.17.0
 
 - New `ozaru.extract_drawings`, `Document.drawings` and `Page.drawings`: the vector graphics of a page, as
