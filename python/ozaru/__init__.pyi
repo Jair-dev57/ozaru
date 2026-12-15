@@ -1130,6 +1130,76 @@ class Block:
     def bbox(self) -> tuple[float, float, float, float]:
         """The box as `(x0, y0, x1, y1)`."""
 
+class Drawing:
+    """A path of a page that was filled, stroked or both: its lines, curves and
+    rectangles, and how they were painted. It is what PyMuPDF calls a drawing.
+
+    Points are in points (1/72 inch) from the top left corner of the visible
+    area of the page, before the page is rotated, as the box of a `Word` is.
+    Colors are `(red, green, blue)` from 0 to 1.
+    """
+
+    @property
+    def page(self) -> int:
+        """The number of its page, starting at 1."""
+    @property
+    def number(self) -> int:
+        """The number of the drawing on the page, starting at 1."""
+    @property
+    def items(self) -> list[tuple]:
+        """The pieces: `("l", from, to)` for a line, `("c", from, control1,
+        control2, to)` for a curve and `("re", (x0, y0, x1, y1))` for a
+        rectangle."""
+    @property
+    def kind(self) -> str:
+        """`"f"` if it was filled, `"s"` if stroked, `"fs"` if both."""
+    @property
+    def bbox(self) -> tuple[float, float, float, float]:
+        """The box around it as `(x0, y0, x1, y1)`."""
+    @property
+    def fill(self) -> tuple[float, float, float] | None:
+        """The fill color, or `None` if it was not filled or a pattern did it."""
+    @property
+    def stroke(self) -> tuple[float, float, float] | None:
+        """The stroke color, or `None` if it was not stroked or a pattern did it."""
+    @property
+    def fill_pattern(self) -> bool:
+        """Whether a pattern (a tiling or a shading) painted the fill, and so
+        `fill` is `None`."""
+    @property
+    def stroke_pattern(self) -> bool:
+        """Whether a pattern painted the stroke, and so `stroke` is `None`."""
+    @property
+    def fill_opacity(self) -> float: ...
+    @property
+    def stroke_opacity(self) -> float: ...
+    @property
+    def even_odd(self) -> bool:
+        """Whether the fill used the even-odd rule."""
+    @property
+    def width(self) -> float:
+        """The line width in points, 0 if it was not stroked."""
+    @property
+    def line_cap(self) -> str:
+        """`"butt"`, `"round"` or `"square"`."""
+    @property
+    def line_join(self) -> str:
+        """`"miter"`, `"round"` or `"bevel"`."""
+    @property
+    def miter_limit(self) -> float: ...
+    @property
+    def dashes(self) -> list[float]:
+        """The lengths of the dashes and gaps in points, empty for a solid line."""
+    @property
+    def dash_phase(self) -> float: ...
+    @property
+    def closed(self) -> bool:
+        """Whether its last subpath was closed."""
+    @property
+    def sequence(self) -> int:
+        """Its place among everything the page painted (paths, text and
+        images), from 0."""
+
 class Image:
     """An image of a PDF, and where it is on its page.
 
@@ -1406,6 +1476,8 @@ class Page:
     @property
     def images(self) -> list[Image]: ...
     @property
+    def drawings(self) -> list[Drawing]: ...
+    @property
     def annotations(self) -> list[Annotation]: ...
     @property
     def form_fields(self) -> list[FormField]:
@@ -1471,6 +1543,8 @@ class Document:
     def blocks(self) -> list[Block]: ...
     @property
     def images(self) -> list[Image]: ...
+    @property
+    def drawings(self) -> list[Drawing]: ...
     @property
     def annotations(self) -> list[Annotation]: ...
     @property
@@ -2133,6 +2207,11 @@ def extract_blocks(path: PdfSource, *, password: str | None = None) -> list[Bloc
 
 def extract_images(path: PdfSource, *, password: str | None = None) -> list[Image]:
     """Return every image of the PDF, page by page, with its box and its file."""
+    ...
+
+def extract_drawings(path: PdfSource, *, password: str | None = None) -> list[Drawing]:
+    """Return every vector drawing of the PDF, page by page: the paths it fills
+    or strokes, with their colors and lines."""
     ...
 
 def metadata(path: PdfSource, *, password: str | None = None) -> Metadata:
