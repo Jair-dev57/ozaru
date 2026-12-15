@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use super::description::{ImageDescription, read_image};
+use super::description::{ImageDescription, describe_image, read_image};
 use super::export::{ImageFile, image_file};
 use crate::base::DiagnosticKind;
 use crate::content::{ImageSource, Interpreter, Matrix};
@@ -41,6 +41,17 @@ pub struct PageImages {
 ///
 /// A locked document has pages without images: unlock it first.
 pub fn document_images(document: &mut Document<'_>) -> Vec<PageImages> {
+    images_of(document, true)
+}
+
+/// The images of every page as [`document_images`] gives them, but only where
+/// they are and what their dictionaries say: none is decoded, so none has a
+/// file. It is as fast as reading the pages.
+pub fn document_image_placements(document: &mut Document<'_>) -> Vec<PageImages> {
+    images_of(document, false)
+}
+
+fn images_of(document: &mut Document<'_>, files: bool) -> Vec<PageImages> {
     let limits = document.limits();
     let pages = document.pages().to_vec();
     let mut interpreter = Interpreter::new(limits).following_layers();
@@ -67,6 +78,16 @@ pub fn document_images(document: &mut Document<'_>) -> Vec<PageImages> {
                         ImageSource::XObject { id, .. } => Some(*id),
                         ImageSource::Inline { .. } => None,
                     };
+                    if !files {
+                        return PageImage {
+                            bbox: placed.bounding_box(),
+                            matrix: placed.matrix,
+                            opacity: placed.paint.fill_alpha,
+                            id,
+                            description: describe_image(document.resolver(), &placed.source),
+                            file: None,
+                        };
+                    }
                     let cached = id.and_then(|id| read.get(&id).cloned());
                     let (description, file) = cached.unwrap_or_else(|| {
                         let image = read_image(document.resolver(), &placed.source, limits).ok();

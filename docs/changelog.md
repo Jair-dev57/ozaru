@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.5
+
+- `extract_images(path, data=False)` only locates the images: their place, size and color space from their
+  dictionaries, without decoding them. It is as fast as reading the pages (about 27 ms on illustrated catalogs
+  where the files take 130 to 800 ms), and 1.5 times faster than PyMuPDF's `get_image_info`.
+- New fuzz targets `drawings`, `text_tree` and `fonts_inventory`, with seeds.
+- Review of the block of extraction parity in `design/engine.md`, and its speeds in the speed page.
+
 ## 0.17.4
 
 - New `ozaru.extract_fonts`, `Document.fonts` and `Page.fonts`: the fonts of a PDF as `Font` objects with their name,
