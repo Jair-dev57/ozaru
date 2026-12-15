@@ -72,4 +72,4 @@ height of the font's ascent and descent in ozaru's own metrics, which differs a
 little from MuPDF's. Lines and spans are grouped by ozaru's own rules, so the
 counts can differ: ozaru often keeps in one line what MuPDF cuts in several.
 
-Next: [count pages](count-pages.md).
+Next: [text trace and selections](extract-trace.md).

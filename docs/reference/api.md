@@ -268,6 +268,26 @@ doesn't exist is an `IndexError`.
 
 **Warns / Raises**: as `extract_text`.
 
+## `extract_trace`
+
+```python
+ozaru.extract_trace(path: PdfSource, *, pages: Sequence[int] | None = None, password: str | None = None) -> list[dict]
+ozaru.extract_text_in(path: PdfSource, page: int, rect: tuple[float, float, float, float], *, password: str | None = None) -> str
+ozaru.extract_text_between(path: PdfSource, page: int, start: tuple[float, float], end: tuple[float, float], *, password: str | None = None) -> str
+```
+
+`extract_trace` returns one dictionary for each page with its `spans`: the strings the page
+shows in the order they were painted, each with its `type` (fill, stroke, invisible,
+clip...), font, color, opacity, line width and glyphs. `extract_text_in` is the text whose
+characters have their center in a rectangle, and `extract_text_between` the text a mouse
+selection from one point to another gives. `page` counts from 1 and points are measured as the
+box of a `Word` is. A page that doesn't exist is an `IndexError`. See
+[Text trace and selections](../tutorial/extract-trace.md).
+
+`Page.text_in(rect)` and `Page.text_between(start, end)` do the same on an open document.
+
+**Warns / Raises**: as `extract_text`.
+
 ## `extract_images`
 
 ```python

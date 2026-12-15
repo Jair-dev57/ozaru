@@ -47,6 +47,62 @@ fn turned_text_has_a_turned_quad() {
     assert!((line.quad[1].0 - line.quad[0].0).abs() < 1e-6);
 }
 
+mod trace_and_selection {
+    use super::*;
+    use ozaru_engine::content::TextRenderingMode;
+    use ozaru_engine::document::Rectangle;
+    use ozaru_engine::text::{document_trace, text_between, text_in_rectangle};
+
+    fn page(content: &str) -> (Document<'static>, Vec<ozaru_engine::text::TextBlock>) {
+        let pdf: &'static [u8] = Box::leak(one_page(content, "").into_boxed_slice());
+        let mut document = Document::open(pdf).unwrap();
+        let blocks = document_blocks_colored(&mut document).remove(0).blocks;
+        (document, blocks)
+    }
+
+    #[test]
+    fn the_trace_joins_glyphs_of_a_text_object_and_cuts_at_the_next() {
+        let (mut document, _) = page(
+            "BT /F1 12 Tf 10 100 Td (ab) Tj 30 0 Td (cd) Tj ET \
+             BT /F1 12 Tf 10 50 Td 1 Tr (ef) Tj ET",
+        );
+        let trace = document_trace(&mut document).remove(0);
+        assert_eq!(trace.spans.len(), 2);
+        assert_eq!(trace.spans[0].chars.len(), 4);
+        assert_eq!(trace.spans[0].mode, TextRenderingMode::Fill);
+        assert_eq!(trace.spans[1].mode, TextRenderingMode::Stroke);
+        assert!(trace.spans[0].sequence < trace.spans[1].sequence);
+    }
+
+    #[test]
+    fn text_in_a_rectangle_and_between_points() {
+        let (_, blocks) = page("BT /F1 12 Tf 10 100 Td (one two) Tj 0 -30 Td (three) Tj ET");
+        let all = Rectangle {
+            left: 0.0,
+            bottom: 0.0,
+            right: 200.0,
+            top: 200.0,
+        };
+        assert_eq!(text_in_rectangle(&blocks, &all), "one two\nthree");
+        let none = Rectangle {
+            left: 150.0,
+            bottom: 0.0,
+            right: 200.0,
+            top: 20.0,
+        };
+        assert_eq!(text_in_rectangle(&blocks, &none), "");
+        assert_eq!(
+            text_between(&blocks, (0.0, 110.0), (40.0, 65.0)),
+            "one two\nthree"
+        );
+        assert_eq!(
+            text_between(&blocks, (40.0, 65.0), (0.0, 110.0)),
+            "one two\nthree"
+        );
+        assert_eq!(text_between(&[], (0.0, 0.0), (1.0, 1.0)), "");
+    }
+}
+
 #[test]
 fn a_character_that_ends_in_spaces_is_cut_with_its_span() {
     // An /ActualText with spaces after it: the text of the span and of its
