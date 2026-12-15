@@ -288,6 +288,37 @@ box of a `Word` is. A page that doesn't exist is an `IndexError`. See
 
 **Warns / Raises**: as `extract_text`.
 
+## `extract_fonts`
+
+```python
+ozaru.extract_fonts(path: PdfSource, *, password: str | None = None) -> list[ozaru.Font]
+```
+
+Returns the fonts in the resources of the pages, and of the forms and patterns they
+paint. A font used on several pages is one `Font` with all its `pages`. For embedded
+fonts, `data` is the font file and `extension` its kind. See
+[Fonts](../tutorial/extract-fonts.md). `Document.fonts` and `Page.fonts` give the same.
+
+## `Font`
+
+```python
+class ozaru.Font
+```
+
+| Attribute | Type | Description |
+|-----------|------|-------------|
+| `name` | `str` or `None` | `/BaseFont`, with the subset tag `ABCDEF+` if it has one |
+| `subtype` | `str` | `"Type1"`, `"TrueType"`, `"Type0"`, `"Type3"`, `"MMType1"` |
+| `descendant` | `str` or `None` | `"CIDFontType0"` or `"CIDFontType2"` for `"Type0"` |
+| `encoding` | `str` or `None` | The name of its encoding |
+| `embedded`, `subset` | `bool` | Whether its program is in the file, and has only some glyphs |
+| `xref` | `int` or `None` | The number of its object |
+| `pages` | `list[int]` | The pages that have it, from 1 |
+| `extension` | `str` or `None` | `"ttf"`, `"otf"`, `"cff"` or `"pfa"` |
+| `data` | `bytes` or `None` | The font file |
+
+`save(path)` writes `data` to a file; it is a `ValueError` for a font that isn't embedded.
+
 ## `extract_images`
 
 ```python
