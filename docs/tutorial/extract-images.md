@@ -56,4 +56,4 @@ A damaged image comes with its page, box and size, but with `format` and
 images that use JBIG2 features ozaru doesn't read yet; see
 [Limitations](../reference/limitations.md).
 
-Next: [count pages](count-pages.md).
+Next: [extract drawings](extract-drawings.md).

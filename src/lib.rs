@@ -31,6 +31,7 @@ mod ozaru {
         TagNode, Visibility, Xmp, encode_pdf_doc, read_catalog, read_layers, read_tags, read_xmp,
         set_visibility,
     };
+    use ozaru_engine::drawings::{DrawItem, document_drawings};
     use ozaru_engine::fonts::StandardFont;
     use ozaru_engine::images::{ImageFormat, document_images};
     use ozaru_engine::render::{
@@ -781,6 +782,148 @@ def saslprep(text):
                 (self.page, self.number, self.x0, self.y0, self.x1, self.y1),
                 (self.width, self.height, self.format),
                 self.file.as_deref().map(|data| PyBytes::new(py, data)),
+            )
+                .into_pyobject(py)
+        }
+    }
+
+    /// A path of a page that was filled, stroked or both: its lines, curves and
+    /// rectangles, and how they were painted.
+    ///
+    /// Points are in points (1/72 inch) from the top left corner of the visible
+    /// area of the page, before the page is rotated, as the box of a `Word` is.
+    #[pyclass(frozen, module = "ozaru", name = "Drawing")]
+    struct PageDrawing {
+        #[pyo3(get)]
+        page: usize,
+        #[pyo3(get)]
+        number: usize,
+        items: Vec<DrawingItem>,
+        bbox: (f64, f64, f64, f64),
+        filled: bool,
+        stroked: bool,
+        #[pyo3(get)]
+        fill: Option<(f64, f64, f64)>,
+        #[pyo3(get)]
+        stroke: Option<(f64, f64, f64)>,
+        #[pyo3(get)]
+        fill_pattern: bool,
+        #[pyo3(get)]
+        stroke_pattern: bool,
+        #[pyo3(get)]
+        fill_opacity: f64,
+        #[pyo3(get)]
+        stroke_opacity: f64,
+        #[pyo3(get)]
+        even_odd: bool,
+        #[pyo3(get)]
+        width: f64,
+        #[pyo3(get)]
+        line_cap: &'static str,
+        #[pyo3(get)]
+        line_join: &'static str,
+        #[pyo3(get)]
+        miter_limit: f64,
+        #[pyo3(get)]
+        dashes: Vec<f64>,
+        #[pyo3(get)]
+        dash_phase: f64,
+        #[pyo3(get)]
+        closed: bool,
+        #[pyo3(get)]
+        sequence: usize,
+    }
+
+    // A piece of a drawing, with its points already in the page's top left
+    // space.
+    enum DrawingItem {
+        Line((f64, f64), (f64, f64)),
+        Curve((f64, f64), (f64, f64), (f64, f64), (f64, f64)),
+        Rectangle((f64, f64, f64, f64)),
+    }
+
+    #[pymethods]
+    impl PageDrawing {
+        /// The box around the drawing as a tuple: `(x0, y0, x1, y1)`.
+        #[getter]
+        fn bbox(&self) -> (f64, f64, f64, f64) {
+            self.bbox
+        }
+
+        /// The pieces: `("l", from, to)` for a line, `("c", from, control1,
+        /// control2, to)` for a curve and `("re", (x0, y0, x1, y1))` for a
+        /// rectangle.
+        #[getter]
+        fn items<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+            PyList::new(py, self.item_tuples(py)?)
+        }
+
+        /// What it was painted as: `"f"` filled, `"s"` stroked or `"fs"`.
+        #[getter]
+        fn kind(&self) -> &'static str {
+            match (self.filled, self.stroked) {
+                (true, true) => "fs",
+                (true, false) => "f",
+                _ => "s",
+            }
+        }
+
+        fn __eq__(&self, other: &Bound<'_, PyAny>) -> PyResult<bool> {
+            let py = other.py();
+            match other.cast::<Self>() {
+                Ok(other) => self.fields(py)?.eq(other.get().fields(py)?),
+                Err(_) => Ok(false),
+            }
+        }
+
+        fn __hash__(&self, py: Python<'_>) -> PyResult<isize> {
+            self.fields(py)?.hash()
+        }
+
+        fn __repr__(&self) -> String {
+            format!(
+                "Drawing(page={}, number={}, kind='{}', items={}, x0={:.2}, y0={:.2}, x1={:.2}, y1={:.2})",
+                self.page,
+                self.number,
+                self.kind(),
+                self.items.len(),
+                self.bbox.0,
+                self.bbox.1,
+                self.bbox.2,
+                self.bbox.3
+            )
+        }
+    }
+
+    impl PageDrawing {
+        fn item_tuples<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyTuple>>> {
+            self.items
+                .iter()
+                .map(|item| match *item {
+                    DrawingItem::Line(a, b) => ("l", a, b).into_pyobject(py),
+                    DrawingItem::Curve(a, b, c, d) => ("c", a, b, c, d).into_pyobject(py),
+                    DrawingItem::Rectangle(r) => ("re", r).into_pyobject(py),
+                })
+                .collect()
+        }
+
+        fn fields<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
+            (
+                (self.page, self.number, self.sequence, self.bbox),
+                PyTuple::new(py, self.item_tuples(py)?)?,
+                (
+                    self.fill,
+                    self.stroke,
+                    self.fill_opacity,
+                    self.stroke_opacity,
+                ),
+                (self.even_odd, self.closed, self.width, self.miter_limit),
+                (
+                    self.line_cap,
+                    self.line_join,
+                    PyTuple::new(py, self.dashes.iter().copied())?,
+                    self.dash_phase,
+                ),
             )
                 .into_pyobject(py)
         }
@@ -1746,6 +1889,77 @@ def saslprep(text):
         Ok((images, failures))
     }
 
+    // The drawings of every page, with their points from the top left corner of
+    // the visible area of their page.
+    fn extract_page_drawings(
+        data: &[u8],
+        password: Option<&[Vec<u8>]>,
+    ) -> PyResult<(Vec<PageDrawing>, Vec<PageFailure>)> {
+        let mut document = unlocked_document(data, password)?;
+        let visible: Vec<Rectangle> = document.pages().iter().map(Page::crop_box).collect();
+        let mut drawings = Vec::new();
+        let mut failures = Vec::new();
+        for (index, page) in document_drawings(&mut document).into_iter().enumerate() {
+            note_problem(&mut failures, index, page.problem);
+            let area = visible[index];
+            let point = |(x, y): (f64, f64)| (x - area.left, area.top - y);
+            for (number, drawing) in page.drawings.into_iter().enumerate() {
+                let items = drawing
+                    .items
+                    .iter()
+                    .map(|item| match *item {
+                        DrawItem::Line { from, to } => DrawingItem::Line(point(from), point(to)),
+                        DrawItem::Curve {
+                            from,
+                            control1,
+                            control2,
+                            to,
+                        } => DrawingItem::Curve(
+                            point(from),
+                            point(control1),
+                            point(control2),
+                            point(to),
+                        ),
+                        DrawItem::Rectangle(r) => DrawingItem::Rectangle(from_top_left(r, area)),
+                    })
+                    .collect();
+                let rgb = |c: [f64; 3]| (c[0], c[1], c[2]);
+                drawings.push(PageDrawing {
+                    page: index + 1,
+                    number: number + 1,
+                    items,
+                    bbox: from_top_left(drawing.bbox, area),
+                    filled: drawing.filled,
+                    stroked: drawing.stroked,
+                    fill: drawing.fill.map(rgb),
+                    stroke: drawing.stroke.map(rgb),
+                    fill_pattern: drawing.fill_pattern,
+                    stroke_pattern: drawing.stroke_pattern,
+                    fill_opacity: drawing.fill_opacity,
+                    stroke_opacity: drawing.stroke_opacity,
+                    even_odd: drawing.even_odd,
+                    width: drawing.width,
+                    line_cap: match drawing.cap {
+                        ozaru_engine::render::LineCap::Butt => "butt",
+                        ozaru_engine::render::LineCap::Round => "round",
+                        ozaru_engine::render::LineCap::Square => "square",
+                    },
+                    line_join: match drawing.join {
+                        ozaru_engine::render::LineJoin::Miter => "miter",
+                        ozaru_engine::render::LineJoin::Round => "round",
+                        ozaru_engine::render::LineJoin::Bevel => "bevel",
+                    },
+                    miter_limit: drawing.miter_limit,
+                    dashes: drawing.dashes,
+                    dash_phase: drawing.dash_phase,
+                    closed: drawing.closed,
+                    sequence: drawing.sequence,
+                });
+            }
+        }
+        Ok((drawings, failures))
+    }
+
     // The blocks of every page, with their text and their boxes from the top
     // left corner of the visible area of their page.
     fn extract_text_blocks(
@@ -1871,6 +2085,27 @@ def saslprep(text):
             warn(py, failure, "images")?;
         }
         Ok(images)
+    }
+
+    /// Return every vector drawing of the PDF, page by page: the paths it
+    /// fills or strokes, with their colors and lines.
+    #[pyfunction]
+    #[pyo3(signature = (path, *, password = None))]
+    fn extract_drawings(
+        py: Python<'_>,
+        path: Source,
+        password: Option<String>,
+    ) -> PyResult<Vec<PageDrawing>> {
+        let password = password_candidates(py, password)?;
+        let (drawings, failures) = work(py, || {
+            let data = path.load()?;
+            in_new_thread(move || extract_page_drawings(&data, password.as_deref()))
+                .unwrap_or_else(|_| Err(damaged()))
+        })??;
+        for failure in &failures {
+            warn(py, failure, "drawings")?;
+        }
+        Ok(drawings)
     }
 
     /// Return the document information of the PDF: title, author and dates.
@@ -7739,6 +7974,7 @@ def saslprep(text):
         words: OnceLock<Vec<Py<PyList>>>,
         blocks: OnceLock<Vec<Py<PyList>>>,
         images: OnceLock<Vec<Py<PyList>>>,
+        drawings: OnceLock<Vec<Py<PyList>>>,
         annotations: OnceLock<Vec<Py<PyList>>>,
         fields: OnceLock<Vec<Py<PyList>>>,
         info: OnceLock<Vec<Py<PageInfo>>>,
@@ -7832,6 +8068,13 @@ def saslprep(text):
             self.page_lists(py, &self.images, |py| {
                 let images = extract_images(py, self.source(), self.password.clone())?;
                 per_page(py, images, self.count, |image| Some(image.page))
+            })
+        }
+
+        fn drawing_lists(&self, py: Python<'_>) -> PyResult<&Vec<Py<PyList>>> {
+            self.page_lists(py, &self.drawings, |py| {
+                let drawings = extract_drawings(py, self.source(), self.password.clone())?;
+                per_page(py, drawings, self.count, |drawing| Some(drawing.page))
             })
         }
 
@@ -7978,6 +8221,7 @@ def saslprep(text):
                 words: OnceLock::new(),
                 blocks: OnceLock::new(),
                 images: OnceLock::new(),
+                drawings: OnceLock::new(),
                 annotations: OnceLock::new(),
                 fields: OnceLock::new(),
                 info: OnceLock::new(),
@@ -8098,6 +8342,12 @@ def saslprep(text):
         #[getter]
         fn images<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
             joined(py, self.image_lists(py)?)
+        }
+
+        /// Every vector drawing, page by page.
+        #[getter]
+        fn drawings<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+            joined(py, self.drawing_lists(py)?)
         }
 
         /// Every annotation, page by page.
@@ -9105,6 +9355,12 @@ def saslprep(text):
         #[getter]
         fn images<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
             self.list(py, self.document.get().image_lists(py))
+        }
+
+        /// The vector drawings of the page.
+        #[getter]
+        fn drawings<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+            self.list(py, self.document.get().drawing_lists(py))
         }
 
         /// The annotations of the page.
