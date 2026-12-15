@@ -2205,6 +2205,54 @@ def extract_blocks(path: PdfSource, *, password: str | None = None) -> list[Bloc
     """Return every block of text of the PDF, page by page, with its box."""
     ...
 
+def extract_dict(
+    path: PdfSource,
+    *,
+    chars: bool = False,
+    pages: Sequence[int] | None = None,
+    password: str | None = None,
+) -> list[dict]:
+    """Return the text of the PDF as a tree, one dictionary for each page.
+
+    A page has `page` (from 1), `width`, `height` and `blocks`. A block has `number`, `type`
+    (0, text), `bbox` and `lines`; a line has `wmode` (1 if vertical), `dir` (the direction it runs in),
+    `bbox`, `quad` and `spans`; a span has `text`, `font`, `size`, `flags` (2 italic, 4 serif, 8 monospaced,
+    16 bold, from the name of the font), `color` (an integer `0xRRGGBB`), `ascender`, `descender`, `origin`,
+    `bbox`, `quad` and, with `chars`, `chars`: each with `c`, `origin`, `bbox` and `quad`. A `quad` is
+    `(upper left, upper right, lower left, lower right)`, turned as the text is. Points are measured as the
+    box of a `Word` is. `pages` are the pages to read, from 1 (all by default).
+    """
+    ...
+
+def extract_json(
+    path: PdfSource,
+    *,
+    chars: bool = False,
+    pages: Sequence[int] | None = None,
+    password: str | None = None,
+    indent: int | None = None,
+) -> str:
+    """Return what `extract_dict` gives as JSON."""
+    ...
+
+def extract_html(
+    path: PdfSource,
+    *,
+    pages: Sequence[int] | None = None,
+    password: str | None = None,
+) -> str:
+    """Return the text of the PDF as HTML, each line placed where it is on its page."""
+    ...
+
+def extract_xml(
+    path: PdfSource,
+    *,
+    pages: Sequence[int] | None = None,
+    password: str | None = None,
+) -> str:
+    """Return the text of the PDF as XML, down to each character with its quad."""
+    ...
+
 def extract_images(path: PdfSource, *, password: str | None = None) -> list[Image]:
     """Return every image of the PDF, page by page, with its box and its file."""
     ...

@@ -64,4 +64,4 @@ and images too, from 0, to tell what is over what.
 
 `Document.drawings` and `Page.drawings` give the same lists, read once.
 
-Next: [count pages](count-pages.md).
+Next: [text as a tree](extract-dict.md).

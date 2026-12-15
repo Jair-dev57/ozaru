@@ -46,7 +46,8 @@ mod ozaru {
     use ozaru_engine::text::{
         PageProblem, RegionKind, TableStrategy, TextBlock, document_blocks,
         document_blocks_colored, document_markdown, document_structure, document_tables,
-        document_text, element_text, line_text, page_search, page_spans, table_markdown, tag_texts,
+        document_text, element_text, line_text, page_search, page_spans, page_tree, table_markdown,
+        tag_texts,
     };
     use ozaru_engine::writer::{
         Algorithm, AnnotationChanges, AnnotationFilter, AnnotationShape, Canvas, CleanReport,
@@ -5721,6 +5722,117 @@ def saslprep(text):
             warn(py, failure, "text")?;
         }
         Ok(spans_of(&pages))
+    }
+
+    // The text of `pages` as dictionaries, with points from the top left of the
+    // visible area of each page.
+    fn dicts_of<'py>(
+        py: Python<'py>,
+        pages: &[PageOfBlocks],
+        only: Option<&[usize]>,
+        chars: bool,
+    ) -> PyResult<Vec<Bound<'py, PyDict>>> {
+        let mut result = Vec::new();
+        for (index, (area, blocks)) in pages.iter().enumerate() {
+            if only.is_some_and(|only| !only.contains(&index)) {
+                continue;
+            }
+            let point = |(x, y): (f64, f64)| (x - area.left, area.top - y);
+            // PyMuPDF's order of the corners of a quad: upper left, upper right,
+            // lower left, lower right.
+            let quad = |q: [(f64, f64); 4]| (point(q[3]), point(q[2]), point(q[0]), point(q[1]));
+            let page = PyDict::new(py);
+            page.set_item("page", index + 1)?;
+            page.set_item("width", area.right - area.left)?;
+            page.set_item("height", area.top - area.bottom)?;
+            let mut out_blocks = Vec::new();
+            for (number, block) in page_tree(blocks).into_iter().enumerate() {
+                let item = PyDict::new(py);
+                item.set_item("number", number + 1)?;
+                item.set_item("type", 0)?;
+                item.set_item("bbox", from_top_left(block.bbox, *area))?;
+                let mut lines = Vec::new();
+                for line in block.lines {
+                    let l = PyDict::new(py);
+                    l.set_item("wmode", u8::from(line.vertical))?;
+                    l.set_item("dir", (line.direction.0 + 0.0, 0.0 - line.direction.1))?;
+                    l.set_item("bbox", from_top_left(line.bbox, *area))?;
+                    l.set_item("quad", quad(line.quad))?;
+                    let mut spans = Vec::new();
+                    for span in line.spans {
+                        let d = PyDict::new(py);
+                        d.set_item("text", span.text)?;
+                        d.set_item("font", span.font)?;
+                        d.set_item("size", span.size)?;
+                        d.set_item("flags", span.flags)?;
+                        let [r, g, b] = span.color;
+                        d.set_item(
+                            "color",
+                            (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b),
+                        )?;
+                        d.set_item("ascender", span.ascender)?;
+                        d.set_item("descender", span.descender)?;
+                        d.set_item("origin", point(span.origin))?;
+                        d.set_item("bbox", from_top_left(span.bbox, *area))?;
+                        d.set_item("quad", quad(span.quad))?;
+                        if chars {
+                            let mut list = Vec::new();
+                            for c in span.chars {
+                                let e = PyDict::new(py);
+                                e.set_item("c", c.text)?;
+                                e.set_item("origin", point(c.origin))?;
+                                e.set_item("bbox", from_top_left(c.bbox, *area))?;
+                                e.set_item("quad", quad(c.quad))?;
+                                list.push(e);
+                            }
+                            d.set_item("chars", list)?;
+                        }
+                        spans.push(d);
+                    }
+                    l.set_item("spans", spans)?;
+                    lines.push(l);
+                }
+                item.set_item("lines", lines)?;
+                out_blocks.push(item);
+            }
+            page.set_item("blocks", out_blocks)?;
+            result.push(page);
+        }
+        Ok(result)
+    }
+
+    /// Return the text of the PDF as a tree, one dictionary for each page:
+    /// blocks of lines of spans, each with its box, its quad and its font, and
+    /// with `chars` the characters of each span, with their quads.
+    ///
+    /// `pages` are the pages to read, counted from 1 (all by default).
+    #[pyfunction]
+    #[pyo3(signature = (path, *, chars = false, pages = None, password = None))]
+    fn extract_dict<'py>(
+        py: Python<'py>,
+        path: Source,
+        chars: bool,
+        pages: Option<Vec<i64>>,
+        password: Option<String>,
+    ) -> PyResult<Vec<Bound<'py, PyDict>>> {
+        let password = password_candidates(py, password)?;
+        let (found, failures) = work(py, || {
+            let data = path.load()?;
+            in_new_thread(move || extract_colored_blocks(&data, password.as_deref()))
+                .unwrap_or_else(|_| Err(damaged()))
+        })??;
+        let only = pages
+            .map(|pages| page_indexes(Some(pages), found.len()))
+            .transpose()?;
+        for failure in &failures {
+            if only
+                .as_ref()
+                .is_none_or(|only| only.contains(&failure.index))
+            {
+                warn(py, failure, "text")?;
+            }
+        }
+        dicts_of(py, &found, only.as_deref(), chars)
     }
 
     /// Find `text` in the PDF and return where it is, page by page.

@@ -11,6 +11,7 @@ mod markdown;
 mod structure;
 mod tables;
 mod tags;
+mod tree;
 mod word;
 
 pub use analysis::{TextMatch, TextSpan, is_bold_name, is_italic_name, page_search, page_spans};
@@ -30,4 +31,5 @@ pub use structure::{
 };
 pub use tables::{Table, TableCell, TableStrategy, page_tables};
 pub use tags::{element_text, tag_texts};
+pub use tree::{TreeBlock, TreeChar, TreeLine, TreeSpan, page_tree};
 pub use word::{TextWord, line_text, line_words, needs_space};
