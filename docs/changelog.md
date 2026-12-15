@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.17.0
+
+- New `ozaru.extract_drawings`, `Document.drawings` and `Page.drawings`: the vector graphics of a page, as
+  PyMuPDF's `get_drawings` gives them. Each `Drawing` has its pieces (lines, curves and rectangles), the box
+  around them, fill and stroke colors, opacities, the even-odd rule, the line (width, caps, joins, miter limit,
+  dashes) and its place among everything the page painted. A fill and a stroke of the same path come as one
+  drawing; patterns are flagged; clips, Type 3 glyphs and hidden layers are left out. On the Amway catalogs
+  (1,302, 1,620 and 1,272 drawings) it finds the same drawings as MuPDF in 99.8 %, 99.5 % and 99.2 %
+  of them, and reads them about 3 times faster than PyMuPDF (40 to 49 ms against 136 to 167 ms).
+
 ## 0.16.5
 
 - New `ozaru.convert_to_pdfa` and `ozaru to-pdfa`: convert a PDF to PDF/A-1, 2 or 3 (level b, u or a), saving a

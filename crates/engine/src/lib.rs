@@ -13,6 +13,7 @@ pub mod compare;
 pub mod content;
 pub mod crypto;
 pub mod document;
+pub mod drawings;
 pub mod filters;
 pub mod fonts;
 pub mod functions;

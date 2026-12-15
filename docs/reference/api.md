@@ -327,6 +327,68 @@ Writes `data` to the file `path`, replacing it if it exists. Raises
 Two `Image` are equal when all their attributes are, and they can be used in
 sets and as dictionary keys.
 
+## `extract_drawings`
+
+```python
+ozaru.extract_drawings(path: PdfSource, *, password: str | None = None) -> list[ozaru.Drawing]
+```
+
+Returns the vector graphics of the document, page by page, in the order they are
+painted: every path the page fills or strokes, with its lines, curves and
+rectangles, its colors and its line. A fill and then a stroke of the same path,
+with nothing between, are one drawing. Paths that only clip, the glyphs of Type 3
+fonts and the paths of hidden layers aren't listed. See
+[Extract drawings](../tutorial/extract-drawings.md).
+
+**Parameters**: the same as `extract_images`.
+
+**Returns**
+
+`list[Drawing]`: the drawings of the document. A page that could not be read has
+none.
+
+**Warns**
+
+`PageWarning`, once for each page that could not be read, or whose content
+could only be read in part.
+
+**Raises**
+
+The same exceptions as `extract_text`.
+
+## `Drawing`
+
+```python
+class ozaru.Drawing
+```
+
+A path of a page, returned by `extract_drawings`. Its attributes are read-only.
+Two `Drawing` are equal when all their attributes are, and they can be used in
+sets and as dictionary keys.
+
+| Attribute | Type    | Description |
+|-----------|---------|-------------|
+| `page`    | `int`   | The number of its page, from 1 |
+| `number`  | `int`   | The number of the drawing on the page, from 1 |
+| `items`   | `list[tuple]` | Its pieces: `("l", from, to)`, `("c", from, control1, control2, to)` or `("re", (x0, y0, x1, y1))`. Points are `(x, y)` |
+| `kind`    | `str`   | `"f"` filled, `"s"` stroked, `"fs"` both |
+| `bbox`    | `tuple[float, float, float, float]` | The box around it, `(x0, y0, x1, y1)`, measured as the box of a `Word` is |
+| `fill`    | `tuple[float, float, float]` or `None` | The fill color, each from 0 to 1. `None` if it was not filled with a color |
+| `stroke`  | `tuple[float, float, float]` or `None` | The stroke color. `None` if it was not stroked with a color |
+| `fill_pattern`, `stroke_pattern` | `bool` | Whether a pattern painted the fill, or the stroke |
+| `fill_opacity`, `stroke_opacity` | `float` | From 0 to 1 |
+| `even_odd` | `bool` | Whether the fill used the even-odd rule |
+| `width`   | `float` | The line width in points. 0 if it was not stroked |
+| `line_cap` | `str`  | `"butt"`, `"round"` or `"square"` |
+| `line_join` | `str` | `"miter"`, `"round"` or `"bevel"` |
+| `miter_limit` | `float` | |
+| `dashes`  | `list[float]` | The lengths of dashes and gaps in points. Empty for a solid line |
+| `dash_phase` | `float` | |
+| `closed`  | `bool`  | Whether its last subpath was closed |
+| `sequence` | `int`  | Its place among everything the page painted (paths, text and images), from 0 |
+
+`Document` and `Page` have a `drawings` attribute.
+
 ## `page_count`
 
 ```python

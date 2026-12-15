@@ -163,6 +163,9 @@ pub struct PaintedPath {
     /// Whether it was stroked, with the line and colors of `paint`.
     pub stroke: bool,
     pub paint: PaintState,
+    /// Whether it is part of a Type 3 glyph: the shape of a character, not
+    /// a drawing of the page.
+    pub in_glyph: bool,
 }
 
 /// One thing painted: an index into the `paths`, `glyphs` or `images` of the
@@ -1227,6 +1230,7 @@ impl<'i, 'r, 'f> Run<'i, 'r, 'f> {
                 fill,
                 stroke,
                 paint: state.paint.clone(),
+                in_glyph: self.type3_depth > 0,
             });
         }
         if let Some(rule) = self.pending_clip.take()

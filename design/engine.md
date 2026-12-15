@@ -466,7 +466,7 @@ the numbers follow the rule of the last digit up to 5:
    tags (0.16.1, done), editing them (0.16.2, done), PDF/A checks (0.16.3, done), PDF/UA checks (0.16.4, done), and converting to PDF/A
    with the review of the block (0.16.5, done).
 8. **Extraction parity** (0.17.x), what PyMuPDF gives that ozaru doesn't: the vector graphics of a page
-   (`get_drawings`), the text as structured data (dict, JSON, HTML, XML) with the characters, quads and the text
+   (`get_drawings`, 0.17.0, done), the text as structured data (dict, JSON, HTML, XML) with the characters, quads and the text
    trace, the placement of every image, the fonts of a file and their extraction, and the text under a selection.
 9. **Writing text and drawing** (0.18.x): text in a box with wrapping and alignment, text in a rectangle that fits,
    a `Shape` builder of paths, the built-in fonts of Asian scripts, kerning and ligatures, replacing text in place
