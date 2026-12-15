@@ -340,6 +340,18 @@ An image of a PDF, returned by `extract_images`. Its attributes are read-only.
 | `height`  | `int` or `None` | Its height in pixels. `None` if the image is damaged |
 | `format`  | `str` or `None` | `"jpeg"`, `"jp2"` or `"png"`: the format of `data` |
 | `data`    | `bytes` or `None` | The image as a file |
+| `matrix`  | `tuple` of 6 floats | Where it is placed: the matrix `(a, b, c, d, e, f)` that takes the unit square of the image, from its top left corner with `y` down, to the page, in points from the top left corner. An image not turned or mirrored is `(width, height)` on the diagonal: `(w, 0, 0, h, x, y)` |
+| `quad`    | 4 points | Its corners as placed, turned as the image is: upper left, upper right, lower left, lower right |
+| `rotation` | `float` | How far it is turned, counterclockwise, from 0 up to 360 degrees |
+| `flipped` | `bool` | Whether it is mirrored |
+| `display_size` | `tuple[float, float]` | Its size on the page, in points |
+| `dpi`     | `tuple[float, float]` or `None` | Its resolution as placed, pixels per inch across and down |
+| `opacity` | `float` | The opacity it was painted with, 0 to 1 |
+| `colorspace` | `str` or `None` | `"DeviceRGB"`, `"ICCBased"`, `"Indexed"`, `"Separation"`... |
+| `bpc`     | `int` or `None` | Bits of each color component |
+| `mask`    | `bool`  | Whether it is a stencil mask |
+| `xref`    | `int` or `None` | The number of its object in the file; `None` for an inline image |
+| `inline`  | `bool`  | Whether it is an inline image |
 
 JPEG and JPEG 2000 images are given as the PDF has them, byte for byte, except
 JPEG images with a mask or in CMYK, which are decoded and written as PNG like
