@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.17.3
+
+- `Image` now says how it is placed on its page, as PyMuPDF's `get_image_info` does: `matrix` (the same six
+  numbers as its `transform`), `quad` (the four corners, turned as the image is), `rotation`, `flipped`,
+  `display_size`, `dpi` (the resolution it has as placed, not the one it declares), `opacity`, `colorspace`,
+  `bpc`, `mask`, `xref` and `inline`. On the Amway catalogs and the WhatsApp guide the matrix equals MuPDF's for
+  every image both find.
+- The opacity of the graphics state (`/ca`) is now followed when reading the images of a page.
+
 ## 0.17.2
 
 - New `ozaru.extract_trace`: the trace of the text of a page, as PyMuPDF's `get_texttrace`. Every string the page

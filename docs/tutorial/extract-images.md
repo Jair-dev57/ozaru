@@ -37,6 +37,23 @@ is: in points from the top left corner of the page, before the page is rotated.
 An image painted several times, like a logo on every page, comes once for each
 time it is painted.
 
+## How an image is placed
+
+Besides its box, an `Image` says how it sits on the page: `matrix` (the same
+`(a, b, c, d, e, f)` as PyMuPDF's `transform`), the four corners in `quad`,
+`rotation` in degrees counterclockwise, `flipped` if it is mirrored,
+`display_size` in points and `dpi`, the resolution it has once placed:
+a 2000-pixel photo drawn 5 inches wide has 400 dpi, and a scan placed small has
+more than it needs. `opacity` is the one it was painted with, `colorspace` and
+`bpc` describe its pixels, and `xref` is the number of its object in the file
+(`None` and `inline` for one written in the page).
+
+```python
+for image in ozaru.extract_images("brochure.pdf"):
+    if image.dpi and image.dpi[0] < 150:
+        print(f"page {image.page}: {image.dpi[0]:.0f} dpi, too low to print")
+```
+
 `width` and `height` are the size of the image in pixels, which has nothing to do
 with the size it has on the page: a large photo can be painted small.
 

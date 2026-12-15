@@ -697,6 +697,9 @@ def saslprep(text):
         }
     }
 
+    // Four points: the corners of something placed on a page.
+    type Corners = ((f64, f64), (f64, f64), (f64, f64), (f64, f64));
+
     /// An image of a PDF, and where it is on its page.
     ///
     /// The box is measured as the box of a `Word` is.
@@ -720,6 +723,20 @@ def saslprep(text):
         height: Option<u32>,
         #[pyo3(get)]
         format: Option<&'static str>,
+        // The matrix that takes the unit square the image fills, from its top
+        // left corner with `y` down, to the page in points from the top left
+        // corner of the visible area.
+        matrix: (f64, f64, f64, f64, f64, f64),
+        #[pyo3(get)]
+        opacity: f64,
+        #[pyo3(get)]
+        colorspace: Option<String>,
+        #[pyo3(get)]
+        bpc: Option<u8>,
+        #[pyo3(get)]
+        mask: bool,
+        #[pyo3(get)]
+        xref: Option<u32>,
         file: Option<Vec<u8>>,
         // Why there is no file, if there isn't.
         missing: &'static str,
@@ -731,6 +748,65 @@ def saslprep(text):
         #[getter]
         fn bbox(&self) -> (f64, f64, f64, f64) {
             (self.x0, self.y0, self.x1, self.y1)
+        }
+
+        /// Where the image is placed: `(a, b, c, d, e, f)`, the matrix that takes
+        /// the unit square the image fills (its upper left corner at `(0, 0)`,
+        /// its lower right at `(1, 1)`, `y` growing down as its rows do) to the
+        /// page, in points from the top left corner of the visible area, with
+        /// `y` growing downwards. An image that isn't turned or mirrored is
+        /// `(width, 0, 0, height, x, y)`.
+        #[getter]
+        fn matrix(&self) -> (f64, f64, f64, f64, f64, f64) {
+            self.matrix
+        }
+
+        /// The corners of the image on the page: upper left, upper right, lower
+        /// left and lower right, turned as the image is.
+        #[getter]
+        fn quad(&self) -> Corners {
+            let (a, b, c, d, e, f) = self.matrix;
+            let at = |x: f64, y: f64| (a * x + c * y + e, b * x + d * y + f);
+            (at(0.0, 0.0), at(1.0, 0.0), at(0.0, 1.0), at(1.0, 1.0))
+        }
+
+        /// How far the image is turned on the page, counterclockwise, from 0 up
+        /// to 360 degrees.
+        #[getter]
+        fn rotation(&self) -> f64 {
+            let (a, b, ..) = self.matrix;
+            (-b).atan2(a).to_degrees().rem_euclid(360.0)
+        }
+
+        /// Whether the image is mirrored.
+        #[getter]
+        fn flipped(&self) -> bool {
+            let (a, b, c, d, ..) = self.matrix;
+            a * d - b * c < 0.0
+        }
+
+        /// The size the image has on the page, `(width, height)` in points.
+        #[getter]
+        fn display_size(&self) -> (f64, f64) {
+            let (a, b, c, d, ..) = self.matrix;
+            (a.hypot(b), c.hypot(d))
+        }
+
+        /// The resolution the image has on the page, `(x, y)` in pixels per inch.
+        /// `None` if the image is damaged or has no size on the page.
+        #[getter]
+        fn dpi(&self) -> Option<(f64, f64)> {
+            let (a, b, c, d, ..) = self.matrix;
+            let (w, h) = (f64::from(self.width?), f64::from(self.height?));
+            let (pw, ph) = (a.hypot(b), c.hypot(d));
+            (pw > 1e-9 && ph > 1e-9).then(|| (w / pw * 72.0, h / ph * 72.0))
+        }
+
+        /// Whether it is an inline image, written in the content of the page and
+        /// not an object of the file.
+        #[getter]
+        fn inline(&self) -> bool {
+            self.xref.is_none()
         }
 
         /// The image file, in its `format`: `None` if ozaru can't give it yet.
@@ -783,6 +859,8 @@ def saslprep(text):
             (
                 (self.page, self.number, self.x0, self.y0, self.x1, self.y1),
                 (self.width, self.height, self.format),
+                (self.matrix, self.opacity, self.colorspace.clone(), self.bpc),
+                (self.mask, self.xref),
                 self.file.as_deref().map(|data| PyBytes::new(py, data)),
             )
                 .into_pyobject(py)
@@ -1873,9 +1951,37 @@ def saslprep(text):
                 } else {
                     "ozaru can't read this kind of image yet"
                 };
+                let area = visible[index];
+                let m = image.matrix;
+                // To the top left corner of the visible area, `y` down.
+                // The unit square from the image's top left corner, `y` down.
+                let matrix = (
+                    m.a,
+                    -m.b,
+                    -m.c,
+                    m.d,
+                    m.e + m.c - area.left,
+                    area.top - (m.f + m.d),
+                );
+                let describe = |d: &ozaru_engine::images::ImageDescription| {
+                    let name = |o: &ozaru_engine::syntax::Object| {
+                        o.as_name()
+                            .map(|n| String::from_utf8_lossy(n.as_bytes()).into_owned())
+                    };
+                    d.color_space.as_ref().and_then(|space| {
+                        name(space)
+                            .or_else(|| space.as_array().and_then(|a| a.first()).and_then(name))
+                    })
+                };
                 images.push(Image {
                     page: index + 1,
                     number: number + 1,
+                    matrix,
+                    opacity: image.opacity,
+                    colorspace: image.description.as_ref().and_then(describe),
+                    bpc: image.description.as_ref().map(|d| d.bits_per_component),
+                    mask: image.description.as_ref().is_some_and(|d| d.image_mask),
+                    xref: image.id.map(|id| id.number),
                     x0,
                     y0,
                     x1,
