@@ -455,3 +455,24 @@ path = "fuzz_targets/pdfua.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "drawings"
+path = "fuzz_targets/drawings.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "text_tree"
+path = "fuzz_targets/text_tree.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fonts_inventory"
+path = "fuzz_targets/fonts_inventory.rs"
+test = false
+doc = false
+bench = false

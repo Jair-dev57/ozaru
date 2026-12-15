@@ -88,3 +88,14 @@ def test_equality_still_tells_placements_apart():
     b = ozaru.extract_images(image_pdf("q 100 0 0 50 0 0 cm /Im Do Q"))[0]
     c = ozaru.extract_images(image_pdf("q 100 0 0 50 10 0 cm /Im Do Q"))[0]
     assert a == b and hash(a) == hash(b) and a != c
+
+
+def test_data_false_only_locates_the_images():
+    data = image_pdf("q 100 0 0 50 20 10 cm /Im Do Q")
+    full = ozaru.extract_images(data)[0]
+    (light,) = ozaru.extract_images(data, data=False)
+    assert light.data is None and light.format is None
+    assert (light.matrix, light.bbox, light.dpi, light.xref) == (full.matrix, full.bbox, full.dpi, full.xref)
+    assert (light.width, light.height, light.colorspace, light.bpc) == (2, 2, "DeviceGray", 8)
+    with pytest.raises(ValueError, match="wasn't read"):
+        light.save("x.png")

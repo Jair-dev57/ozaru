@@ -34,7 +34,7 @@ mod ozaru {
     };
     use ozaru_engine::drawings::{DrawItem, document_drawings};
     use ozaru_engine::fonts::{StandardFont, document_fonts};
-    use ozaru_engine::images::{ImageFormat, document_images};
+    use ozaru_engine::images::{ImageFormat, document_image_placements, document_images};
     use ozaru_engine::render::{
         PictureFormat, PictureOptions, RenderOptions, render_page as draw_page,
     };
@@ -1932,12 +1932,18 @@ def saslprep(text):
     fn extract_page_images(
         data: &[u8],
         password: Option<&[Vec<u8>]>,
+        files: bool,
     ) -> PyResult<(Vec<Image>, Vec<PageFailure>)> {
         let mut document = unlocked_document(data, password)?;
         let visible: Vec<Rectangle> = document.pages().iter().map(Page::crop_box).collect();
         let mut images = Vec::new();
         let mut failures = Vec::new();
-        for (index, page) in document_images(&mut document).into_iter().enumerate() {
+        let read = if files {
+            document_images(&mut document)
+        } else {
+            document_image_placements(&mut document)
+        };
+        for (index, page) in read.into_iter().enumerate() {
             note_problem(&mut failures, index, page.problem);
             for (number, image) in page.images.into_iter().enumerate() {
                 let (x0, y0, x1, y1) = from_top_left(image.bbox, visible[index]);
@@ -1946,7 +1952,9 @@ def saslprep(text):
                     ImageFormat::Jpeg2000 => "jp2",
                     ImageFormat::Png => "png",
                 });
-                let missing = if image.description.is_none() {
+                let missing = if !files {
+                    "it wasn't read: use extract_images without data=False"
+                } else if image.description.is_none() {
                     "the image is damaged"
                 } else {
                     "ozaru can't read this kind of image yet"
@@ -2176,17 +2184,21 @@ def saslprep(text):
     }
 
     /// Return every image of the PDF, page by page, with its box and its file.
+    ///
+    /// With `data=False` the images are only located, as fast as reading the
+    /// pages: they have their place, size and color space, and no file.
     #[pyfunction]
-    #[pyo3(signature = (path, *, password = None))]
+    #[pyo3(signature = (path, *, data = true, password = None))]
     fn extract_images(
         py: Python<'_>,
         path: Source,
+        data: bool,
         password: Option<String>,
     ) -> PyResult<Vec<Image>> {
         let password = password_candidates(py, password)?;
         let (images, failures) = work(py, || {
-            let data = path.load()?;
-            in_new_thread(move || extract_page_images(&data, password.as_deref()))
+            let bytes = path.load()?;
+            in_new_thread(move || extract_page_images(&bytes, password.as_deref(), data))
                 .unwrap_or_else(|_| Err(damaged()))
         })??;
         for failure in &failures {
@@ -8580,7 +8592,7 @@ def saslprep(text):
 
         fn image_lists(&self, py: Python<'_>) -> PyResult<&Vec<Py<PyList>>> {
             self.page_lists(py, &self.images, |py| {
-                let images = extract_images(py, self.source(), self.password.clone())?;
+                let images = extract_images(py, self.source(), true, self.password.clone())?;
                 per_page(py, images, self.count, |image| Some(image.page))
             })
         }

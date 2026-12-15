@@ -2387,8 +2387,11 @@ def extract_fonts(path: PdfSource, *, password: str | None = None) -> list[Font]
     the font file."""
     ...
 
-def extract_images(path: PdfSource, *, password: str | None = None) -> list[Image]:
-    """Return every image of the PDF, page by page, with its box and its file."""
+def extract_images(path: PdfSource, *, data: bool = True, password: str | None = None) -> list[Image]:
+    """Return every image of the PDF, page by page, with its box and its file.
+
+    With `data=False` the images are only located, as fast as reading the pages: they have their place,
+    size and color space, and no file (`data` and `format` are `None`)."""
     ...
 
 def extract_drawings(path: PdfSource, *, password: str | None = None) -> list[Drawing]:

@@ -54,6 +54,10 @@ for image in ozaru.extract_images("brochure.pdf"):
         print(f"page {image.page}: {image.dpi[0]:.0f} dpi, too low to print")
 ```
 
+If you only need where the images are, `ozaru.extract_images(path, data=False)`
+doesn't decode them: it gives the place, size and color space of each one,
+without a file (`data` and `format` are `None`), as fast as reading the pages.
+
 `width` and `height` are the size of the image in pixels, which has nothing to do
 with the size it has on the page: a large photo can be painted small.
 
