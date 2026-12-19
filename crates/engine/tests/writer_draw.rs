@@ -785,3 +785,38 @@ fn an_image_keeps_the_opacity_set_before_it() {
         "{g} {b}"
     );
 }
+
+#[test]
+fn the_even_odd_rule_leaves_a_path_inside_another_as_a_hole() {
+    let paint = |even_odd: bool| {
+        let mut canvas = Canvas::new();
+        canvas.set_fill_color([0, 0, 255]);
+        canvas.rectangle(100.0, 500.0, 200.0, 200.0).unwrap();
+        canvas.rectangle(150.0, 550.0, 100.0, 100.0).unwrap();
+        if even_odd {
+            canvas.fill_even_odd();
+        } else {
+            canvas.fill();
+        }
+        edited(&blank(), |editor| editor.draw(0, &canvas).unwrap())
+    };
+    // Pixel (200, 192) is the point (200, 600): the middle of the inner square.
+    assert_eq!(pixel(&paint(true), 200, 192), [255, 255, 255]);
+    assert_eq!(pixel(&paint(true), 120, 192), [0, 0, 255]);
+    // With the default rule, two rectangles drawn the same way are all filled.
+    assert_eq!(pixel(&paint(false), 200, 192), [0, 0, 255]);
+}
+
+#[test]
+fn a_miter_limit_is_written_and_a_wrong_one_is_an_error() {
+    let mut canvas = Canvas::new();
+    canvas.set_miter_limit(4.0).unwrap();
+    canvas.fill_and_stroke_even_odd();
+    let content = String::from_utf8(canvas.content().to_vec()).unwrap();
+    assert!(content.contains("4 M") && content.contains("B*"));
+    assert_eq!(
+        canvas.set_miter_limit(0.5).unwrap_err().kind(),
+        ErrorKind::NumberOutOfRange
+    );
+    assert!(canvas.set_miter_limit(f64::NAN).is_err());
+}

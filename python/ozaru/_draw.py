@@ -7,6 +7,7 @@ each from 0 to 255, or `"#rrggbb"`, `"#rgb"` or a name such as `"red"`.
 
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass
 from typing import Any, NamedTuple, Sequence, Union
@@ -196,6 +197,235 @@ class TextArea:
             "line_height": _positive(self.line_height, "line_height"),
             "overflow": self.overflow,
             "fit_min": _positive(self.min_size, "min_size") if self.fit else None,
+        }
+
+
+class Shape:
+    """A path built from lines, curves, arcs and closed figures, drawn as one piece.
+
+    Add parts with the methods, which return the shape so they chain, then put it
+    in `ozaru.draw`. Positions are in points from the top left of the page, as for
+    everything else. The path is filled with `fill` and outlined with `stroke`;
+    either can be `None`, but not both. `even_odd=True` fills a figure inside
+    another as a hole; by default both are filled.
+
+    `cap` is how the ends of a line look (`"butt"`, `"round"` or `"square"`), `join`
+    how the corners do (`"miter"`, `"round"` or `"bevel"`), and `miter_limit` how
+    long a pointed corner can be, as a multiple of the width, before it is cut.
+
+    Angles are in degrees, counterclockwise as seen on the page, with 0 pointing
+    right: a `sweep` that is positive goes counterclockwise and a negative one
+    clockwise.
+
+        shape = ozaru.Shape(1, fill="orange", stroke="black", width=2)
+        shape.move_to(100, 100).line_to(200, 100).curve_to(250, 100, 250, 200, 200, 200).close()
+        shape.circle(300, 150, 30)
+        ozaru.draw("in.pdf", "out.pdf", [shape])
+    """
+
+    def __init__(
+        self,
+        page: int,
+        *,
+        fill: Color | None = None,
+        stroke: Color | None = (0, 0, 0),
+        width: float = 1.0,
+        dash: Sequence[float] = (),
+        opacity: float = 1.0,
+        even_odd: bool = False,
+        cap: str = "butt",
+        join: str = "miter",
+        miter_limit: float = 10.0,
+    ) -> None:
+        self.page = page
+        self.fill = fill
+        self.stroke = stroke
+        self.width = width
+        self.dash = dash
+        self.opacity = opacity
+        self.even_odd = even_odd
+        self.cap = cap
+        self.join = join
+        self.miter_limit = miter_limit
+        self._commands: list[tuple[str, tuple[float, ...]]] = []
+        self._current: tuple[float, float] | None = None
+        self._start: tuple[float, float] | None = None
+
+    def __repr__(self) -> str:
+        return f"Shape(page={self.page}, {len(self._commands)} parts)"
+
+    def _point(self, x: float, y: float) -> tuple[float, float]:
+        return (_number(x, "x"), _number(y, "y"))
+
+    def _need_start(self) -> tuple[float, float]:
+        if self._current is None:
+            raise ValueError("The path has no current point: begin with move_to")
+        return self._current
+
+    def move_to(self, x: float, y: float) -> "Shape":
+        """Begin a new figure at `(x, y)`."""
+        point = self._point(x, y)
+        self._commands.append(("M", point))
+        self._current = self._start = point
+        return self
+
+    def line_to(self, x: float, y: float) -> "Shape":
+        """A straight line from the current point to `(x, y)`."""
+        self._need_start()
+        point = self._point(x, y)
+        self._commands.append(("L", point))
+        self._current = point
+        return self
+
+    def curve_to(
+        self, x1: float, y1: float, x2: float, y2: float, x: float, y: float
+    ) -> "Shape":
+        """A cubic Bézier curve to `(x, y)` with control points `(x1, y1)` and `(x2, y2)`."""
+        self._need_start()
+        values = (*self._point(x1, y1), *self._point(x2, y2), *self._point(x, y))
+        self._commands.append(("C", values))
+        self._current = (values[4], values[5])
+        return self
+
+    def quad_to(self, x1: float, y1: float, x: float, y: float) -> "Shape":
+        """A quadratic Bézier curve to `(x, y)` with control point `(x1, y1)`."""
+        x0, y0 = self._need_start()
+        cx, cy = self._point(x1, y1)
+        ex, ey = self._point(x, y)
+        return self.curve_to(
+            x0 + 2 / 3 * (cx - x0),
+            y0 + 2 / 3 * (cy - y0),
+            ex + 2 / 3 * (cx - ex),
+            ey + 2 / 3 * (cy - ey),
+            ex,
+            ey,
+        )
+
+    def arc(
+        self,
+        cx: float,
+        cy: float,
+        radius: float,
+        start: float,
+        sweep: float,
+        *,
+        ry: float | None = None,
+    ) -> "Shape":
+        """An arc of the circle (or ellipse, with `ry`) centered at `(cx, cy)`, from
+        the angle `start` through `sweep` degrees. If the path has a current point,
+        a line goes from it to the start of the arc; if not, the arc begins a figure."""
+        cx, cy = self._point(cx, cy)
+        rx = _positive(radius, "radius")
+        ry = rx if ry is None else _positive(ry, "ry")
+        start, sweep = _number(start, "start"), _number(sweep, "sweep")
+        if sweep == 0:
+            raise ValueError("sweep must not be zero")
+        sweep = max(-360.0, min(360.0, sweep))
+        first = math.radians(start)
+        x0, y0 = cx + rx * math.cos(first), cy - ry * math.sin(first)
+        if self._current is None:
+            self.move_to(x0, y0)
+        elif not (
+            math.isclose(self._current[0], x0, abs_tol=1e-9)
+            and math.isclose(self._current[1], y0, abs_tol=1e-9)
+        ):
+            self.line_to(x0, y0)
+        parts = max(1, math.ceil(abs(sweep) / 90 - 1e-9))
+        step = math.radians(sweep) / parts
+        k = 4 / 3 * math.tan(step / 4)
+        for index in range(parts):
+            a, b = first + index * step, first + (index + 1) * step
+            ca, sa, cb, sb = math.cos(a), math.sin(a), math.cos(b), math.sin(b)
+            self.curve_to(
+                cx + rx * (ca - k * sa),
+                cy - ry * (sa + k * ca),
+                cx + rx * (cb + k * sb),
+                cy - ry * (sb - k * cb),
+                cx + rx * cb,
+                cy - ry * sb,
+            )
+        return self
+
+    def close(self) -> "Shape":
+        """Close the figure with a line back to where it began."""
+        self._need_start()
+        self._commands.append(("Z", ()))
+        self._current = self._start
+        return self
+
+    def polygon(self, points: Sequence[tuple[float, float]], *, closed: bool = True) -> "Shape":
+        """A figure through `points`, closed by default."""
+        points = list(points)
+        if len(points) < 2:
+            raise ValueError("A polygon needs at least two points")
+        self.move_to(*points[0])
+        for x, y in points[1:]:
+            self.line_to(x, y)
+        return self.close() if closed else self
+
+    def rect(self, x0: float, y0: float, x1: float, y1: float) -> "Shape":
+        """A rectangle with corners `(x0, y0)` and `(x1, y1)`, as a closed figure."""
+        left, right = sorted((_number(x0, "x0"), _number(x1, "x1")))
+        top, bottom = sorted((_number(y0, "y0"), _number(y1, "y1")))
+        return self.polygon([(left, top), (right, top), (right, bottom), (left, bottom)])
+
+    def rounded_rect(
+        self, x0: float, y0: float, x1: float, y1: float, radius: float
+    ) -> "Shape":
+        """A rectangle with round corners of `radius` (at most half of the smaller side)."""
+        left, right = sorted((_number(x0, "x0"), _number(x1, "x1")))
+        top, bottom = sorted((_number(y0, "y0"), _number(y1, "y1")))
+        r = min(_positive(radius, "radius"), (right - left) / 2, (bottom - top) / 2)
+        if r <= 0:
+            return self.rect(left, top, right, bottom)
+        self.move_to(left + r, top)
+        self.line_to(right - r, top).arc(right - r, top + r, r, 90, -90)
+        self.line_to(right, bottom - r).arc(right - r, bottom - r, r, 0, -90)
+        self.line_to(left + r, bottom).arc(left + r, bottom - r, r, -90, -90)
+        self.line_to(left, top + r).arc(left + r, top + r, r, 180, -90)
+        return self.close()
+
+    def circle(self, cx: float, cy: float, radius: float) -> "Shape":
+        """A circle, as a closed figure."""
+        return self.ellipse(cx - radius, cy - radius, cx + radius, cy + radius)
+
+    def ellipse(self, x0: float, y0: float, x1: float, y1: float) -> "Shape":
+        """An ellipse inside the box with corners `(x0, y0)` and `(x1, y1)`, as a closed figure."""
+        left, right = sorted((_number(x0, "x0"), _number(x1, "x1")))
+        top, bottom = sorted((_number(y0, "y0"), _number(y1, "y1")))
+        rx, ry = (right - left) / 2, (bottom - top) / 2
+        if rx <= 0 or ry <= 0:
+            raise ValueError("An ellipse needs a box with some width and height")
+        cx, cy = (left + right) / 2, (top + bottom) / 2
+        self.move_to(cx + rx, cy)
+        self.arc(cx, cy, rx, 0, 360, ry=ry)
+        return self.close()
+
+    def _op(self) -> dict[str, Any]:
+        if self.fill is None and self.stroke is None:
+            raise ValueError("A shape needs a fill, a stroke or both")
+        if not self._commands:
+            raise ValueError("The shape is empty: add lines, curves or figures to it")
+        if self.cap not in ("butt", "round", "square"):
+            raise ValueError(f"cap must be 'butt', 'round' or 'square', not {self.cap!r}")
+        if self.join not in ("miter", "round", "bevel"):
+            raise ValueError(f"join must be 'miter', 'round' or 'bevel', not {self.join!r}")
+        miter = _number(self.miter_limit, "miter_limit")
+        if miter < 1:
+            raise ValueError("miter_limit must be at least 1")
+        return {
+            "kind": "path",
+            "page": _page(self.page),
+            "commands": [(code, list(values)) for code, values in self._commands],
+            "fill": _color(self.fill, "fill"),
+            "stroke": _color(self.stroke, "stroke"),
+            "width": _positive(self.width, "width"),
+            "dash": tuple(_positive(d, "a dash length") for d in self.dash),
+            "opacity": _opacity(self.opacity),
+            "even_odd": bool(self.even_odd),
+            "cap": self.cap,
+            "join": self.join,
+            "miter_limit": miter,
         }
 
 

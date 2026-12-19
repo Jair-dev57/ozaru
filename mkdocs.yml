@@ -88,6 +88,7 @@ nav:
       - Edit the information and the pages: tutorial/edit-the-document.md
       - Draw on pages and add watermarks: tutorial/draw-on-pages.md
       - Text in a box: tutorial/text-area.md
+      - Shapes: tutorial/shapes.md
       - Highlight and underline text: tutorial/mark-text.md
       - Redact text and images: tutorial/redact.md
       - Sanitize a PDF: tutorial/sanitize.md

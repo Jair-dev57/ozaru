@@ -201,6 +201,17 @@ impl Canvas {
         self.op(&format!("{value} j"));
     }
 
+    /// How long a mitered corner can be, as a multiple of the line width,
+    /// before it is cut off (`M`). The default is 10.
+    pub fn set_miter_limit(&mut self, limit: f64) -> Result<()> {
+        finite(&[limit])?;
+        if limit < 1.0 {
+            return Err(Error::new(ErrorKind::NumberOutOfRange, 0));
+        }
+        self.op(&format!("{} M", num(limit)));
+        Ok(())
+    }
+
     /// A dashed line: `lengths` alternate between dash and gap, starting
     /// `phase` points in. An empty list is a solid line.
     pub fn set_dash(&mut self, lengths: &[f64], phase: f64) -> Result<()> {
@@ -281,6 +292,18 @@ impl Canvas {
     /// Fills the path with the fill color (`f`).
     pub fn fill(&mut self) {
         self.op("f");
+    }
+
+    /// Fills the path with the even-odd rule (`f*`): a region inside an odd
+    /// number of the path's outlines is filled, so a path inside another one
+    /// is a hole.
+    pub fn fill_even_odd(&mut self) {
+        self.op("f*");
+    }
+
+    /// Fills the path with the even-odd rule and strokes it (`B*`).
+    pub fn fill_and_stroke_even_odd(&mut self) {
+        self.op("B*");
     }
 
     /// Strokes the path with the stroke color (`S`).
