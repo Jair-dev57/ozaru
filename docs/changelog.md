@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.18.0
+
+- New `ozaru.TextArea` item for `ozaru.draw`: text that fills a rectangle. Lines break at spaces to fit the
+  width, new lines start paragraphs, long words break between letters, and `align` (left, center, right or
+  justify), `valign` and `line_height` place them. A text that needs more lines than the box has room for is a
+  `ValueError` that says how many it takes and how many fit, or, with `overflow="clip"`, the lines that fit
+  are drawn. Standard fonts and TrueType files both work.
+- On the same text and box, the lines break at the same words as PyMuPDF's `insert_textbox`, and start and end
+  at the same places (to a tenth of a point) for every alignment. The space between lines differs: PyMuPDF uses
+  about 1.47 times the size, `TextArea` 1.2 by default, and `line_height` changes it.
+- In the engine, `writer::wrap` and `Align` do the layout with no PDF in it.
+
 ## 0.17.5
 
 - `extract_images(path, data=False)` only locates the images: their place, size and color space from their

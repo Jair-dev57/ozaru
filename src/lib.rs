@@ -51,15 +51,15 @@ mod ozaru {
         table_markdown, tag_texts, text_between, text_in_rectangle,
     };
     use ozaru_engine::writer::{
-        Algorithm, AnnotationChanges, AnnotationFilter, AnnotationShape, Canvas, CleanReport,
-        Editor, EmbeddedFont, EmbeddedImage, Encryption, FontReport, GraphicsMode, ImageMode,
-        ImageOptions, ImageReport, ImagesToPdf, LineCap, LineJoin, LinkTarget, MarkupKind,
-        NewAnnotation, NewAttachment, NewButton, NewField, NewFieldKind, Orientation, PageLabel,
-        PageSize, RANDOM_BYTES, RedactArea, RedactOptions, SanitizeOptions, SaveOptions, SignError,
-        SignatureOptions, TagChanges, TimestampOptions,
+        Algorithm, Align, AnnotationChanges, AnnotationFilter, AnnotationShape, Canvas,
+        CleanReport, Editor, EmbeddedFont, EmbeddedImage, Encryption, FontReport, GraphicsMode,
+        ImageMode, ImageOptions, ImageReport, ImagesToPdf, LineCap, LineJoin, LinkTarget,
+        MarkupKind, NewAnnotation, NewAttachment, NewButton, NewField, NewFieldKind, Orientation,
+        PageLabel, PageSize, RANDOM_BYTES, RedactArea, RedactOptions, SanitizeOptions, SaveOptions,
+        SignError, SignatureOptions, TagChanges, TimestampOptions,
         add_validation_data as store_validation_data, fill_field,
         images_to_pdf as engine_images_to_pdf, sign_document_stamped, text_width,
-        timestamp_document,
+        timestamp_document, wrap as wrap_lines,
     };
     use ozaru_engine::xref::Resolver;
     use ozaru_engine::{Document, OpenOptions};
@@ -6743,6 +6743,19 @@ def saslprep(text):
             align: String,
             middle: bool,
         },
+        TextBox {
+            page: usize,
+            corners: (f64, f64, f64, f64),
+            text: String,
+            font: DrawFont,
+            size: f64,
+            color: Color,
+            opacity: f64,
+            align: Align,
+            valign: String,
+            line_height: f64,
+            clip: bool,
+        },
         Shape {
             page: usize,
             shape: Shape,
@@ -6874,6 +6887,29 @@ def saslprep(text):
                 });
                 continue;
             }
+            if kind == "textbox" {
+                let font: String = field(item, "font")?;
+                let align = match field::<String>(item, "align")?.as_str() {
+                    "center" => Align::Center,
+                    "right" => Align::Right,
+                    "justify" => Align::Justify,
+                    _ => Align::Left,
+                };
+                ops.push(DrawOp::TextBox {
+                    page,
+                    corners: field(item, "box")?,
+                    text: field(item, "text")?,
+                    font: resolve_font(&font, &mut loaded)?,
+                    size: field(item, "size")?,
+                    color: color_field(item, "color")?.unwrap_or([0, 0, 0]),
+                    opacity: field(item, "opacity")?,
+                    align,
+                    valign: field(item, "valign")?,
+                    line_height: field(item, "line_height")?,
+                    clip: field::<String>(item, "overflow")? == "clip",
+                });
+                continue;
+            }
             let shape = match kind.as_str() {
                 "rect" | "ellipse" => {
                     let (x0, y0, x1, y1): (f64, f64, f64, f64) = field(item, "box")?;
@@ -6955,6 +6991,90 @@ def saslprep(text):
                 .map_err(|e| drawing_error(e, font, text))?;
                 canvas.restore();
             }
+            DrawOp::TextBox {
+                corners: (x0, y0, x1, y1),
+                text,
+                font,
+                size,
+                color,
+                opacity,
+                align,
+                valign,
+                line_height,
+                clip,
+                ..
+            } => {
+                let fail = |e| drawing_error(e, font, text);
+                let (left, right) = (x0.min(*x1), x0.max(*x1));
+                let (top, bottom) = (y0.min(*y1), y0.max(*y1));
+                let (width, height) = (right - left, bottom - top);
+                let lines = wrap_lines(text, width, &mut |piece| font.text_width(*size, piece))
+                    .map_err(fail)?;
+                let (ascent, descent) = font.ascender_descender();
+                let (ascent, descent) = (ascent * size / 1000.0, descent * size / 1000.0);
+                let pitch = size * line_height;
+                let tall = ascent - descent;
+                // How many lines the box has room for.
+                let room = if height + 1e-6 < tall {
+                    0
+                } else {
+                    ((height - tall + 1e-6) / pitch).floor() as usize + 1
+                };
+                if lines.len() > room && !clip {
+                    return Err(PyValueError::new_err(format!(
+                        "The text doesn't fit the box: it takes {} lines and the box has room for {room} \
+                         (use a bigger box or a smaller size, or overflow=\"clip\" to draw what fits)",
+                        lines.len()
+                    )));
+                }
+                let shown = &lines[..lines.len().min(room)];
+                let used = if shown.is_empty() {
+                    0.0
+                } else {
+                    (shown.len() - 1) as f64 * pitch + tall
+                };
+                let first =
+                    top + match valign.as_str() {
+                        "middle" => (height - used) / 2.0,
+                        "bottom" => height - used,
+                        _ => 0.0,
+                    } + ascent;
+                canvas.save();
+                canvas.set_opacity(*opacity, *opacity).map_err(save_error)?;
+                canvas.set_fill_color(*color);
+                let space = font.text_width(*size, " ").map_err(fail)?;
+                for (index, line) in shown.iter().enumerate() {
+                    let baseline = to_y(first + index as f64 * pitch);
+                    let start = line.start(*align, width);
+                    let extra = if matches!(align, Align::Justify) {
+                        line.extra_gap(width)
+                    } else {
+                        0.0
+                    };
+                    // A justified line is drawn a word at a time.
+                    let pieces: Vec<String> = if extra > 0.0 {
+                        line.words.clone()
+                    } else if line.words.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![line.text()]
+                    };
+                    let mut across = to_x(left + start);
+                    for piece in pieces {
+                        match font {
+                            DrawFont::Standard(font) => {
+                                canvas.text(across, baseline, &piece, *font, *size)
+                            }
+                            DrawFont::File(font) => {
+                                canvas.text_embedded(across, baseline, &piece, font, *size)
+                            }
+                        }
+                        .map_err(fail)?;
+                        across += font.text_width(*size, &piece).map_err(fail)? + space + extra;
+                    }
+                }
+                canvas.restore();
+            }
             DrawOp::Image {
                 x,
                 y,
@@ -7034,9 +7154,10 @@ def saslprep(text):
 
     fn op_page(op: &DrawOp) -> usize {
         match op {
-            DrawOp::Text { page, .. } | DrawOp::Shape { page, .. } | DrawOp::Image { page, .. } => {
-                *page
-            }
+            DrawOp::Text { page, .. }
+            | DrawOp::TextBox { page, .. }
+            | DrawOp::Shape { page, .. }
+            | DrawOp::Image { page, .. } => *page,
         }
     }
 
