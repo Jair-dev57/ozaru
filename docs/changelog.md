@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.18.1
+
+- `TextArea(fit=True)` shrinks the size, from `size` down to `min_size` (4 by default), to the biggest at which
+  the text fits its box. A text that already fits keeps its size.
+- New `ozaru.measure_text(text, width=..., font=..., size=..., line_height=...)`: the lines a text breaks
+  into in a box of that width, the width of the widest and the height they take, without drawing.
+
 ## 0.18.0
 
 - New `ozaru.TextArea` item for `ozaru.draw`: text that fills a rectangle. Lines break at spaces to fit the

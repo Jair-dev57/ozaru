@@ -1485,6 +1485,7 @@ what they read is kept.
 ozaru.draw(path: PdfSource, output, items: Sequence[Text | TextArea | Picture | Line | Rect | Ellipse | Polygon], *, password=None, incremental=False)
 ozaru.add_watermark(path: PdfSource, output, text: str, *, pages=None, font="Helvetica-Bold", size=None, color=None, opacity=0.3, rotation=45.0, password=None, incremental=False)
 ozaru.text_width(text: str, *, font="Helvetica", size=12.0) -> float
+ozaru.measure_text(text: str, *, width: float, font="Helvetica", size=12.0, line_height=1.2) -> ozaru.TextMeasure
 ```
 
 `draw` adds what `items` say to the pages, in order, over what each page has, and saves the result
@@ -1494,7 +1495,7 @@ left corner of the visible area of the page**, as the boxes of words are: `y` gr
 | Item | Draws | Arguments after `page` |
 |---|---|---|
 | `Text` | text in a standard font or a TrueType file | `x, y, text, *, font="Helvetica", size=12, color, opacity=1, rotation=0, align="left", valign="baseline"` |
-| `TextArea` | text that fills a rectangle, in lines that break to fit it | `x0, y0, x1, y1, text, *, font="Helvetica", size=12, color, opacity=1, align="left", valign="top", line_height=1.2, overflow="error"` |
+| `TextArea` | text that fills a rectangle, in lines that break to fit it | `x0, y0, x1, y1, text, *, font="Helvetica", size=12, color, opacity=1, align="left", valign="top", line_height=1.2, overflow="error", fit=False, min_size=4` |
 | `Picture` | a JPEG, PNG, BMP, GIF, TIFF or JPEG 2000 file (its first page) | `x, y, source, *, width=None, height=None, opacity=1, rotation=0` |
 | `Line` | a straight line | `x0, y0, x1, y1, *, color, width=1, dash=(), opacity=1, round_ends=False` |
 | `Rect` | a rectangle | `x0, y0, x1, y1, *, fill=None, stroke=black, width=1, dash=(), opacity=1` |
@@ -1522,7 +1523,12 @@ left corner of the visible area of the page**, as the boxes of words are: `y` gr
   baselines as a multiple of `size`. If the text needs more lines than the box has room for,
   `overflow="error"` raises `ValueError` saying how many lines it takes and how many fit, and
   nothing is drawn; `overflow="clip"` draws the lines that fit. `font`, `size`, `color` and
-  `opacity` are as for `Text`, TrueType files included. See [Text in a box](../tutorial/text-area.md).
+  `opacity` are as for `Text`, TrueType files included. With `fit=True`, `size` is the biggest to use
+  and the text is drawn at the biggest size, down to `min_size`, at which it fits; a text that
+  already fits keeps its size. See [Text in a box](../tutorial/text-area.md).
+- **`measure_text`** breaks `text` as `TextArea` does in a box `width` points wide, without drawing,
+  and returns `TextMeasure(lines, width, height)`: the lines, the width of the widest and the height
+  they take, in points. A character the font doesn't have is a `ValueError`.
 - **`Picture`**: `(x, y)` is the top left corner of the picture; `source` is the path of the file or its
   bytes. With one of `width` and `height` (points) the other keeps the shape of the picture, with
   both it is stretched, and with none each pixel is a point. JPEG files are embedded as they are

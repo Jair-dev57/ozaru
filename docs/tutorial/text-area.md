@@ -38,10 +38,28 @@ ozaru.draw("in.pdf", "out.pdf", [ozaru.TextArea(1, 72, 72, 160, 90, long_text)])
 Make the box bigger, the size smaller, or give `overflow="clip"` to draw the lines that fit and
 leave the rest out.
 
+## Fit the text to the box
+
+`measure_text` says how a text breaks, without drawing it: the lines, the width of the widest and the
+height they take. With `fit=True`, `TextArea` takes `size` as the biggest to use and shrinks it, down to
+`min_size` (4 by default), until the text fits:
+
+```python
+--8<-- "docs_src/text_fit.py"
+```
+
+```text
+--8<-- "docs_src/text_fit.out"
+```
+
+If the text doesn't fit even at `min_size`, `overflow` says what happens, as before. A text that
+already fits keeps its `size`: `fit` never makes it bigger.
+
 ## Fonts
 
 The fonts are those of `ozaru.Text`: the standard 14 or the path of a TrueType file, which is
-embedded with only the glyphs used. `ozaru.text_width` measures a text in them.
+embedded with only the glyphs used. `ozaru.text_width` measures a text in them, and
+`ozaru.measure_text` a text in a box.
 
 ## Compared with PyMuPDF
 

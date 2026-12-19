@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from typing import Any, Sequence, Union
+from typing import Any, NamedTuple, Sequence, Union
 
 Color = Union[tuple[int, int, int], str]
 
@@ -146,6 +146,9 @@ class TextArea:
     distance between baselines, as a multiple of `size`. `font`, `size`, `color`
     and `opacity` are as for `Text`.
 
+    With `fit=True`, `size` is the biggest size to use: the text is drawn at the
+    biggest size from `size` down to `min_size` (4 by default) at which it fits.
+
     If the text needs more lines than the box has room for, `overflow="error"`
     (the default) raises `ValueError` and draws nothing, and `overflow="clip"`
     draws the lines that fit.
@@ -165,6 +168,8 @@ class TextArea:
     valign: str = "top"
     line_height: float = 1.2
     overflow: str = "error"
+    fit: bool = False
+    min_size: float = 4.0
 
     def _op(self) -> dict[str, Any]:
         if self.align not in ("left", "center", "right", "justify"):
@@ -190,6 +195,7 @@ class TextArea:
             "valign": self.valign,
             "line_height": _positive(self.line_height, "line_height"),
             "overflow": self.overflow,
+            "fit_min": _positive(self.min_size, "min_size") if self.fit else None,
         }
 
 
@@ -361,3 +367,34 @@ class Picture:
             "opacity": _opacity(self.opacity),
             "rotation": _number(self.rotation, "rotation"),
         }
+
+
+class TextMeasure(NamedTuple):
+    """How a text breaks into lines: the `lines`, the `width` of the widest one and
+    the `height` they take, in points."""
+
+    lines: list[str]
+    width: float
+    height: float
+
+
+def measure_text(
+    text: str,
+    *,
+    width: float,
+    font: str | os.PathLike[str] = "Helvetica",
+    size: float = 12.0,
+    line_height: float = 1.2,
+) -> TextMeasure:
+    """Measure `text` as `TextArea` would break it in a box `width` points wide,
+    without drawing: the lines, the width of the widest and the height they take."""
+    from . import _measure_area
+
+    lines, widest, height = _measure_area(
+        text,
+        _positive(width, "width"),
+        None if font is None else os.fspath(font),
+        _positive(size, "size"),
+        _positive(line_height, "line_height"),
+    )
+    return TextMeasure(lines, widest, height)

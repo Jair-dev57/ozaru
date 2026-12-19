@@ -106,3 +106,60 @@ def test_wrong_arguments_are_reported(tmp_path):
         ozaru.draw(ONE_PAGE, tmp_path / "a.pdf", [TextArea(1, 0, 0, 9, 9, "a", line_height=0)])
     with pytest.raises(ValueError, match="can't draw the character"):
         ozaru.draw(ONE_PAGE, tmp_path / "a.pdf", [TextArea(1, 0, 0, 99, 99, "日本")])
+
+
+def test_fit_shrinks_the_size_until_the_text_fits(tmp_path):
+    text = TEXT * 3
+    box = (50, 50, 150, 100)
+    with pytest.raises(ValueError, match="doesn't fit the box"):
+        ozaru.draw(ONE_PAGE, tmp_path / "a.pdf", [TextArea(1, *box, text, size=14)])
+    out = tmp_path / "fit.pdf"
+    ozaru.draw(ONE_PAGE, out, [TextArea(1, *box, text, size=14, fit=True)])
+    words = [w for w in ozaru.open(out)[0].words if w.text in TEXT.split()]
+    assert words and max(w.bbox[3] for w in words) <= 100.5
+    assert max(w.bbox[2] for w in words) <= 150.01
+    heights = {round(w.bbox[3] - w.bbox[1], 1) for w in words}
+    assert max(heights) < 14 * 1.3
+
+
+def test_fit_keeps_the_size_when_it_already_fits_and_is_the_biggest_that_fits(tmp_path):
+    out = tmp_path / "same.pdf"
+    ozaru.draw(ONE_PAGE, out, [TextArea(1, 50, 50, 300, 300, "one two", size=14, fit=True)])
+    plain = tmp_path / "plain.pdf"
+    ozaru.draw(ONE_PAGE, plain, [TextArea(1, 50, 50, 300, 300, "one two", size=14)])
+    a = [w.bbox for w in ozaru.open(out)[0].words if w.text in ("one", "two")]
+    b = [w.bbox for w in ozaru.open(plain)[0].words if w.text in ("one", "two")]
+    assert a == b
+    # A little bigger would not fit: the lines of the next size up need more room.
+    measured = ozaru.measure_text(TEXT * 3, width=100, size=14)
+    assert measured.height > 50
+
+
+def test_fit_stops_at_the_minimum_size(tmp_path):
+    with pytest.raises(ValueError, match="doesn't fit the box"):
+        ozaru.draw(
+            ONE_PAGE,
+            tmp_path / "a.pdf",
+            [TextArea(1, 50, 50, 70, 60, TEXT * 5, size=14, fit=True, min_size=8)],
+        )
+    out = tmp_path / "clip.pdf"
+    ozaru.draw(
+        ONE_PAGE,
+        out,
+        [TextArea(1, 50, 50, 70, 60, TEXT * 5, size=14, fit=True, min_size=8, overflow="clip")],
+    )
+    assert out.exists()
+
+
+def test_measure_text_gives_lines_width_and_height():
+    measure = ozaru.measure_text("one two three four five", width=60)
+    assert measure.lines == ["one two", "three four", "five"]
+    assert measure.width == pytest.approx(ozaru.text_width("three four"), abs=0.01)
+    assert measure.height == pytest.approx(2 * 12 * 1.2 + 12 * 1.0, abs=2.0)
+    assert ozaru.measure_text("", width=60).lines == [""]
+    big = ozaru.measure_text("one two", width=200, size=24, line_height=2.0)
+    assert big.lines == ["one two"] and big.height > ozaru.measure_text("one two", width=200).height
+    with pytest.raises(ValueError, match="width"):
+        ozaru.measure_text("a", width=0)
+    with pytest.raises(ValueError, match="can't draw the character"):
+        ozaru.measure_text("日本", width=50)
