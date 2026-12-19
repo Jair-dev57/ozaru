@@ -3,7 +3,7 @@ from datetime import datetime
 from os import PathLike
 from pathlib import Path
 from dataclasses import dataclass
-from typing import BinaryIO, Literal, TypedDict, overload
+from typing import BinaryIO, Literal, NamedTuple, TypedDict, overload
 
 PdfSource = str | PathLike[str] | bytes | bytearray | memoryview | BinaryIO
 """A PDF: the path of a file, its bytes or a file opened in binary mode. For a
@@ -98,6 +98,8 @@ class TextArea:
     valign: Literal["top", "middle", "bottom"] = "top"
     line_height: float = 1.2
     overflow: Literal["error", "clip"] = "error"
+    fit: bool = False
+    min_size: float = 4.0
 
 @dataclass(frozen=True)
 class Line:
@@ -2120,6 +2122,22 @@ def add_watermark(
     incremental: bool = False,
 ) -> None:
     """Write `text` across the middle of the pages."""
+
+class TextMeasure(NamedTuple):
+    lines: list[str]
+    width: float
+    height: float
+
+def measure_text(
+    text: str,
+    *,
+    width: float,
+    font: str | PathLike[str] = "Helvetica",
+    size: float = 12.0,
+    line_height: float = 1.2,
+) -> TextMeasure:
+    """How `TextArea` would break `text` in a box `width` points wide: the lines, the
+    width of the widest and the height they take."""
 
 def text_width(
     text: str, *, font: str | PathLike[str] = "Helvetica", size: float = 12.0
