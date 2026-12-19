@@ -133,6 +133,66 @@ class Text:
         }
 
 
+@dataclass(frozen=True)
+class TextArea:
+    """Text that fills a rectangle with corners `(x0, y0)` and `(x1, y1)`: the lines
+    break at spaces to fit the width, a new line in `text` starts a paragraph, and
+    a word wider than the box breaks between its letters. A run of spaces counts
+    as one.
+
+    `align` is `"left"`, `"center"`, `"right"` or `"justify"` (both sides; the
+    last line of each paragraph stays at the left). `valign` is `"top"`,
+    `"middle"` or `"bottom"`, where the lines sit in the box. `line_height` is the
+    distance between baselines, as a multiple of `size`. `font`, `size`, `color`
+    and `opacity` are as for `Text`.
+
+    If the text needs more lines than the box has room for, `overflow="error"`
+    (the default) raises `ValueError` and draws nothing, and `overflow="clip"`
+    draws the lines that fit.
+    """
+
+    page: int
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    text: str
+    font: str | os.PathLike[str] = "Helvetica"
+    size: float = 12.0
+    color: Color = (0, 0, 0)
+    opacity: float = 1.0
+    align: str = "left"
+    valign: str = "top"
+    line_height: float = 1.2
+    overflow: str = "error"
+
+    def _op(self) -> dict[str, Any]:
+        if self.align not in ("left", "center", "right", "justify"):
+            raise ValueError(
+                f"align must be 'left', 'center', 'right' or 'justify', not {self.align!r}"
+            )
+        if self.valign not in ("top", "middle", "bottom"):
+            raise ValueError(f"valign must be 'top', 'middle' or 'bottom', not {self.valign!r}")
+        if self.overflow not in ("error", "clip"):
+            raise ValueError(f"overflow must be 'error' or 'clip', not {self.overflow!r}")
+        if not isinstance(self.text, str):
+            raise TypeError(f"text must be a string, not {self.text!r}")
+        return {
+            "kind": "textbox",
+            "page": _page(self.page),
+            "box": tuple(_number(v, "a corner") for v in (self.x0, self.y0, self.x1, self.y1)),
+            "text": self.text,
+            "font": os.fspath(self.font),
+            "size": _positive(self.size, "size"),
+            "color": _color(self.color),
+            "opacity": _opacity(self.opacity),
+            "align": self.align,
+            "valign": self.valign,
+            "line_height": _positive(self.line_height, "line_height"),
+            "overflow": self.overflow,
+        }
+
+
 def _stroke_fields(
     stroke: Color | None, width: float, dash: Sequence[float], round_ends: bool
 ) -> dict[str, Any]:
