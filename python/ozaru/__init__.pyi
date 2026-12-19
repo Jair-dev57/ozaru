@@ -101,6 +101,47 @@ class TextArea:
     fit: bool = False
     min_size: float = 4.0
 
+class Shape:
+    """A path built from lines, curves, arcs and closed figures, drawn as one piece."""
+
+    page: int
+    fill: Color | None
+    stroke: Color | None
+    width: float
+    dash: Sequence[float]
+    opacity: float
+    even_odd: bool
+    cap: Literal["butt", "round", "square"]
+    join: Literal["miter", "round", "bevel"]
+    miter_limit: float
+    def __init__(
+        self,
+        page: int,
+        *,
+        fill: Color | None = None,
+        stroke: Color | None = (0, 0, 0),
+        width: float = 1.0,
+        dash: Sequence[float] = (),
+        opacity: float = 1.0,
+        even_odd: bool = False,
+        cap: Literal["butt", "round", "square"] = "butt",
+        join: Literal["miter", "round", "bevel"] = "miter",
+        miter_limit: float = 10.0,
+    ) -> None: ...
+    def move_to(self, x: float, y: float) -> Shape: ...
+    def line_to(self, x: float, y: float) -> Shape: ...
+    def curve_to(self, x1: float, y1: float, x2: float, y2: float, x: float, y: float) -> Shape: ...
+    def quad_to(self, x1: float, y1: float, x: float, y: float) -> Shape: ...
+    def arc(
+        self, cx: float, cy: float, radius: float, start: float, sweep: float, *, ry: float | None = None
+    ) -> Shape: ...
+    def close(self) -> Shape: ...
+    def polygon(self, points: Sequence[tuple[float, float]], *, closed: bool = True) -> Shape: ...
+    def rect(self, x0: float, y0: float, x1: float, y1: float) -> Shape: ...
+    def rounded_rect(self, x0: float, y0: float, x1: float, y1: float, radius: float) -> Shape: ...
+    def circle(self, cx: float, cy: float, radius: float) -> Shape: ...
+    def ellipse(self, x0: float, y0: float, x1: float, y1: float) -> Shape: ...
+
 @dataclass(frozen=True)
 class Line:
     page: int
