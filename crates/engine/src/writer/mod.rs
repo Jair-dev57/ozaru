@@ -19,6 +19,7 @@ mod redact;
 mod sanitize;
 mod serialize;
 mod sign;
+mod textbox;
 
 pub use annotation::{
     AnnotationChanges, AnnotationFilter, AnnotationShape, LinkTarget, MarkupKind, NewAnnotation,
@@ -45,3 +46,4 @@ pub use sign::{
     SignError, SignatureOptions, Signer, Stamper, TimestampOptions, add_validation_data,
     sign_document, sign_document_stamped, timestamp_document,
 };
+pub use textbox::{Align, TextLine, wrap};

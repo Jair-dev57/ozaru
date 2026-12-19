@@ -79,6 +79,27 @@ class Text:
     valign: Literal["baseline", "middle"] = "baseline"
 
 @dataclass(frozen=True)
+class TextArea:
+    """Text that fills a rectangle: the lines break at spaces to fit the width, and
+    are aligned in it. With `overflow="error"` it raises `ValueError` if the text
+    needs more lines than the box has room for; `"clip"` draws the lines that fit."""
+
+    page: int
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    text: str
+    font: str | PathLike[str] = "Helvetica"
+    size: float = 12.0
+    color: Color = (0, 0, 0)
+    opacity: float = 1.0
+    align: Literal["left", "center", "right", "justify"] = "left"
+    valign: Literal["top", "middle", "bottom"] = "top"
+    line_height: float = 1.2
+    overflow: Literal["error", "clip"] = "error"
+
+@dataclass(frozen=True)
 class Line:
     page: int
     x0: float

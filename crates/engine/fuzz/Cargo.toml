@@ -476,3 +476,10 @@ path = "fuzz_targets/fonts_inventory.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "text_wrap"
+path = "fuzz_targets/text_wrap.rs"
+test = false
+doc = false
+bench = false
