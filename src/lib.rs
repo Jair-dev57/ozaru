@@ -6800,6 +6800,19 @@ def saslprep(text):
         round: bool,
     }
 
+    // How a free path is painted.
+    struct PathStyle {
+        fill: Option<Color>,
+        stroke: Option<Color>,
+        width: f64,
+        dash: Vec<f64>,
+        opacity: f64,
+        even_odd: bool,
+        cap: LineCap,
+        join: LineJoin,
+        miter_limit: f64,
+    }
+
     enum Shape {
         Rectangle(f64, f64, f64, f64),
         Ellipse(f64, f64, f64, f64),
@@ -6833,6 +6846,11 @@ def saslprep(text):
             line_height: f64,
             clip: bool,
             fit: Option<f64>,
+        },
+        Path {
+            page: usize,
+            commands: Vec<(String, Vec<f64>)>,
+            style: PathStyle,
         },
         Shape {
             page: usize,
@@ -6986,6 +7004,34 @@ def saslprep(text):
                     line_height: field(item, "line_height")?,
                     clip: field::<String>(item, "overflow")? == "clip",
                     fit: field(item, "fit_min")?,
+                });
+                continue;
+            }
+            if kind == "path" {
+                let cap = match field::<String>(item, "cap")?.as_str() {
+                    "round" => LineCap::Round,
+                    "square" => LineCap::Square,
+                    _ => LineCap::Butt,
+                };
+                let join = match field::<String>(item, "join")?.as_str() {
+                    "round" => LineJoin::Round,
+                    "bevel" => LineJoin::Bevel,
+                    _ => LineJoin::Miter,
+                };
+                ops.push(DrawOp::Path {
+                    page,
+                    commands: field(item, "commands")?,
+                    style: PathStyle {
+                        fill: color_field(item, "fill")?,
+                        stroke: color_field(item, "stroke")?,
+                        width: field(item, "width")?,
+                        dash: field(item, "dash")?,
+                        opacity: field(item, "opacity")?,
+                        even_odd: field(item, "even_odd")?,
+                        cap,
+                        join,
+                        miter_limit: field(item, "miter_limit")?,
+                    },
                 });
                 continue;
             }
@@ -7176,6 +7222,60 @@ def saslprep(text):
                     .map_err(save_error)?;
                 canvas.restore();
             }
+            DrawOp::Path {
+                commands, style, ..
+            } => {
+                canvas.save();
+                canvas
+                    .set_opacity(style.opacity, style.opacity)
+                    .map_err(save_error)?;
+                if let Some(fill) = style.fill {
+                    canvas.set_fill_color(fill);
+                }
+                if let Some(stroke) = style.stroke {
+                    canvas.set_stroke_color(stroke);
+                    canvas.set_line_width(style.width).map_err(save_error)?;
+                    canvas.set_dash(&style.dash, 0.0).map_err(save_error)?;
+                    canvas.set_line_cap(style.cap);
+                    canvas.set_line_join(style.join);
+                    canvas
+                        .set_miter_limit(style.miter_limit)
+                        .map_err(save_error)?;
+                }
+                for (code, v) in commands {
+                    match (code.as_str(), v.as_slice()) {
+                        ("M", [x, y]) => canvas.move_to(to_x(*x), to_y(*y)),
+                        ("L", [x, y]) => canvas.line_to(to_x(*x), to_y(*y)),
+                        ("C", [x1, y1, x2, y2, x, y]) => canvas.curve_to(
+                            to_x(*x1),
+                            to_y(*y1),
+                            to_x(*x2),
+                            to_y(*y2),
+                            to_x(*x),
+                            to_y(*y),
+                        ),
+                        ("Z", []) => {
+                            canvas.close_path();
+                            Ok(())
+                        }
+                        _ => {
+                            return Err(PyValueError::new_err(format!(
+                                "Unknown path command {code:?}"
+                            )));
+                        }
+                    }
+                    .map_err(save_error)?;
+                }
+                match (style.fill.is_some(), style.stroke.is_some(), style.even_odd) {
+                    (true, true, false) => canvas.fill_and_stroke(),
+                    (true, true, true) => canvas.fill_and_stroke_even_odd(),
+                    (true, false, false) => canvas.fill(),
+                    (true, false, true) => canvas.fill_even_odd(),
+                    (false, true, _) => canvas.stroke(),
+                    (false, false, _) => canvas.end_path(),
+                }
+                canvas.restore();
+            }
             DrawOp::Shape { shape, style, .. } => {
                 canvas.save();
                 canvas
@@ -7236,6 +7336,7 @@ def saslprep(text):
         match op {
             DrawOp::Text { page, .. }
             | DrawOp::TextBox { page, .. }
+            | DrawOp::Path { page, .. }
             | DrawOp::Shape { page, .. }
             | DrawOp::Image { page, .. } => *page,
         }
@@ -7302,7 +7403,7 @@ def saslprep(text):
     ) -> PyResult<()> {
         let wrong = || {
             pyo3::exceptions::PyTypeError::new_err(
-                "Draw Text, Picture, Line, Rect, Ellipse and Polygon objects",
+                "Draw Text, TextArea, Picture, Line, Rect, Ellipse, Polygon and Shape objects",
             )
         };
         let mut dictionaries = Vec::with_capacity(items.len());

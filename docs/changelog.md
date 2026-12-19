@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.18.2
+
+- New `ozaru.Shape`, an item for `ozaru.draw` that builds a path: `move_to`, `line_to`, `curve_to`, `quad_to`,
+  `arc`, `close`, `polygon`, `rect`, `rounded_rect`, `circle` and `ellipse`, with any number of figures painted
+  as one piece. Style: `fill`, `stroke`, `width`, `dash`, `opacity`, `even_odd` (a figure inside another is a
+  hole), `cap`, `join` and `miter_limit`.
+- In the engine, `Canvas` gains `fill_even_odd`, `fill_and_stroke_even_odd` and `set_miter_limit`.
+
 ## 0.18.1
 
 - `TextArea(fit=True)` shrinks the size, from `size` down to `min_size` (4 by default), to the biggest at which

@@ -1482,7 +1482,7 @@ what they read is kept.
 ## Drawing on pages
 
 ```python
-ozaru.draw(path: PdfSource, output, items: Sequence[Text | TextArea | Picture | Line | Rect | Ellipse | Polygon], *, password=None, incremental=False)
+ozaru.draw(path: PdfSource, output, items: Sequence[Text | TextArea | Shape | Picture | Line | Rect | Ellipse | Polygon], *, password=None, incremental=False)
 ozaru.add_watermark(path: PdfSource, output, text: str, *, pages=None, font="Helvetica-Bold", size=None, color=None, opacity=0.3, rotation=45.0, password=None, incremental=False)
 ozaru.text_width(text: str, *, font="Helvetica", size=12.0) -> float
 ozaru.measure_text(text: str, *, width: float, font="Helvetica", size=12.0, line_height=1.2) -> ozaru.TextMeasure
@@ -1496,6 +1496,7 @@ left corner of the visible area of the page**, as the boxes of words are: `y` gr
 |---|---|---|
 | `Text` | text in a standard font or a TrueType file | `x, y, text, *, font="Helvetica", size=12, color, opacity=1, rotation=0, align="left", valign="baseline"` |
 | `TextArea` | text that fills a rectangle, in lines that break to fit it | `x0, y0, x1, y1, text, *, font="Helvetica", size=12, color, opacity=1, align="left", valign="top", line_height=1.2, overflow="error", fit=False, min_size=4` |
+| `Shape` | a path built from lines, curves, arcs and figures | `fill=None, stroke=black, width=1, dash=(), opacity=1, even_odd=False, cap="butt", join="miter", miter_limit=10`, then the methods below |
 | `Picture` | a JPEG, PNG, BMP, GIF, TIFF or JPEG 2000 file (its first page) | `x, y, source, *, width=None, height=None, opacity=1, rotation=0` |
 | `Line` | a straight line | `x0, y0, x1, y1, *, color, width=1, dash=(), opacity=1, round_ends=False` |
 | `Rect` | a rectangle | `x0, y0, x1, y1, *, fill=None, stroke=black, width=1, dash=(), opacity=1` |
@@ -1526,6 +1527,15 @@ left corner of the visible area of the page**, as the boxes of words are: `y` gr
   `opacity` are as for `Text`, TrueType files included. With `fit=True`, `size` is the biggest to use
   and the text is drawn at the biggest size, down to `min_size`, at which it fits; a text that
   already fits keeps its size. See [Text in a box](../tutorial/text-area.md).
+- **`Shape`** is built, not given its geometry: `Shape(page, ...)` then `move_to(x, y)`, `line_to(x, y)`,
+  `curve_to(x1, y1, x2, y2, x, y)`, `quad_to(x1, y1, x, y)`, `arc(cx, cy, radius, start, sweep, *, ry=None)`,
+  `close()`, `polygon(points, *, closed=True)`, `rect(x0, y0, x1, y1)`, `rounded_rect(x0, y0, x1, y1, radius)`,
+  `circle(cx, cy, radius)` and `ellipse(x0, y0, x1, y1)`; each returns the shape. All its figures are
+  painted together with the style given to `Shape`. Angles are in degrees, counterclockwise as seen on
+  the page, 0 pointing right. `line_to`, `curve_to`, `quad_to` and `close` need a current point
+  (`move_to` first), or they raise `ValueError`; `arc` on an empty path begins a figure. A shape with no
+  parts, or with neither fill nor stroke, is a `ValueError` when drawn. With `even_odd=True` a figure
+  inside another is a hole. See [Shapes](../tutorial/shapes.md).
 - **`measure_text`** breaks `text` as `TextArea` does in a box `width` points wide, without drawing,
   and returns `TextMeasure(lines, width, height)`: the lines, the width of the widest and the height
   they take, in points. A character the font doesn't have is a `ValueError`.
