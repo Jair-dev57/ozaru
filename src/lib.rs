@@ -6711,6 +6711,83 @@ def saslprep(text):
             .map_err(|e| drawing_error(e, &font, text))
     }
 
+    // The lines a text breaks into for a box `width` by `height` at `size`, and
+    // how many lines the box has room for.
+    fn area_layout(
+        font: &DrawFont,
+        text: &str,
+        (width, height): (f64, f64),
+        size: f64,
+        line_height: f64,
+    ) -> PyResult<(Vec<ozaru_engine::writer::TextLine>, usize)> {
+        let lines = wrap_lines(text, width, &mut |piece| font.text_width(size, piece))
+            .map_err(|e| drawing_error(e, font, text))?;
+        let (ascent, descent) = font.ascender_descender();
+        let tall = (ascent - descent) * size / 1000.0;
+        let pitch = size * line_height;
+        let room = if height + 1e-6 < tall {
+            0
+        } else {
+            ((height - tall + 1e-6) / pitch).floor() as usize + 1
+        };
+        Ok((lines, room))
+    }
+
+    // The biggest size, from `size` down to `min`, at which a text fits a box.
+    // `min` if it doesn't fit even there.
+    fn fitting_size(
+        font: &DrawFont,
+        text: &str,
+        area: (f64, f64),
+        (size, min): (f64, f64),
+        line_height: f64,
+    ) -> PyResult<f64> {
+        let fits = |at: f64| -> PyResult<bool> {
+            let (lines, room) = area_layout(font, text, area, at, line_height)?;
+            Ok(lines.len() <= room)
+        };
+        if size <= min || fits(size)? {
+            return Ok(size);
+        }
+        if !fits(min)? {
+            return Ok(min);
+        }
+        // `low` fits and `high` doesn't.
+        let (mut low, mut high) = (min, size);
+        for _ in 0..24 {
+            let middle = (low + high) / 2.0;
+            if fits(middle)? {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        Ok(low)
+    }
+
+    /// Measure how a text breaks into lines in a box `width` points wide.
+    #[pyfunction]
+    #[pyo3(name = "_measure_area", signature = (text, width, font, size, line_height))]
+    fn measure_area(
+        text: &str,
+        width: f64,
+        font: Option<Bound<'_, PyAny>>,
+        size: f64,
+        line_height: f64,
+    ) -> PyResult<(Vec<String>, f64, f64)> {
+        let font = resolve_font(&font_name(font.as_ref(), "Helvetica")?, &mut HashMap::new())?;
+        let (lines, _) = area_layout(&font, text, (width, 0.0), size, line_height)?;
+        let (ascent, descent) = font.ascender_descender();
+        let tall = (ascent - descent) * size / 1000.0;
+        let widest = lines.iter().map(|l| l.width).fold(0.0, f64::max);
+        let height = if lines.is_empty() {
+            0.0
+        } else {
+            (lines.len() - 1) as f64 * size * line_height + tall
+        };
+        Ok((lines.iter().map(|l| l.text()).collect(), widest, height))
+    }
+
     type Color = [u8; 3];
 
     // How a shape is painted.
@@ -6755,6 +6832,7 @@ def saslprep(text):
             valign: String,
             line_height: f64,
             clip: bool,
+            fit: Option<f64>,
         },
         Shape {
             page: usize,
@@ -6907,6 +6985,7 @@ def saslprep(text):
                     valign: field(item, "valign")?,
                     line_height: field(item, "line_height")?,
                     clip: field::<String>(item, "overflow")? == "clip",
+                    fit: field(item, "fit_min")?,
                 });
                 continue;
             }
@@ -7002,24 +7081,25 @@ def saslprep(text):
                 valign,
                 line_height,
                 clip,
+                fit,
                 ..
             } => {
                 let fail = |e| drawing_error(e, font, text);
                 let (left, right) = (x0.min(*x1), x0.max(*x1));
                 let (top, bottom) = (y0.min(*y1), y0.max(*y1));
                 let (width, height) = (right - left, bottom - top);
-                let lines = wrap_lines(text, width, &mut |piece| font.text_width(*size, piece))
-                    .map_err(fail)?;
+                let fitted = match fit {
+                    Some(min) => {
+                        fitting_size(font, text, (width, height), (*size, *min), *line_height)?
+                    }
+                    None => *size,
+                };
+                let size = &fitted;
+                let (lines, room) = area_layout(font, text, (width, height), *size, *line_height)?;
                 let (ascent, descent) = font.ascender_descender();
                 let (ascent, descent) = (ascent * size / 1000.0, descent * size / 1000.0);
                 let pitch = size * line_height;
                 let tall = ascent - descent;
-                // How many lines the box has room for.
-                let room = if height + 1e-6 < tall {
-                    0
-                } else {
-                    ((height - tall + 1e-6) / pitch).floor() as usize + 1
-                };
                 if lines.len() > room && !clip {
                     return Err(PyValueError::new_err(format!(
                         "The text doesn't fit the box: it takes {} lines and the box has room for {room} \
