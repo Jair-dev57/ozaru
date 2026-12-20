@@ -94,6 +94,12 @@ class Text:
     font), so it stays small, and the text can still be selected and extracted.
     The font's license must allow embedding.
 
+    `kerning=True` closes or opens the space between the pairs of letters a TrueType
+    font says to (such as `AV` or `To`), and `ligatures=True` draws the letters it has
+    a ligature for as one glyph (`fi`, `fl`, `ffi`); the text still extracts as the
+    letters. They only act on fonts of a file that have them, and change the width of
+    the text, which `text_width` also gives with the same options.
+
     `(x, y)` is where the baseline starts, or where its middle (`align="center"`)
     or end (`align="right"`) is; with `valign="middle"`, the middle of the
     letters is at `y`. `rotation` turns it counterclockwise around `(x, y)`.
@@ -110,6 +116,8 @@ class Text:
     rotation: float = 0.0
     align: str = "left"
     valign: str = "baseline"
+    kerning: bool = False
+    ligatures: bool = False
 
     def _op(self) -> dict[str, Any]:
         if self.align not in ("left", "center", "right"):
@@ -131,6 +139,8 @@ class Text:
             "rotation": _number(self.rotation, "rotation"),
             "align": self.align,
             "valign": self.valign,
+            "kerning": bool(self.kerning),
+            "ligatures": bool(self.ligatures),
         }
 
 
@@ -146,6 +156,8 @@ class TextArea:
     `"middle"` or `"bottom"`, where the lines sit in the box. `line_height` is the
     distance between baselines, as a multiple of `size`. `font`, `size`, `color`
     and `opacity` are as for `Text`.
+
+    `kerning` and `ligatures` are as for `Text`, and count in where the lines break.
 
     With `fit=True`, `size` is the biggest size to use: the text is drawn at the
     biggest size from `size` down to `min_size` (4 by default) at which it fits.
@@ -171,6 +183,8 @@ class TextArea:
     overflow: str = "error"
     fit: bool = False
     min_size: float = 4.0
+    kerning: bool = False
+    ligatures: bool = False
 
     def _op(self) -> dict[str, Any]:
         if self.align not in ("left", "center", "right", "justify"):
@@ -197,6 +211,8 @@ class TextArea:
             "line_height": _positive(self.line_height, "line_height"),
             "overflow": self.overflow,
             "fit_min": _positive(self.min_size, "min_size") if self.fit else None,
+            "kerning": bool(self.kerning),
+            "ligatures": bool(self.ligatures),
         }
 
 
@@ -615,6 +631,8 @@ def measure_text(
     font: str | os.PathLike[str] = "Helvetica",
     size: float = 12.0,
     line_height: float = 1.2,
+    kerning: bool = False,
+    ligatures: bool = False,
 ) -> TextMeasure:
     """Measure `text` as `TextArea` would break it in a box `width` points wide,
     without drawing: the lines, the width of the widest and the height they take."""
@@ -626,5 +644,7 @@ def measure_text(
         None if font is None else os.fspath(font),
         _positive(size, "size"),
         _positive(line_height, "line_height"),
+        bool(kerning),
+        bool(ligatures),
     )
     return TextMeasure(lines, widest, height)

@@ -6,7 +6,9 @@ use crate::base::{Error, ErrorKind, Result};
 use crate::filters::deflate_zlib;
 use crate::fonts::StandardFont;
 use crate::syntax::{Dictionary, Name, Object, ObjectId};
-use crate::writer::canvas::{Canvas, embedded_placeholder, font_resource, state_resource};
+use crate::writer::canvas::{
+    Canvas, cjk_resource, embedded_placeholder, font_resource, state_resource,
+};
 use crate::writer::image::image_resource;
 
 impl Editor<'_, '_> {
@@ -31,12 +33,23 @@ impl Editor<'_, '_> {
         let mut resources = self.page_resources(index, &page)?;
         // The content, with the fonts of the user under the names they get.
         let mut content = canvas.content().to_vec();
-        if !canvas.fonts().is_empty() || !canvas.embedded_fonts().is_empty() {
+        if !canvas.fonts().is_empty()
+            || !canvas.embedded_fonts().is_empty()
+            || !canvas.cjk_fonts().is_empty()
+        {
             let mut fonts = self.sub_dictionary(&resources, "Font")?;
             for &font in canvas.fonts() {
                 let object = self.add(Object::Dictionary(font_dictionary(font)));
                 fonts.insert(
                     Name::from(font_resource(font).as_str()),
+                    Object::Reference(object),
+                );
+            }
+            for &font in canvas.cjk_fonts() {
+                let dictionary = font.embed(self);
+                let object = self.add(Object::Dictionary(dictionary));
+                fonts.insert(
+                    Name::from(cjk_resource(font).as_str()),
                     Object::Reference(object),
                 );
             }
