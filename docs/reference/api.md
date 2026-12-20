@@ -1814,11 +1814,14 @@ isn't right.
 ```python
 ozaru.redact(path: PdfSource, output, items: Sequence[Redaction], *, images="pixels", graphics="covered", annotations=True, password=None) -> RedactionReport
 ozaru.redact_text(path: PdfSource, output, text: str, *, case_sensitive=False, pages=None, fill="black", images="pixels", graphics="covered", annotations=True, password=None) -> int
+ozaru.replace_text(path: PdfSource, output, old: str, new: str, *, case_sensitive=False, pages=None, font=None, size=None, color=None, shrink=True, images="pixels", graphics="covered", annotations=True, password=None) -> int
 ```
 
-`Redaction(page, box, *, fill="black")`: `box` is `(x0, y0, x1, y1)` in points from the top left of the
-visible area of the page, as the boxes of words and search results are. `fill` is the color of the box
-drawn over the area (`None` for none).
+`Redaction(page, box, *, fill="black", text=None, font="Helvetica-Bold", size=None, color=None)`: `box` is
+`(x0, y0, x1, y1)` in points from the top left of the visible area of the page, as the boxes of words and
+search results are. `fill` is the color of the box drawn over the area (`None` for none). `text` is a label
+written in the middle of the box once its content is gone; it shrinks to fit, and `color` is white over a dark
+fill and black otherwise unless given.
 
 `redact` takes **out of the file** what is under each area and saves the result to `output`:
 
@@ -1840,6 +1843,13 @@ It returns a `RedactionReport` with `glyphs`, `images_removed`, `images_blanked`
 `annotations` and `widgets_left`, and `empty` (nothing was under the areas). `redact_text` finds the
 text as `search` does and redacts one box for each line of each match; it returns how many places it
 redacted.
+
+`replace_text` redacts every place `old` is found with no box, and writes `new` at the start of each visible
+one, along its baseline and at its angle, with the size and color of its first letter and a standard font
+that looks like its font (Helvetica, Times or Courier, bold and italic kept); `font`, `size` and `color`
+choose others. With `shrink` the text is made smaller when it is wider than the old line. A match over
+several lines is replaced on its first line. It returns how many places were replaced.
+See [Replace text in place](../tutorial/replace-text.md).
 
 ## `PasswordError`
 

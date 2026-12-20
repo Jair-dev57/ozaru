@@ -6,22 +6,36 @@ area of the page, as the boxes of words and of search results are.
 
 from __future__ import annotations
 
+import math
+import os
+import tempfile
 import warnings
 from dataclasses import dataclass
 from typing import Any, Literal, Sequence
 
-from ._draw import Color, _color, _page
+from ._draw import Color, Text, TextArea, _color, _page
 from ._annotate import _box
 
 
 @dataclass(frozen=True)
 class Redaction:
     """An area of a page to redact. Everything under `box` is taken out of the PDF,
-    and a box of `fill` (black by default; `None` for none) is drawn there."""
+    and a box of `fill` (black by default; `None` for none) is drawn there.
+
+    With `text`, that label is written in the middle of the box after the content is
+    gone (`"REDACTED"`, a reference number...). It is written in `font` (a standard
+    font, the name of a CJK font or the path of a TrueType file) at `size` points, or
+    at 70 % of the box's height up to 12 points if `size` is `None`, and shrinks to
+    fit the box. `color` is white over a dark fill and black otherwise, unless given.
+    """
 
     page: int
     box: tuple[float, float, float, float]
     fill: Color | None = "black"
+    text: str | None = None
+    font: str | os.PathLike[str] = "Helvetica-Bold"
+    size: float | None = None
+    color: Color | None = None
 
     def _item(self) -> tuple[int, tuple[float, float, float, float], tuple[int, int, int] | None]:
         return (_page(self.page), _box(self.box), _color(self.fill, "fill"))
@@ -59,6 +73,60 @@ class RedactionReport:
         )
 
 
+def _label(item: Redaction) -> TextArea:
+    x0, y0, x1, y1 = _box(item.box)
+    fill = _color(item.fill, "fill")
+    if item.color is not None:
+        color = _color(item.color, "color")
+    else:
+        dark = fill is not None and 0.299 * fill[0] + 0.587 * fill[1] + 0.114 * fill[2] < 140
+        color = (255, 255, 255) if dark else (0, 0, 0)
+    size = item.size if item.size is not None else min(12.0, 0.7 * abs(y1 - y0))
+    return TextArea(
+        _page(item.page),
+        x0,
+        y0,
+        x1,
+        y1,
+        item.text or "",
+        font=item.font,
+        size=max(size, 1.0),
+        color=color,
+        align="center",
+        valign="middle",
+        fit=True,
+        min_size=1.0,
+        overflow="clip",
+    )
+
+
+def _redact_then_draw(
+    native: Any,
+    path: Any,
+    output: Any,
+    areas: list[Any],
+    images: str,
+    graphics: str,
+    annotations: bool,
+    password: str | None,
+    labels: Sequence[Text | TextArea],
+) -> Any:
+    """Redact, and then draw `labels` on the result: both in one file."""
+    if not labels:
+        return native._redact(path, output, areas, images, graphics, bool(annotations), password)
+    folder = os.path.dirname(os.path.abspath(os.fspath(output)))
+    handle, middle = tempfile.mkstemp(suffix=".pdf", dir=folder)
+    os.close(handle)
+    try:
+        counts = native._redact(path, middle, areas, images, graphics, bool(annotations), None if password is None else password)
+        # The redacted file keeps the encryption of the original; draw reads it the same way.
+        document = native.open(middle, password=password)
+        document.draw(output, list(labels))
+        return counts
+    finally:
+        os.unlink(middle)
+
+
 def redact(
     path: Any,
     output: Any,
@@ -94,14 +162,17 @@ def redact(
     for item in items:
         if not isinstance(item, Redaction):
             raise TypeError(f"Redact with Redaction objects, not {item!r}")
-    counts = native._redact(
+    labels = [_label(item) for item in items if item.text]
+    counts = _redact_then_draw(
+        native,
         path,
         output,
         [item._item() for item in items],
         images,
         graphics,
-        bool(annotations),
+        annotations,
         password,
+        labels,
     )
     report = RedactionReport(*counts)
     if report.widgets_left:
@@ -140,3 +211,91 @@ def redact_text(
     items = [Redaction(m.page, (b[0] - 0.5, b[1], b[2] + 0.5, b[3]), fill) for m in found for b in m.boxes]
     redact(path, output, items, images=images, graphics=graphics, annotations=annotations, password=password)
     return len(found)
+
+
+_STANDARD = ("helvetica", "arial", "times", "courier", "symbol", "zapfdingbats")
+
+
+def _like(match: Any) -> str:
+    """A standard font that looks like the font of the first letter of `match`."""
+    if match.monospaced:
+        family, styles = "Courier", ("", "-Bold", "-Oblique", "-BoldOblique")
+    elif match.serif:
+        family, styles = "Times", ("-Roman", "-Bold", "-Italic", "-BoldItalic")
+    else:
+        family, styles = "Helvetica", ("", "-Bold", "-Oblique", "-BoldOblique")
+    return family + styles[int(match.bold) + 2 * int(match.italic)]
+
+
+def replace_text(
+    path: Any,
+    output: Any,
+    old: str,
+    new: str,
+    *,
+    case_sensitive: bool = False,
+    pages: Sequence[int] | None = None,
+    font: str | os.PathLike[str] | None = None,
+    size: float | None = None,
+    color: Color | None = None,
+    shrink: bool = True,
+    images: Literal["pixels", "remove", "keep"] = "pixels",
+    graphics: Literal["covered", "touched", "keep"] = "covered",
+    annotations: bool = True,
+    password: str | None = None,
+) -> int:
+    """Replace every place `old` is found by `new`, and save the result to `output`.
+
+    The old letters are taken out of the PDF for good, as `redact` does (with no box
+    drawn), and `new` is written where the old text began, along the same baseline and
+    at the same angle. It takes the size and color of the first letter of the old text
+    and a standard font that looks like its font (Helvetica, Times or Courier, with
+    bold and italic as the old text had them). Give `font`, `size` or `color` to use
+    others; `font` can be any font `Text` accepts, which is how to write letters a
+    standard font does not have.
+
+    With `shrink` (the default), `new` is made smaller if it is wider than the line
+    the old text had, so it stays in its place; without it, it keeps its size. A match
+    that goes over several lines is replaced on its first line. Text of hidden layers
+    is taken out too, but only the visible text is written again.
+
+    Returns how many places were replaced. If there are none, the output is written
+    unchanged. The other arguments are those of `search` and `redact`.
+    """
+    from . import ozaru as native
+
+    if not isinstance(new, str):
+        raise TypeError(f"new must be a string, not {new!r}")
+    visible = native.search(path, old, case_sensitive=case_sensitive, pages=pages, password=password)
+    every = native.search(
+        path, old, case_sensitive=case_sensitive, pages=pages, password=password, hidden=True
+    )
+    items = [
+        Redaction(m.page, (b[0] - 0.5, b[1], b[2] + 0.5, b[3]), None) for m in every for b in m.boxes
+    ]
+    labels: list[Text] = []
+    for m in visible:
+        if m.origin is None or m.line_end is None or not new.strip():
+            continue
+        face = os.fspath(font) if font is not None else _like(m)
+        points = float(size) if size is not None else (m.size or 12.0)
+        dx, dy = m.line_end[0] - m.origin[0], m.line_end[1] - m.origin[1]
+        run = math.hypot(dx, dy)
+        if shrink and run > 0:
+            wide = native.text_width(new, font=face, size=points)
+            if wide > run:
+                points *= run / wide
+        labels.append(
+            Text(
+                m.page,
+                m.origin[0],
+                m.origin[1],
+                new,
+                font=face,
+                size=points,
+                color=color if color is not None else (m.color or (0, 0, 0)),
+                rotation=math.degrees(math.atan2(-dy, dx)),
+            )
+        )
+    _redact_then_draw(native, path, output, [i._item() for i in items], images, graphics, annotations, password, labels)
+    return len(visible)

@@ -5594,6 +5594,31 @@ def saslprep(text):
         /// `Word` is.
         #[pyo3(get)]
         boxes: Vec<(f64, f64, f64, f64)>,
+        /// Where the baseline of the first line starts, from the top left.
+        #[pyo3(get)]
+        origin: Option<(f64, f64)>,
+        /// Where the first line of the match ends along its baseline.
+        #[pyo3(get)]
+        line_end: Option<(f64, f64)>,
+        /// The size of the first letter.
+        #[pyo3(get)]
+        size: Option<f64>,
+        /// The name of its font as the PDF gives it.
+        #[pyo3(get)]
+        font: Option<String>,
+        /// Whether its font is bold, italic, serif or monospaced.
+        #[pyo3(get)]
+        bold: bool,
+        #[pyo3(get)]
+        italic: bool,
+        #[pyo3(get)]
+        serif: bool,
+        #[pyo3(get)]
+        monospaced: bool,
+        /// The color it was filled with: only `ozaru.search` works it out; the
+        /// search of an open document or page gives `None`.
+        #[pyo3(get)]
+        color: Option<(u8, u8, u8)>,
     }
 
     #[pymethods]
@@ -5715,6 +5740,7 @@ def saslprep(text):
         query: &str,
         case_sensitive: bool,
         only: Option<&[usize]>,
+        colored: bool,
     ) -> Vec<Match> {
         let mut matches = Vec::new();
         for (index, (area, blocks)) in pages.iter().enumerate() {
@@ -5722,7 +5748,21 @@ def saslprep(text):
                 continue;
             }
             for found in page_search(blocks, query, case_sensitive) {
+                let style = found.style.as_ref();
+                let flags = style.map_or(0, |s| s.flags);
+                let at = |p: (f64, f64)| (p.0 - area.left, area.top - p.1);
                 matches.push(Match {
+                    origin: style.map(|s| at(s.start)),
+                    line_end: style.map(|s| at(s.end)),
+                    size: style.map(|s| s.size),
+                    font: style.and_then(|s| s.font.clone()),
+                    bold: flags & 16 != 0,
+                    italic: flags & 2 != 0,
+                    serif: flags & 4 != 0,
+                    monospaced: flags & 8 != 0,
+                    color: style
+                        .filter(|_| colored)
+                        .map(|s| (s.color[0], s.color[1], s.color[2])),
                     page: index + 1,
                     text: found.text,
                     boxes: found
@@ -6269,7 +6309,7 @@ def saslprep(text):
         let (found, only, failures) = work(py, || {
             let data = path.load()?;
             in_new_thread(move || {
-                let (found, failures) = blocks_of_pages(&data, password.as_deref(), false, hidden)?;
+                let (found, failures) = blocks_of_pages(&data, password.as_deref(), true, hidden)?;
                 let only = pages
                     .map(|pages| page_indexes(Some(pages), found.len()))
                     .transpose()?;
@@ -6280,7 +6320,13 @@ def saslprep(text):
         for failure in &failures {
             warn(py, failure, "text")?;
         }
-        Ok(matches_of(&found, &text, case_sensitive, only.as_deref()))
+        Ok(matches_of(
+            &found,
+            &text,
+            case_sensitive,
+            only.as_deref(),
+            true,
+        ))
     }
 
     /// Return the tables of the PDF, page by page.
@@ -9323,7 +9369,13 @@ def saslprep(text):
             let only = pages
                 .map(|pages| page_indexes(Some(pages), blocks.len()))
                 .transpose()?;
-            Ok(matches_of(blocks, text, case_sensitive, only.as_deref()))
+            Ok(matches_of(
+                blocks,
+                text,
+                case_sensitive,
+                only.as_deref(),
+                false,
+            ))
         }
 
         /// The tables found as `strategy` says: `"lines"`, `"text"` or `"both"`.
@@ -10255,6 +10307,7 @@ def saslprep(text):
                 text,
                 case_sensitive,
                 Some(&[self.index]),
+                false,
             ))
         }
 
