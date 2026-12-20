@@ -813,6 +813,35 @@ XMP schema rules. The corpus showed rules that were missing too: undefined filte
 signatures, page box sizes, widgets' actions, buttons' appearances by state, and `/HTP`, which is a rule of part 2,
 not 1.
 
+### Review of block 9 (0.18.0 to 0.18.5)
+
+Block 9, writing text and drawing, checked against its aim: put text on a page as PyMuPDF's `insert_text`,
+`insert_textbox`, `insert_htmlbox` (without HTML) and `Shape` do, and change text that is already there.
+
+| Criterion | Result |
+|---|---|
+| Text in a box with alignment, as `insert_textbox` | Met: the same line breaks and x positions as MuPDF on the same text and font (0.18.0). The default line pitch is 1.2 times the size, MuPDF's about 1.47; `line_height` sets either. |
+| Fit text to a box and measure it | Met: `fit` finds the biggest size by bisection, and `measure_text` gives the lines and height without drawing (0.18.1). |
+| Paths as PyMuPDF's `Shape` | Met: lines, curves, arcs, closed figures, rounded rectangles, even-odd fill, dashes, caps, joins and miter limit; angles counterclockwise (0.18.2). Not met: `Shape.insert_textbox` (text is its own item) and morphing. |
+| Chinese, Japanese and Korean, kerning and ligatures | Met without a font file for the four scripts (the readers' fonts); with a TrueType file, `kern` pairs and classes, the old `kern` table and `liga`. MuPDF read the files and drew the four scripts. Not met: the other GSUB features, mark positioning and scripts that need shaping (Arabic, Indic) (0.18.3). |
+| Replace text in place and redact with a label | Met with a limit: the old letters leave the file, and the new text takes the size, color, baseline and angle of the first letter in a look-alike standard font. The new text is painted last, so it extracts after the rest of its line (0.18.4). |
+| Rich text | Met: runs with bold, italic, color, size and font over one set of lines, in the same box rules as `TextArea`; MuPDF read the fonts, sizes and colors as written (0.18.5). Not met: lists, tables, links, indents. |
+| It doesn't crash or hang | Met: the fuzz targets `text_wrap` (now also rich text, 120,000 runs in a minute) and `font` (shaping) ran clean; the long sweeps of 0.17 weren't repeated for code that only grew. |
+
+What PyMuPDF does here that ozaru doesn't: HTML and CSS in a box (`insert_htmlbox`), text in a `Story`,
+and morphing.
+
+What ozaru does that PyMuPDF doesn't: `replace_text` (taking the old letters out), a label on a redaction,
+`Match` that says how its text is written, `fit` for a whole rich text with one factor, and the width of text
+with kerning and ligatures without drawing it.
+
+Known gaps, for later:
+
+- **Replacing text keeps the old font's look, not the font**: a text in Garamond comes back in Times, and the new
+  text comes after its line in extraction order.
+- **Rich text has no structure** (lists, links, tables), and kerning does not cross a change of style.
+- **Scripts that need shaping** (Arabic, Indic) in the fonts of a file.
+
 ### Review of block 8 (0.17.0 to 0.17.5)
 
 Block 8, extraction parity, checked against its aim: give what PyMuPDF gives when it reads a page (graphics, text as

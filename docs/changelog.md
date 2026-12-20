@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.18.5
+
+- New `ozaru.RichText`, an item for `ozaru.draw`: text in a box whose pieces change style. `runs` are `ozaru.Run`
+  objects (`bold`, `italic`, `color`, `size`, `font`) and plain strings, or one string with `**bold**` and
+  `*italic*` marks (`ozaru.markup` gives the runs). Lines break over all the runs, a word can change style inside,
+  a line is as tall as its biggest piece, and `align` (with `"justify"`), `valign`, `line_height`, `overflow`,
+  `fit` (the same factor for every size), `kerning` and `ligatures` work as for `TextArea`.
+- The engine gains `writer::wrap_rich`, `RichLine` and `RichItem`; the fuzz target `text_wrap` also breaks rich text.
+- Review of block 0.18: see `design/engine.md`.
+
 ## 0.18.4
 
 - New `ozaru.replace_text(path, output, old, new)`: takes the old text out of the PDF for good (a redaction with

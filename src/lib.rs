@@ -59,7 +59,7 @@ mod ozaru {
         SignError, SignatureOptions, TagChanges, TimestampOptions,
         add_validation_data as store_validation_data, fill_field,
         images_to_pdf as engine_images_to_pdf, sign_document_stamped, text_width,
-        timestamp_document, wrap as wrap_lines,
+        timestamp_document, wrap as wrap_lines, wrap_rich,
     };
     use ozaru_engine::xref::Resolver;
     use ozaru_engine::{Document, OpenOptions};
@@ -6807,6 +6807,71 @@ def saslprep(text):
         Ok((lines, room))
     }
 
+    // One style of a rich text.
+    struct RichStyle {
+        font: DrawFont,
+        size: f64,
+        color: Color,
+    }
+
+    // Rich text laid out at `scale` times its sizes: its lines, the distance of
+    // each baseline from the top, how many lines have room in a box `height` tall,
+    // and the height the lines shown take.
+    type RichLayout = (Vec<ozaru_engine::writer::RichLine>, Vec<f64>, usize, f64);
+
+    fn rich_layout(
+        styles: &[RichStyle],
+        runs: &[(String, usize)],
+        (width, height): (f64, f64),
+        scale: f64,
+        line_height: f64,
+    ) -> PyResult<RichLayout> {
+        let lines = wrap_rich(runs, width, &mut |style, piece| {
+            styles[style]
+                .font
+                .text_width(styles[style].size * scale, piece)
+        })
+        .map_err(|e| drawing_error(e, &styles[0].font, ""))?;
+        let mut baselines = Vec::new();
+        let mut shown = 0;
+        let mut used = 0.0;
+        let mut baseline = 0.0;
+        let mut before = 0.0;
+        for (index, line) in lines.iter().enumerate() {
+            let mut used_styles: Vec<&RichStyle> =
+                line.items.iter().map(|item| &styles[item.style]).collect();
+            if used_styles.is_empty() {
+                used_styles.push(&styles[0]);
+            }
+            let ascent = used_styles
+                .iter()
+                .map(|s| s.font.ascender_descender().0 * s.size * scale / 1000.0)
+                .fold(0.0, f64::max);
+            let descent = used_styles
+                .iter()
+                .map(|s| -s.font.ascender_descender().1 * s.size * scale / 1000.0)
+                .fold(0.0, f64::max);
+            let pitch = used_styles
+                .iter()
+                .map(|s| s.size * scale)
+                .fold(0.0, f64::max)
+                * line_height;
+            // As far from the line above as its pitch, and never touching it.
+            baseline = if index == 0 {
+                ascent
+            } else {
+                baseline + pitch.max(before + ascent)
+            };
+            before = descent;
+            baselines.push(baseline);
+            if baseline + descent <= height + 1e-6 && shown == index {
+                shown += 1;
+                used = baseline + descent;
+            }
+        }
+        Ok((lines, baselines, shown, used))
+    }
+
     // The biggest size, from `size` down to `min`, at which a text fits a box.
     // `min` if it doesn't fit even there.
     fn fitting_size(
@@ -6917,6 +6982,18 @@ def saslprep(text):
             font: DrawFont,
             size: f64,
             color: Color,
+            opacity: f64,
+            align: Align,
+            valign: String,
+            line_height: f64,
+            clip: bool,
+            fit: Option<f64>,
+        },
+        RichText {
+            page: usize,
+            corners: (f64, f64, f64, f64),
+            runs: Vec<(String, usize)>,
+            styles: Vec<RichStyle>,
             opacity: f64,
             align: Align,
             valign: String,
@@ -7077,6 +7154,37 @@ def saslprep(text):
                         .shaped(field(item, "kerning")?, field(item, "ligatures")?),
                     size: field(item, "size")?,
                     color: color_field(item, "color")?.unwrap_or([0, 0, 0]),
+                    opacity: field(item, "opacity")?,
+                    align,
+                    valign: field(item, "valign")?,
+                    line_height: field(item, "line_height")?,
+                    clip: field::<String>(item, "overflow")? == "clip",
+                    fit: field(item, "fit_min")?,
+                });
+                continue;
+            }
+            if kind == "richtext" {
+                let align = match field::<String>(item, "align")?.as_str() {
+                    "center" => Align::Center,
+                    "right" => Align::Right,
+                    "justify" => Align::Justify,
+                    _ => Align::Left,
+                };
+                let mut styles = Vec::new();
+                for (font, size, color, kerning, ligatures) in
+                    field::<Vec<(String, f64, Color, bool, bool)>>(item, "styles")?
+                {
+                    styles.push(RichStyle {
+                        font: resolve_font(&font, &mut loaded)?.shaped(kerning, ligatures),
+                        size,
+                        color,
+                    });
+                }
+                ops.push(DrawOp::RichText {
+                    page,
+                    corners: field(item, "box")?,
+                    runs: field(item, "runs")?,
+                    styles,
                     opacity: field(item, "opacity")?,
                     align,
                     valign: field(item, "valign")?,
@@ -7286,6 +7394,92 @@ def saslprep(text):
                 }
                 canvas.restore();
             }
+            DrawOp::RichText {
+                corners: (x0, y0, x1, y1),
+                runs,
+                styles,
+                opacity,
+                align,
+                valign,
+                line_height,
+                clip,
+                fit,
+                ..
+            } => {
+                let (left, right) = (x0.min(*x1), x0.max(*x1));
+                let (top, bottom) = (y0.min(*y1), y0.max(*y1));
+                let area = (right - left, bottom - top);
+                // The scale of every size: 1, or the biggest down to `fit` that fits.
+                let fits = |scale: f64| -> PyResult<bool> {
+                    let (lines, _, shown, _) =
+                        rich_layout(styles, runs, area, scale, *line_height)?;
+                    Ok(shown == lines.len())
+                };
+                let scale = match fit {
+                    Some(least) if !fits(1.0)? => {
+                        let (mut low, mut high) = (*least, 1.0);
+                        if fits(low)? {
+                            for _ in 0..24 {
+                                let middle = (low + high) / 2.0;
+                                if fits(middle)? {
+                                    low = middle;
+                                } else {
+                                    high = middle;
+                                }
+                            }
+                        }
+                        low
+                    }
+                    _ => 1.0,
+                };
+                let (lines, baselines, shown, used) =
+                    rich_layout(styles, runs, area, scale, *line_height)?;
+                if shown < lines.len() && !clip {
+                    return Err(PyValueError::new_err(format!(
+                        "The text doesn't fit the box: it takes {} lines and the box has room for {shown} \
+                         (use a bigger box or smaller sizes, or overflow=\"clip\" to draw what fits)",
+                        lines.len()
+                    )));
+                }
+                let first = top
+                    + match valign.as_str() {
+                        "middle" => (area.1 - used) / 2.0,
+                        "bottom" => area.1 - used,
+                        _ => 0.0,
+                    };
+                canvas.save();
+                canvas.set_opacity(*opacity, *opacity).map_err(save_error)?;
+                for (line, baseline) in lines.iter().zip(&baselines).take(shown) {
+                    let extra = if matches!(align, Align::Justify) {
+                        line.extra_gap(area.0)
+                    } else {
+                        0.0
+                    };
+                    let mut across = to_x(left + line.start(*align, area.0));
+                    let down = to_y(first + baseline);
+                    for item in &line.items {
+                        let style = &styles[item.style];
+                        if !item.space {
+                            let size = style.size * scale;
+                            canvas.set_fill_color(style.color);
+                            match &style.font {
+                                DrawFont::Standard(font) => {
+                                    canvas.text(across, down, &item.text, *font, size)
+                                }
+                                DrawFont::Cjk(font) => {
+                                    canvas.text_cjk(across, down, &item.text, *font, size)
+                                }
+                                DrawFont::File(font, (kerning, ligatures)) => canvas.text_shaped(
+                                    across, down, &item.text, font, size, *kerning, *ligatures,
+                                ),
+                            }
+                            .map_err(|e| drawing_error(e, &style.font, &item.text))?;
+                        }
+                        across += item.width + if item.space { extra } else { 0.0 };
+                    }
+                }
+                canvas.restore();
+            }
             DrawOp::Image {
                 x,
                 y,
@@ -7421,6 +7615,7 @@ def saslprep(text):
         match op {
             DrawOp::Text { page, .. }
             | DrawOp::TextBox { page, .. }
+            | DrawOp::RichText { page, .. }
             | DrawOp::Path { page, .. }
             | DrawOp::Shape { page, .. }
             | DrawOp::Image { page, .. } => *page,

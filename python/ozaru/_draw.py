@@ -216,6 +216,167 @@ class TextArea:
         }
 
 
+@dataclass(frozen=True)
+class Run:
+    """A piece of a `RichText`. Whatever is `None` is taken from the `RichText`
+    (`bold` and `italic` from its font), and what is given changes just this piece."""
+
+    text: str
+    bold: bool | None = None
+    italic: bool | None = None
+    color: Color | None = None
+    size: float | None = None
+    font: str | os.PathLike[str] | None = None
+
+
+_FAMILIES = {
+    "helvetica": ("Helvetica", ("", "-Bold", "-Oblique", "-BoldOblique")),
+    "arial": ("Helvetica", ("", "-Bold", "-Oblique", "-BoldOblique")),
+    "times": ("Times", ("-Roman", "-Bold", "-Italic", "-BoldItalic")),
+    "courier": ("Courier", ("", "-Bold", "-Oblique", "-BoldOblique")),
+}
+
+
+def _styled_font(font: str, bold: bool | None, italic: bool | None) -> str:
+    """The standard font like `font` with bold and italic as asked (`None`: as
+    `font` has them)."""
+    if bold is None and italic is None:
+        return font
+    lower = font.lower()
+    family = next((key for key in _FAMILIES if lower.startswith(key)), None)
+    if family is None:
+        raise ValueError(
+            f"bold and italic need a standard font (Helvetica, Times or Courier), not {font!r}: "
+            "give that run its own font"
+        )
+    name, styles = _FAMILIES[family]
+    is_bold = "bold" in lower if bold is None else bold
+    is_italic = ("italic" in lower or "oblique" in lower) if italic is None else italic
+    return name + styles[int(is_bold) + 2 * int(is_italic)]
+
+
+def markup(text: str) -> list[Run]:
+    """Runs from text with `**bold**` and `*italic*` (and `***both***`). A `\\*` is an
+    asterisk. A mark that is never closed is kept as the text it is."""
+    runs: list[Run] = []
+    bold = italic = False
+    plain = ""
+    i = 0
+
+    def flush() -> None:
+        nonlocal plain
+        if plain:
+            runs.append(Run(plain, bold=bold or None, italic=italic or None))
+            plain = ""
+
+    while i < len(text):
+        if text[i] == "\\" and text[i + 1 : i + 2] == "*":
+            plain += "*"
+            i += 2
+        elif text.startswith("**", i):
+            flush()
+            bold = not bold
+            i += 2
+        elif text[i] == "*":
+            flush()
+            italic = not italic
+            i += 1
+        else:
+            plain += text[i]
+            i += 1
+    flush()
+    if bold or italic:
+        # Something was never closed: the text with its marks as written.
+        return [Run(text)]
+    return runs
+
+
+@dataclass(frozen=True)
+class RichText:
+    """Text in a box with changes of style inside: `runs` is a list of `Run`
+    and plain strings (a string is a run with no changes), or one string with
+    `**bold**` and `*italic*` marks.
+
+    It breaks into lines as `TextArea` does, over all the runs, and a word can
+    change style inside. `font`, `size` and `color` are those of the text that
+    no `Run` changes; `fit` shrinks every size by the same factor, until the
+    base `size` is `min_size`. A line is as tall as its biggest piece, and
+    `line_height` multiplies that size. `kerning` and `ligatures` are as for `Text`.
+    """
+
+    page: int
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    runs: Sequence[Run | str] | str
+    font: str | os.PathLike[str] = "Helvetica"
+    size: float = 12.0
+    color: Color = (0, 0, 0)
+    opacity: float = 1.0
+    align: str = "left"
+    valign: str = "top"
+    line_height: float = 1.2
+    overflow: str = "error"
+    fit: bool = False
+    min_size: float = 4.0
+    kerning: bool = False
+    ligatures: bool = False
+
+    def _op(self) -> dict[str, Any]:
+        if self.align not in ("left", "center", "right", "justify"):
+            raise ValueError(
+                f"align must be 'left', 'center', 'right' or 'justify', not {self.align!r}"
+            )
+        if self.valign not in ("top", "middle", "bottom"):
+            raise ValueError(f"valign must be 'top', 'middle' or 'bottom', not {self.valign!r}")
+        if self.overflow not in ("error", "clip"):
+            raise ValueError(f"overflow must be 'error' or 'clip', not {self.overflow!r}")
+        runs = markup(self.runs) if isinstance(self.runs, str) else list(self.runs)
+        base_font = os.fspath(self.font)
+        base_size = _positive(self.size, "size")
+        base_color = _color(self.color)
+        styles: list[tuple[str, float, tuple[int, int, int], bool, bool]] = []
+        pieces: list[tuple[str, int]] = []
+        for run in runs:
+            if isinstance(run, str):
+                run = Run(run)
+            if not isinstance(run, Run):
+                raise TypeError(f"runs are Run objects or strings, not {run!r}")
+            if not isinstance(run.text, str):
+                raise TypeError(f"the text of a run must be a string, not {run.text!r}")
+            font = os.fspath(run.font) if run.font is not None else base_font
+            if run.font is None or run.bold is not None or run.italic is not None:
+                font = _styled_font(font, run.bold, run.italic)
+            style = (
+                font,
+                _positive(run.size if run.size is not None else base_size, "size"),
+                _color(run.color if run.color is not None else base_color) or (0, 0, 0),
+                bool(self.kerning),
+                bool(self.ligatures),
+            )
+            if style not in styles:
+                styles.append(style)
+            pieces.append((run.text, styles.index(style)))
+        if not styles:
+            styles.append((base_font, base_size, base_color or (0, 0, 0), False, False))
+        return {
+            "kind": "richtext",
+            "page": _page(self.page),
+            "box": tuple(_number(v, "a corner") for v in (self.x0, self.y0, self.x1, self.y1)),
+            "runs": pieces,
+            "styles": styles,
+            "opacity": _opacity(self.opacity),
+            "align": self.align,
+            "valign": self.valign,
+            "line_height": _positive(self.line_height, "line_height"),
+            "overflow": self.overflow,
+            "fit_min": (
+                min(1.0, _positive(self.min_size, "min_size") / base_size) if self.fit else None
+            ),
+        }
+
+
 class Shape:
     """A path built from lines, curves, arcs and closed figures, drawn as one piece.
 

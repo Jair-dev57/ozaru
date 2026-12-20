@@ -88,6 +88,7 @@ nav:
       - Edit the information and the pages: tutorial/edit-the-document.md
       - Draw on pages and add watermarks: tutorial/draw-on-pages.md
       - Text in a box: tutorial/text-area.md
+      - Text with several styles: tutorial/rich-text.md
       - Shapes: tutorial/shapes.md
       - Asian text, kerning and ligatures: tutorial/asian-text-kerning.md
       - Highlight and underline text: tutorial/mark-text.md

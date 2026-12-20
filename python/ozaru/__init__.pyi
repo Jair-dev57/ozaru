@@ -105,6 +105,44 @@ class TextArea:
     kerning: bool = False
     ligatures: bool = False
 
+@dataclass(frozen=True)
+class Run:
+    """A piece of a `RichText`; what is `None` is taken from the `RichText`."""
+
+    text: str
+    bold: bool | None = None
+    italic: bool | None = None
+    color: Color | None = None
+    size: float | None = None
+    font: str | PathLike[str] | None = None
+
+@dataclass(frozen=True)
+class RichText:
+    """Text in a box with changes of style inside: runs, or one string with `**bold**`
+    and `*italic*` marks. It breaks into lines as `TextArea` does."""
+
+    page: int
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    runs: Sequence[Run | str] | str
+    font: str | PathLike[str] = "Helvetica"
+    size: float = 12.0
+    color: Color = (0, 0, 0)
+    opacity: float = 1.0
+    align: Literal["left", "center", "right", "justify"] = "left"
+    valign: Literal["top", "middle", "bottom"] = "top"
+    line_height: float = 1.2
+    overflow: Literal["error", "clip"] = "error"
+    fit: bool = False
+    min_size: float = 4.0
+    kerning: bool = False
+    ligatures: bool = False
+
+def markup(text: str) -> list[Run]:
+    """Runs from text with `**bold**` and `*italic*` marks."""
+
 class Shape:
     """A path built from lines, curves, arcs and closed figures, drawn as one piece."""
 
@@ -833,7 +871,7 @@ def replace_text(
 
 AnnotationItem = Highlight | Underline | StrikeOut | Squiggly | Note | Link | Box | Oval | Arrow | Ink | TextBox
 
-DrawItem = Text | Picture | Line | Rect | Ellipse | Polygon
+DrawItem = Text | TextArea | RichText | Shape | Picture | Line | Rect | Ellipse | Polygon
 
 class PageWarning(UserWarning):
     """Warns that the text or the images of one page could not be extracted."""
