@@ -1,0 +1,9 @@
+'Plain,' Helvetica 12 (0, 0, 0)
+'bold' Helvetica-Bold 12 (0, 0, 0)
+',' Helvetica 12 (0, 0, 0)
+'italic red' Helvetica-Oblique 12 (255, 0, 0)
+'and a' Helvetica 12 (0, 0, 0)
+'BIG' Helvetica 24 (0, 0, 0)
+'word,' Helvetica 12 (0, 0, 0)
+'all in one box.' Helvetica 12 (0, 0, 0)
+[('Some ', None, None), ('strong', True, None), (' and ', None, None), ('slanted', None, True), (' text', None, None)]

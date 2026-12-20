@@ -1482,7 +1482,7 @@ what they read is kept.
 ## Drawing on pages
 
 ```python
-ozaru.draw(path: PdfSource, output, items: Sequence[Text | TextArea | Shape | Picture | Line | Rect | Ellipse | Polygon], *, password=None, incremental=False)
+ozaru.draw(path: PdfSource, output, items: Sequence[Text | TextArea | RichText | Shape | Picture | Line | Rect | Ellipse | Polygon], *, password=None, incremental=False)
 ozaru.add_watermark(path: PdfSource, output, text: str, *, pages=None, font="Helvetica-Bold", size=None, color=None, opacity=0.3, rotation=45.0, password=None, incremental=False)
 ozaru.text_width(text: str, *, font="Helvetica", size=12.0, kerning=False, ligatures=False) -> float
 ozaru.measure_text(text: str, *, width: float, font="Helvetica", size=12.0, line_height=1.2, kerning=False, ligatures=False) -> ozaru.TextMeasure
@@ -1495,6 +1495,7 @@ left corner of the visible area of the page**, as the boxes of words are: `y` gr
 | Item | Draws | Arguments after `page` |
 |---|---|---|
 | `Text` | text in a standard font or a TrueType file | `x, y, text, *, font="Helvetica", size=12, color, opacity=1, rotation=0, align="left", valign="baseline", kerning=False, ligatures=False` |
+| `RichText` | text in a rectangle whose pieces change style (see below) | `x0, y0, x1, y1, runs, *, font="Helvetica", size=12, color, opacity=1, align="left", valign="top", line_height=1.2, overflow="error", fit=False, min_size=4, kerning=False, ligatures=False` |
 | `TextArea` | text that fills a rectangle, in lines that break to fit it | `x0, y0, x1, y1, text, *, font="Helvetica", size=12, color, opacity=1, align="left", valign="top", line_height=1.2, overflow="error", fit=False, min_size=4, kerning=False, ligatures=False` |
 | `Shape` | a path built from lines, curves, arcs and figures | `fill=None, stroke=black, width=1, dash=(), opacity=1, even_odd=False, cap="butt", join="miter", miter_limit=10`, then the methods below |
 | `Picture` | a JPEG, PNG, BMP, GIF, TIFF or JPEG 2000 file (its first page) | `x, y, source, *, width=None, height=None, opacity=1, rotation=0` |
@@ -1533,6 +1534,13 @@ left corner of the visible area of the page**, as the boxes of words are: `y` gr
   `opacity` are as for `Text`, TrueType files included. With `fit=True`, `size` is the biggest to use
   and the text is drawn at the biggest size, down to `min_size`, at which it fits; a text that
   already fits keeps its size. See [Text in a box](../tutorial/text-area.md).
+- **`RichText`** is a `TextArea` whose `runs` (a list of `Run` and strings, or one string with `**bold**` and
+  `*italic*` marks) can differ. `Run(text, *, bold=None, italic=None, color=None, size=None, font=None)`: what is
+  `None` comes from the `RichText`; `bold` and `italic` pick the `Helvetica`, `Times` or `Courier` font of the
+  same family (anything else is a `ValueError`: give the run its own `font`). Lines break over all the runs, a
+  word may change style inside, and a line is as tall as its biggest piece (`line_height` times that size).
+  `fit=True` shrinks every size by one factor, down to `min_size` for the base `size`. `ozaru.markup(text)`
+  returns the runs of a marked string. See [Text with several styles](../tutorial/rich-text.md).
 - **`Shape`** is built, not given its geometry: `Shape(page, ...)` then `move_to(x, y)`, `line_to(x, y)`,
   `curve_to(x1, y1, x2, y2, x, y)`, `quad_to(x1, y1, x, y)`, `arc(cx, cy, radius, start, sweep, *, ry=None)`,
   `close()`, `polygon(points, *, closed=True)`, `rect(x0, y0, x1, y1)`, `rounded_rect(x0, y0, x1, y1, radius)`,
