@@ -9,6 +9,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, OnceLock};
 
+use super::cjk::CjkFont;
 use super::font::EmbeddedFont;
 use super::image::{EmbeddedImage, image_resource};
 use crate::base::{Error, ErrorKind, Result};
@@ -56,9 +57,11 @@ pub struct Canvas {
     states: Vec<(f64, f64)>,
     // The fonts of the user, each with the glyphs drawn with it and the
     // character that drew each, in the order they were first used.
-    embedded: Vec<(Arc<EmbeddedFont>, BTreeMap<u16, char>)>,
+    embedded: Vec<(Arc<EmbeddedFont>, BTreeMap<u16, String>)>,
     // The pictures drawn, each once.
     images: Vec<Arc<EmbeddedImage>>,
+    // The Asian fonts every reader has, in the order they were first used.
+    cjk: Vec<CjkFont>,
 }
 
 // A number as the shortest text that keeps four decimals.
@@ -112,8 +115,13 @@ impl Canvas {
     /// character for each. The name of the font in the content is
     /// [`embedded_placeholder`] of its position, until the editor gives it its
     /// real one.
-    pub fn embedded_fonts(&self) -> &[(Arc<EmbeddedFont>, BTreeMap<u16, char>)] {
+    pub fn embedded_fonts(&self) -> &[(Arc<EmbeddedFont>, BTreeMap<u16, String>)] {
         &self.embedded
+    }
+
+    /// The Asian fonts drawn with, each under the name [`cjk_resource`] gives it.
+    pub fn cjk_fonts(&self) -> &[CjkFont] {
+        &self.cjk
     }
 
     /// The pictures drawn, each under the name [`image_resource`] gives it.
@@ -381,6 +389,28 @@ impl Canvas {
         Ok(())
     }
 
+    /// Draws `text` at `size` points in the font every reader has for an Asian
+    /// script, as [`text`](Self::text) does with the standard fonts. The font
+    /// isn't in the file: the reader draws the characters with a font of its
+    /// own.
+    ///
+    /// It is an `UnsupportedCharacter` error for a character outside the Basic
+    /// Multilingual Plane or a control character.
+    pub fn text_cjk(&mut self, x: f64, y: f64, text: &str, font: CjkFont, size: f64) -> Result<()> {
+        finite(&[x, y, size])?;
+        let bytes = font.encode(text)?;
+        if !self.cjk.contains(&font) {
+            self.cjk.push(font);
+        }
+        let hex: String = bytes.iter().map(|b| format!("{b:02X}")).collect();
+        self.op("BT");
+        self.op(&format!("/{} {} Tf", cjk_resource(font), num(size)));
+        self.op(&format!("{} {} Td", num(x), num(y)));
+        self.op(&format!("<{hex}> Tj"));
+        self.op("ET");
+        Ok(())
+    }
+
     /// Draws `text` in a font of the user at `size` points, as
     /// [`text`](Self::text) does with the standard fonts. Only the glyphs
     /// drawn are embedded in the document.
@@ -395,8 +425,25 @@ impl Canvas {
         font: &Arc<EmbeddedFont>,
         size: f64,
     ) -> Result<()> {
+        self.text_shaped(x, y, text, font, size, false, false)
+    }
+
+    /// Draws `text` as [`text_embedded`](Self::text_embedded) does, with the
+    /// kerning of the font if `kerning` and its ligatures, such as `fi`, if
+    /// `ligatures`. A font that has none draws as it would without.
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_shaped(
+        &mut self,
+        x: f64,
+        y: f64,
+        text: &str,
+        font: &Arc<EmbeddedFont>,
+        size: f64,
+        kerning: bool,
+        ligatures: bool,
+    ) -> Result<()> {
         finite(&[x, y, size])?;
-        let glyphs = font.glyphs(text)?;
+        let glyphs = font.shape(text, kerning, ligatures)?;
         let at = match self
             .embedded
             .iter()
@@ -408,17 +455,43 @@ impl Canvas {
                 self.embedded.len() - 1
             }
         };
-        let hex: String = glyphs.iter().map(|(gid, _)| format!("{gid:04X}")).collect();
-        for (gid, character) in glyphs {
-            self.embedded[at].1.entry(gid).or_insert(character);
+        // The glyphs as one string, or an array with a number where the pen
+        // moves beyond the advance (positive numbers move it back).
+        let mut array = String::new();
+        let mut run = String::new();
+        let mut moved = false;
+        for glyph in &glyphs {
+            run.push_str(&format!("{:04X}", glyph.glyph));
+            if glyph.adjust.abs() >= 0.05 {
+                moved = true;
+                array.push_str(&format!("<{run}> {} ", num(-glyph.adjust)));
+                run.clear();
+            }
+            self.embedded[at]
+                .1
+                .entry(glyph.glyph)
+                .or_insert_with(|| glyph.text.clone());
         }
         self.op("BT");
         self.op(&format!("/{} {} Tf", embedded_placeholder(at), num(size)));
         self.op(&format!("{} {} Td", num(x), num(y)));
-        self.op(&format!("<{hex}> Tj"));
+        if moved {
+            if !run.is_empty() {
+                array.push_str(&format!("<{run}>"));
+            }
+            self.op(&format!("[{}] TJ", array.trim_end()));
+        } else {
+            self.op(&format!("<{run}> Tj"));
+        }
         self.op("ET");
         Ok(())
     }
+}
+
+/// The name an Asian font has in the content of a canvas and in the resources
+/// of the page it is drawn on.
+pub fn cjk_resource(font: CjkFont) -> String {
+    format!("OzCjk{}", font.cmap().replace('-', ""))
 }
 
 /// The name the canvas gives, in its content, to the font of the user at

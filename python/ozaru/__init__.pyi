@@ -77,6 +77,8 @@ class Text:
     rotation: float = 0.0
     align: Literal["left", "center", "right"] = "left"
     valign: Literal["baseline", "middle"] = "baseline"
+    kerning: bool = False
+    ligatures: bool = False
 
 @dataclass(frozen=True)
 class TextArea:
@@ -100,6 +102,8 @@ class TextArea:
     overflow: Literal["error", "clip"] = "error"
     fit: bool = False
     min_size: float = 4.0
+    kerning: bool = False
+    ligatures: bool = False
 
 class Shape:
     """A path built from lines, curves, arcs and closed figures, drawn as one piece."""
@@ -2176,12 +2180,19 @@ def measure_text(
     font: str | PathLike[str] = "Helvetica",
     size: float = 12.0,
     line_height: float = 1.2,
+    kerning: bool = False,
+    ligatures: bool = False,
 ) -> TextMeasure:
     """How `TextArea` would break `text` in a box `width` points wide: the lines, the
     width of the widest and the height they take."""
 
 def text_width(
-    text: str, *, font: str | PathLike[str] = "Helvetica", size: float = 12.0
+    text: str,
+    *,
+    font: str | PathLike[str] = "Helvetica",
+    size: float = 12.0,
+    kerning: bool = False,
+    ligatures: bool = False,
 ) -> float:
     """The width of `text` in points, in a standard font or a TrueType file."""
 

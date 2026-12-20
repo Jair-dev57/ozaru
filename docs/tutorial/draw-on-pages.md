@@ -78,7 +78,8 @@ measures a text in it, and `add_watermark` takes it too (`font="…ttf"`). From 
 
 Some limits: OpenType fonts with PostScript outlines (many `.otf` files) aren't supported yet, only
 TrueType outlines (`.ttf`; variable fonts draw their default style); and a font whose license forbids
-embedding or subsetting is refused with an error. Text is drawn one glyph after the other:
-there is no kerning, ligatures or shaping of Arabic or Indic scripts.
+embedding or subsetting is refused with an error. Text is drawn one glyph after the other unless you ask
+for [kerning and ligatures](asian-text-kerning.md); there is no shaping of Arabic or Indic scripts. For Chinese, Japanese
+and Korean without a font file, see [Asian text](asian-text-kerning.md).
 
 Next: [protected PDFs](protected-pdfs.md).

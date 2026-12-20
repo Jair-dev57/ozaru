@@ -8,7 +8,7 @@ use ozaru_engine::render::{RenderOptions, render_page};
 use ozaru_engine::syntax::Object;
 use ozaru_engine::text::{characters, document_text};
 use ozaru_engine::writer::{
-    Canvas, Editor, EmbeddedFont, EmbeddedImage, LineCap, LineJoin, text_width,
+    Canvas, CjkFont, Editor, EmbeddedFont, EmbeddedImage, LineCap, LineJoin, text_width,
 };
 use std::sync::Arc;
 
@@ -819,4 +819,82 @@ fn a_miter_limit_is_written_and_a_wrong_one_is_an_error() {
         ErrorKind::NumberOutOfRange
     );
     assert!(canvas.set_miter_limit(f64::NAN).is_err());
+}
+
+#[test]
+fn text_in_the_asian_fonts_every_reader_has_is_written_and_read_back() {
+    let samples = [
+        (
+            CjkFont::SimplifiedChinese,
+            "你好，世界 abc",
+            "UniGB-UCS2-H",
+            "STSong-Light",
+        ),
+        (
+            CjkFont::TraditionalChinese,
+            "漢字測試",
+            "UniCNS-UCS2-H",
+            "MSung-Light",
+        ),
+        (
+            CjkFont::Japanese,
+            "こんにちは世界ｱｲｳ",
+            "UniJIS-UCS2-H",
+            "HeiseiMin-W3",
+        ),
+        (
+            CjkFont::Korean,
+            "안녕하세요",
+            "UniKS-UCS2-H",
+            "HYSMyeongJo-Medium",
+        ),
+    ];
+    for (font, text, cmap, name) in samples {
+        let saved = edited(&blank(), |editor| {
+            let mut canvas = Canvas::new();
+            canvas.text_cjk(72.0, 700.0, text, font, 20.0).unwrap();
+            editor.draw(0, &canvas).unwrap();
+        });
+        let mut document = Document::open(&saved).unwrap();
+        assert_eq!(document_text(&mut document)[0].text, text, "{name}");
+        // The file names the font and its CMap, and holds no font program.
+        let raw = String::from_utf8_lossy(&saved).to_string();
+        assert!(raw.contains(cmap) && raw.contains(name), "{name}");
+        assert!(!raw.contains("FontFile"), "{name}");
+        assert_eq!(font.cmap(), cmap);
+        assert_eq!(font.name(), name);
+    }
+}
+
+#[test]
+fn asian_text_has_widths_and_the_names_people_use() {
+    assert_eq!(
+        CjkFont::from_name("China-S"),
+        Some(CjkFont::SimplifiedChinese)
+    );
+    assert_eq!(
+        CjkFont::from_name("china_t"),
+        Some(CjkFont::TraditionalChinese)
+    );
+    assert_eq!(CjkFont::from_name("Japan"), Some(CjkFont::Japanese));
+    assert_eq!(CjkFont::from_name("korea"), Some(CjkFont::Korean));
+    assert_eq!(CjkFont::from_name("Helvetica"), None);
+    // A whole em for ideographs and the widths of Helvetica for ASCII.
+    let font = CjkFont::SimplifiedChinese;
+    assert_eq!(font.text_width(10.0, "你好").unwrap(), 20.0);
+    assert!((font.text_width(10.0, "ab").unwrap() - 11.12).abs() < 1e-9);
+    assert!(
+        (font.text_width(10.0, "il").unwrap()
+            - text_width(StandardFont::Helvetica, 10.0, "il").unwrap())
+        .abs()
+            < 1e-9
+    );
+    // A character a two-byte code can't hold, and control characters.
+    assert_eq!(
+        font.text_width(10.0, "😀").unwrap_err().kind(),
+        ErrorKind::UnsupportedCharacter
+    );
+    assert!(font.encode("a\u{7}").is_err());
+    assert!(Canvas::new().text_cjk(0.0, 0.0, "😀", font, 10.0).is_err());
+    assert_eq!(font.encode("A你").unwrap(), [0x00, 0x41, 0x4F, 0x60]);
 }

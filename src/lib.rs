@@ -51,7 +51,7 @@ mod ozaru {
         table_markdown, tag_texts, text_between, text_in_rectangle,
     };
     use ozaru_engine::writer::{
-        Algorithm, Align, AnnotationChanges, AnnotationFilter, AnnotationShape, Canvas,
+        Algorithm, Align, AnnotationChanges, AnnotationFilter, AnnotationShape, Canvas, CjkFont,
         CleanReport, Editor, EmbeddedFont, EmbeddedImage, Encryption, FontReport, GraphicsMode,
         ImageMode, ImageOptions, ImageReport, ImagesToPdf, LineCap, LineJoin, LinkTarget,
         MarkupKind, NewAnnotation, NewAttachment, NewButton, NewField, NewFieldKind, Orientation,
@@ -6614,28 +6614,44 @@ def saslprep(text):
     #[derive(Clone)]
     enum DrawFont {
         Standard(StandardFont),
-        File(Arc<EmbeddedFont>),
+        Cjk(CjkFont),
+        // A font file, with whether its kerning and its ligatures are used.
+        File(Arc<EmbeddedFont>, (bool, bool)),
     }
 
     impl DrawFont {
+        // The same font with its kerning and ligatures used or not; the
+        // standard and Asian fonts have none.
+        fn shaped(self, kerning: bool, ligatures: bool) -> Self {
+            match self {
+                Self::File(font, _) => Self::File(font, (kerning, ligatures)),
+                other => other,
+            }
+        }
+
         fn text_width(&self, size: f64, text: &str) -> Result<f64, ozaru_engine::base::Error> {
             match self {
                 Self::Standard(font) => text_width(*font, size, text),
-                Self::File(font) => font.text_width(size, text),
+                Self::Cjk(font) => font.text_width(size, text),
+                Self::File(font, (kerning, ligatures)) => {
+                    font.shaped_width(size, text, *kerning, *ligatures)
+                }
             }
         }
 
         fn ascender_descender(&self) -> (f64, f64) {
             match self {
                 Self::Standard(font) => font.ascender_descender(),
-                Self::File(font) => font.ascender_descender(),
+                Self::Cjk(_) => (880.0, -120.0),
+                Self::File(font, _) => font.ascender_descender(),
             }
         }
 
         fn name(&self) -> String {
             match self {
                 Self::Standard(font) => font.name().to_string(),
-                Self::File(font) => font.name().to_string(),
+                Self::Cjk(font) => font.name().to_string(),
+                Self::File(font, _) => font.name().to_string(),
             }
         }
 
@@ -6654,8 +6670,11 @@ def saslprep(text):
         let Err(unknown) = standard else {
             return standard.map(DrawFont::Standard);
         };
+        if let Some(font) = CjkFont::from_name(name) {
+            return Ok(DrawFont::Cjk(font));
+        }
         if let Some(font) = loaded.get(name) {
-            return Ok(DrawFont::File(Arc::clone(font)));
+            return Ok(DrawFont::File(Arc::clone(font), (false, false)));
         }
         let path = std::path::Path::new(name);
         if !path.is_file() {
@@ -6676,7 +6695,7 @@ def saslprep(text):
         })?;
         let font = Arc::new(font);
         loaded.insert(name.to_string(), Arc::clone(&font));
-        Ok(DrawFont::File(font))
+        Ok(DrawFont::File(font, (false, false)))
     }
 
     // The error for a character the font doesn't have.
@@ -6687,7 +6706,9 @@ def saslprep(text):
                     .chars()
                     .find(|c| font.text_width(1.0, &c.to_string()).is_err())
                     .map_or_else(String::new, |c| format!(" {c:?}"));
-                let reason = if font.is_standard() {
+                let reason = if matches!(font, DrawFont::Cjk(_)) {
+                    "the Asian fonts take characters of the Basic Multilingual Plane, which has no emoji or rare ideographs, and no control characters"
+                } else if font.is_standard() {
                     "the standard fonts have the letters of Western Europe only"
                 } else {
                     "use a font that has it"
@@ -6704,9 +6725,16 @@ def saslprep(text):
     /// Return the width of `text` in points, in a standard font or a TrueType
     /// font file at `size`.
     #[pyfunction]
-    #[pyo3(name = "text_width", signature = (text, *, font = None, size = 12.0))]
-    fn text_width_of(text: &str, font: Option<Bound<'_, PyAny>>, size: f64) -> PyResult<f64> {
-        let font = resolve_font(&font_name(font.as_ref(), "Helvetica")?, &mut HashMap::new())?;
+    #[pyo3(name = "text_width", signature = (text, *, font = None, size = 12.0, kerning = false, ligatures = false))]
+    fn text_width_of(
+        text: &str,
+        font: Option<Bound<'_, PyAny>>,
+        size: f64,
+        kerning: bool,
+        ligatures: bool,
+    ) -> PyResult<f64> {
+        let font = resolve_font(&font_name(font.as_ref(), "Helvetica")?, &mut HashMap::new())?
+            .shaped(kerning, ligatures);
         font.text_width(size, text)
             .map_err(|e| drawing_error(e, &font, text))
     }
@@ -6767,15 +6795,18 @@ def saslprep(text):
 
     /// Measure how a text breaks into lines in a box `width` points wide.
     #[pyfunction]
-    #[pyo3(name = "_measure_area", signature = (text, width, font, size, line_height))]
+    #[pyo3(name = "_measure_area", signature = (text, width, font, size, line_height, kerning, ligatures))]
     fn measure_area(
         text: &str,
         width: f64,
         font: Option<Bound<'_, PyAny>>,
         size: f64,
         line_height: f64,
+        kerning: bool,
+        ligatures: bool,
     ) -> PyResult<(Vec<String>, f64, f64)> {
-        let font = resolve_font(&font_name(font.as_ref(), "Helvetica")?, &mut HashMap::new())?;
+        let font = resolve_font(&font_name(font.as_ref(), "Helvetica")?, &mut HashMap::new())?
+            .shaped(kerning, ligatures);
         let (lines, _) = area_layout(&font, text, (width, 0.0), size, line_height)?;
         let (ascent, descent) = font.ascender_descender();
         let tall = (ascent - descent) * size / 1000.0;
@@ -6973,7 +7004,8 @@ def saslprep(text):
                     x: field(item, "x")?,
                     y: field(item, "y")?,
                     text: field(item, "text")?,
-                    font: resolve_font(&font, &mut loaded)?,
+                    font: resolve_font(&font, &mut loaded)?
+                        .shaped(field(item, "kerning")?, field(item, "ligatures")?),
                     size: field(item, "size")?,
                     color: color_field(item, "color")?.unwrap_or([0, 0, 0]),
                     opacity: field(item, "opacity")?,
@@ -6995,7 +7027,8 @@ def saslprep(text):
                     page,
                     corners: field(item, "box")?,
                     text: field(item, "text")?,
-                    font: resolve_font(&font, &mut loaded)?,
+                    font: resolve_font(&font, &mut loaded)?
+                        .shaped(field(item, "kerning")?, field(item, "ligatures")?),
                     size: field(item, "size")?,
                     color: color_field(item, "color")?.unwrap_or([0, 0, 0]),
                     opacity: field(item, "opacity")?,
@@ -7111,7 +7144,10 @@ def saslprep(text):
                     .map_err(save_error)?;
                 match font {
                     DrawFont::Standard(font) => canvas.text(across, down, text, *font, *size),
-                    DrawFont::File(font) => canvas.text_embedded(across, down, text, font, *size),
+                    DrawFont::Cjk(font) => canvas.text_cjk(across, down, text, *font, *size),
+                    DrawFont::File(font, (kerning, ligatures)) => {
+                        canvas.text_shaped(across, down, text, font, *size, *kerning, *ligatures)
+                    }
                 }
                 .map_err(|e| drawing_error(e, font, text))?;
                 canvas.restore();
@@ -7191,9 +7227,12 @@ def saslprep(text):
                             DrawFont::Standard(font) => {
                                 canvas.text(across, baseline, &piece, *font, *size)
                             }
-                            DrawFont::File(font) => {
-                                canvas.text_embedded(across, baseline, &piece, font, *size)
+                            DrawFont::Cjk(font) => {
+                                canvas.text_cjk(across, baseline, &piece, *font, *size)
                             }
+                            DrawFont::File(font, (kerning, ligatures)) => canvas.text_shaped(
+                                across, baseline, &piece, font, *size, *kerning, *ligatures,
+                            ),
                         }
                         .map_err(fail)?;
                         across += font.text_width(*size, &piece).map_err(fail)? + space + extra;
