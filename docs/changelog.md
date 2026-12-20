@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.18.3
+
+- Asian fonts without a font file: `font="china-s"`, `"china-t"`, `"japan"` and `"korea"` in `Text`, `TextArea`,
+  `text_width` and `measure_text` write Chinese (simplified and traditional), Japanese and Korean with the
+  font every reader has (`STSong-Light`, `MSung-Light`, `HeiseiMin-W3` and `HYSMyeongJo-Medium`, with the
+  `Uni*-UCS2-H` CMaps). The text extracts as written, and a text with no spaces breaks between characters in a
+  `TextArea`. PyMuPDF and MuPDF read the files and draw the four scripts.
+- `kerning=True` and `ligatures=True` for `Text`, `TextArea`, `text_width` and `measure_text`: the pair
+  adjustments of the font (`GPOS` `kern` with pairs and classes, or the old `kern` table) and its `liga`
+  ligatures (`fi`, `fl`, `ffi`, the longest first). A ligature extracts as its letters.
+- In the engine: `writer::CjkFont`, `Canvas::text_cjk`, `Canvas::text_shaped`, `EmbeddedFont::shape`,
+  `shaped_width`, `has_kerning`, `has_ligatures` and `units_per_em`. The fuzz target `font` also shapes text.
+
 ## 0.18.2
 
 - New `ozaru.Shape`, an item for `ozaru.draw` that builds a path: `move_to`, `line_to`, `curve_to`, `quad_to`,

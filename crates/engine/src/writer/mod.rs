@@ -3,6 +3,7 @@
 
 mod annotation;
 mod canvas;
+mod cjk;
 mod clean;
 mod compress;
 mod editor;
@@ -18,6 +19,7 @@ mod optimize;
 mod redact;
 mod sanitize;
 mod serialize;
+mod shaping;
 mod sign;
 mod textbox;
 
@@ -25,15 +27,17 @@ pub use annotation::{
     AnnotationChanges, AnnotationFilter, AnnotationShape, LinkTarget, MarkupKind, NewAnnotation,
 };
 pub use canvas::{
-    Canvas, LineCap, LineJoin, embedded_placeholder, font_resource, state_resource, text_width,
+    Canvas, LineCap, LineJoin, cjk_resource, embedded_placeholder, font_resource, state_resource,
+    text_width,
 };
+pub use cjk::CjkFont;
 pub use clean::{CleanReport, CleanedContent, UsedNames, clean_content};
 pub use compress::{SaveOptions, SaveReport};
 pub(crate) use editor::parallel_map;
 pub use editor::{Editor, FlattenReport, FontReport, NewAttachment, PageLabel, TagChanges};
 pub use encrypt::{Algorithm, Encrypter, Encryption, RANDOM_BYTES};
 pub use file::{FileWriter, Layout};
-pub use font::EmbeddedFont;
+pub use font::{EmbeddedFont, ShapedGlyph};
 pub use forms::fill_field;
 pub use image::{EmbeddedImage, image_resource};
 pub use images_pdf::{ImagesToPdf, Orientation, PageSize, exif_orientation, images_to_pdf};

@@ -1484,8 +1484,8 @@ what they read is kept.
 ```python
 ozaru.draw(path: PdfSource, output, items: Sequence[Text | TextArea | Shape | Picture | Line | Rect | Ellipse | Polygon], *, password=None, incremental=False)
 ozaru.add_watermark(path: PdfSource, output, text: str, *, pages=None, font="Helvetica-Bold", size=None, color=None, opacity=0.3, rotation=45.0, password=None, incremental=False)
-ozaru.text_width(text: str, *, font="Helvetica", size=12.0) -> float
-ozaru.measure_text(text: str, *, width: float, font="Helvetica", size=12.0, line_height=1.2) -> ozaru.TextMeasure
+ozaru.text_width(text: str, *, font="Helvetica", size=12.0, kerning=False, ligatures=False) -> float
+ozaru.measure_text(text: str, *, width: float, font="Helvetica", size=12.0, line_height=1.2, kerning=False, ligatures=False) -> ozaru.TextMeasure
 ```
 
 `draw` adds what `items` say to the pages, in order, over what each page has, and saves the result
@@ -1494,8 +1494,8 @@ left corner of the visible area of the page**, as the boxes of words are: `y` gr
 
 | Item | Draws | Arguments after `page` |
 |---|---|---|
-| `Text` | text in a standard font or a TrueType file | `x, y, text, *, font="Helvetica", size=12, color, opacity=1, rotation=0, align="left", valign="baseline"` |
-| `TextArea` | text that fills a rectangle, in lines that break to fit it | `x0, y0, x1, y1, text, *, font="Helvetica", size=12, color, opacity=1, align="left", valign="top", line_height=1.2, overflow="error", fit=False, min_size=4` |
+| `Text` | text in a standard font or a TrueType file | `x, y, text, *, font="Helvetica", size=12, color, opacity=1, rotation=0, align="left", valign="baseline", kerning=False, ligatures=False` |
+| `TextArea` | text that fills a rectangle, in lines that break to fit it | `x0, y0, x1, y1, text, *, font="Helvetica", size=12, color, opacity=1, align="left", valign="top", line_height=1.2, overflow="error", fit=False, min_size=4, kerning=False, ligatures=False` |
 | `Shape` | a path built from lines, curves, arcs and figures | `fill=None, stroke=black, width=1, dash=(), opacity=1, even_odd=False, cap="butt", join="miter", miter_limit=10`, then the methods below |
 | `Picture` | a JPEG, PNG, BMP, GIF, TIFF or JPEG 2000 file (its first page) | `x, y, source, *, width=None, height=None, opacity=1, rotation=0` |
 | `Line` | a straight line | `x0, y0, x1, y1, *, color, width=1, dash=(), opacity=1, round_ends=False` |
@@ -1514,7 +1514,13 @@ left corner of the visible area of the page**, as the boxes of words are: `y` gr
   subset, so the file stays small) and the text can still be selected and extracted. The font needs
   the characters; its license must allow embedding and subsetting (`fsType` of the font), or it is a
   `ValueError`; OpenType fonts with PostScript outlines (`.otf`) aren't supported yet. There is no
-  kerning, ligatures or shaping of complex scripts.
+  shaping of complex scripts (Arabic, Indic).
+- **Asian fonts**: `font="china-s"` (simplified Chinese), `"china-t"`, `"japan"` or `"korea"` use the font every reader
+  has for the script, which isn't in the file; the characters must be of the Basic Multilingual Plane. See
+  [Asian text, kerning and ligatures](../tutorial/asian-text-kerning.md).
+- **`kerning` and `ligatures`** (off by default) apply the pair adjustments (`GPOS` `kern`, or the old `kern`
+  table) and the `liga` ligatures of a TrueType font file, and change the width of the text; ligatures extract as
+  their letters. They do nothing for the standard fonts, the Asian fonts or a font without those tables.
 - **`TextArea`**: the text fills the rectangle with corners `(x0, y0)` and `(x1, y1)`. Lines break at
   spaces so none is wider than the box; a new line in `text` starts a paragraph (an empty one stays
   empty); a run of spaces counts as one; a word wider than the box breaks between its letters.

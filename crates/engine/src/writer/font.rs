@@ -8,6 +8,9 @@
 //! small and the numbers still mean what they meant.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::OnceLock;
+
+use super::shaping::Shaping;
 
 use super::Editor;
 use crate::base::{Error, ErrorKind, Result};
@@ -33,6 +36,16 @@ const MAX_GLYPHS: usize = 65_535;
 // The tables of a font a subset copies as they are, for readers that hint.
 const COPIED: [&[u8; 4]; 3] = [b"cvt ", b"fpgm", b"prep"];
 
+/// A glyph of a text laid out with a font: the glyph, the characters it
+/// stands for (more than one for a ligature) and how much the pen moves
+/// beyond its advance, in thousandths of the text size.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShapedGlyph {
+    pub glyph: u16,
+    pub text: String,
+    pub adjust: f64,
+}
+
 /// A TrueType font file read for drawing text with it.
 ///
 /// Only fonts with `glyf` outlines can be embedded this way (OpenType fonts
@@ -57,6 +70,8 @@ pub struct EmbeddedFont {
     fixed: bool,
     // A fingerprint of the file, for names that depend on it.
     fingerprint: u64,
+    // Its kerning and ligatures, read the first time they are asked for.
+    shaping: OnceLock<Shaping>,
 }
 
 impl std::fmt::Debug for EmbeddedFont {
@@ -200,7 +215,13 @@ impl EmbeddedFont {
             fixed,
             fingerprint: fingerprint(data),
             tables,
+            shaping: OnceLock::new(),
         })
+    }
+
+    /// How many font units make an em.
+    pub fn units_per_em(&self) -> u16 {
+        self.units_per_em
     }
 
     /// The PostScript name of the font, as a name can be written.
@@ -292,6 +313,72 @@ impl EmbeddedFont {
             .collect()
     }
 
+    fn shaping(&self) -> &Shaping {
+        self.shaping
+            .get_or_init(|| Shaping::read(&self.data, &self.tables))
+    }
+
+    /// Whether the font has pairs of letters it kerns.
+    pub fn has_kerning(&self) -> bool {
+        self.shaping().has_kerning()
+    }
+
+    /// Whether the font has ligatures, such as `fi`.
+    pub fn has_ligatures(&self) -> bool {
+        self.shaping().has_ligatures()
+    }
+
+    /// The glyphs of `text` laid out: with `ligatures`, the letters the font
+    /// has a ligature for are one glyph, and with `kerning`, the pairs it kerns
+    /// move closer or apart.
+    ///
+    /// It is an `UnsupportedCharacter` error if the font doesn't have a
+    /// character of the text.
+    pub fn shape(&self, text: &str, kerning: bool, ligatures: bool) -> Result<Vec<ShapedGlyph>> {
+        let plain = self.glyphs(text)?;
+        let ids: Vec<u16> = plain.iter().map(|&(gid, _)| gid).collect();
+        let shaping = self.shaping();
+        let mut shaped: Vec<ShapedGlyph> = Vec::with_capacity(plain.len());
+        let mut at = 0;
+        while at < plain.len() {
+            let (glyph, taken) = if ligatures {
+                shaping.ligature(&ids, at).unwrap_or((ids[at], 1))
+            } else {
+                (ids[at], 1)
+            };
+            shaped.push(ShapedGlyph {
+                glyph,
+                text: plain[at..at + taken].iter().map(|&(_, c)| c).collect(),
+                adjust: 0.0,
+            });
+            at += taken;
+        }
+        if kerning {
+            for i in 1..shaped.len() {
+                let value = shaping.kern(shaped[i - 1].glyph, shaped[i].glyph);
+                shaped[i - 1].adjust = self.scaled(i32::from(value));
+            }
+        }
+        Ok(shaped)
+    }
+
+    /// The width of `text` at `size` points, laid out as [`shape`](Self::shape)
+    /// does.
+    pub fn shaped_width(
+        &self,
+        size: f64,
+        text: &str,
+        kerning: bool,
+        ligatures: bool,
+    ) -> Result<f64> {
+        let total: f64 = self
+            .shape(text, kerning, ligatures)?
+            .iter()
+            .map(|g| self.advance(g.glyph) + g.adjust)
+            .sum();
+        Ok(total * size / 1000.0)
+    }
+
     /// The width of `text` at `size` points.
     pub fn text_width(&self, size: f64, text: &str) -> Result<f64> {
         let total: f64 = self
@@ -305,13 +392,13 @@ impl EmbeddedFont {
     /// The name a font has in the resources of a page when only `glyphs` are
     /// drawn with it: it depends on both, so drawing twice shares it only when
     /// it is the same font and the same glyphs.
-    pub fn resource_name(&self, glyphs: &BTreeMap<u16, char>) -> String {
+    pub fn resource_name(&self, glyphs: &BTreeMap<u16, String>) -> String {
         format!("OzE{}", self.tag(glyphs))
     }
 
     // Six capital letters that depend on the font and the glyphs of a subset
     // (the prefix a subset's name has, ISO 32000-2, 9.9.2).
-    fn tag(&self, glyphs: &BTreeMap<u16, char>) -> String {
+    fn tag(&self, glyphs: &BTreeMap<u16, String>) -> String {
         let mut hash = self.fingerprint;
         for &gid in glyphs.keys() {
             hash ^= u64::from(gid);
@@ -329,7 +416,7 @@ impl EmbeddedFont {
     /// The objects it needs are added to `editor`.
     pub fn embed(
         &self,
-        glyphs: &BTreeMap<u16, char>,
+        glyphs: &BTreeMap<u16, String>,
         editor: &mut Editor<'_, '_>,
     ) -> Result<Dictionary> {
         let file = self.subset(glyphs.keys().copied().collect())?;
@@ -636,21 +723,19 @@ fn checksum(bytes: &[u8]) -> u32 {
 
 // The `ToUnicode` CMap that says which character each glyph draws, so text
 // extraction and copying give the text back.
-fn to_unicode(glyphs: &BTreeMap<u16, char>) -> Vec<u8> {
+fn to_unicode(glyphs: &BTreeMap<u16, String>) -> Vec<u8> {
     let mut cmap = String::from(
         "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n\
          /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n\
          /CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n\
          1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n",
     );
-    let entries: Vec<(&u16, &char)> = glyphs.iter().collect();
+    let entries: Vec<(&u16, &String)> = glyphs.iter().collect();
     for chunk in entries.chunks(100) {
         cmap.push_str(&format!("{} beginbfchar\n", chunk.len()));
-        for (gid, character) in chunk {
-            let mut units = [0_u16; 2];
-            let hex: String = character
-                .encode_utf16(&mut units)
-                .iter()
+        for (gid, text) in chunk {
+            let hex: String = text
+                .encode_utf16()
                 .map(|unit| format!("{unit:04X}"))
                 .collect();
             cmap.push_str(&format!("<{gid:04X}> <{hex}>\n"));
