@@ -74,3 +74,76 @@ fn an_error_of_the_measure_is_passed_on() {
     });
     assert_eq!(result.unwrap_err().kind(), ErrorKind::UnsupportedCharacter);
 }
+
+// ---------------------------------------------------------------------------
+// Rich text
+
+mod rich {
+    use ozaru_engine::writer::{Align, RichLine, wrap_rich};
+
+    // Every character is one unit wide, two in style 1.
+    fn lines(runs: &[(&str, usize)], width: f64) -> Vec<RichLine> {
+        let runs: Vec<(String, usize)> = runs.iter().map(|(t, s)| (t.to_string(), *s)).collect();
+        wrap_rich(&runs, width, &mut |style, s| {
+            Ok(s.chars().count() as f64 * if style == 1 { 2.0 } else { 1.0 })
+        })
+        .unwrap()
+    }
+
+    fn texts(lines: &[RichLine]) -> Vec<String> {
+        lines.iter().map(RichLine::text).collect()
+    }
+
+    #[test]
+    fn lines_break_over_the_runs() {
+        // "two" is two wide per letter in style 1: 6.
+        let found = lines(&[("one ", 0), ("two", 1), (" three four", 0)], 10.0);
+        assert_eq!(texts(&found), ["one two", "three four"]);
+        assert_eq!(found[0].width, 10.0);
+        assert!(found.iter().all(|l| l.width <= 10.0));
+    }
+
+    #[test]
+    fn a_word_that_changes_style_stays_whole() {
+        let found = lines(&[("ab", 0), ("cd", 1), (" e", 0)], 8.0);
+        assert_eq!(texts(&found), ["abcd e"]);
+        let found = lines(&[("x ab", 0), ("cd", 1), (" e", 0)], 8.0);
+        assert_eq!(texts(&found), ["x abcd", "e"]);
+        let styles: Vec<usize> = found[0].items.iter().map(|i| i.style).collect();
+        assert_eq!(styles, [0, 0, 0, 1]);
+    }
+
+    #[test]
+    fn new_lines_end_paragraphs_and_spaces_collapse() {
+        let found = lines(&[("a  b\n\n  c", 0)], 10.0);
+        assert_eq!(texts(&found), ["a b", "", "c"]);
+        assert!(found.iter().all(|l| l.ends_paragraph));
+        assert!(lines(&[], 10.0).is_empty());
+        assert_eq!(texts(&lines(&[("a\r\nb", 0)], 10.0)), ["a", "b"]);
+    }
+
+    #[test]
+    fn a_word_wider_than_the_box_breaks_between_letters() {
+        let found = lines(&[("ab", 0), ("cdef", 1), ("g", 0)], 5.0);
+        assert_eq!(texts(&found), ["abc", "de", "fg"]);
+        assert!(found.iter().all(|l| l.width <= 5.0));
+    }
+
+    #[test]
+    fn lines_start_and_stretch_like_plain_ones() {
+        let found = lines(&[("ab cd ef", 0)], 20.0);
+        let line = &found[0];
+        assert_eq!(line.width, 8.0);
+        assert_eq!(line.start(Align::Left, 20.0), 0.0);
+        assert_eq!(line.start(Align::Center, 20.0), 6.0);
+        assert_eq!(line.start(Align::Right, 20.0), 12.0);
+        // The last line of a paragraph is not stretched.
+        assert_eq!(line.extra_gap(20.0), 0.0);
+        let found = lines(&[("ab cd ef", 0)], 6.0);
+        assert_eq!(texts(&found), ["ab cd", "ef"]);
+        assert_eq!(found[0].extra_gap(6.0), 1.0);
+        let found = lines(&[("ab cd ef", 0)], 7.0);
+        assert!(!found[0].ends_paragraph);
+        assert_eq!(found[0].extra_gap(7.0), 2.0);
+    }
+}
