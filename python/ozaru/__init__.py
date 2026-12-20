@@ -35,7 +35,7 @@ from ._conformance import (
     check_pdfua,
     convert_to_pdfa,
 )
-from ._redact import Redaction, RedactionReport, redact, redact_text
+from ._redact import Redaction, RedactionReport, redact, redact_text, replace_text
 from ._draw import Ellipse, Line, Picture, Polygon, Rect, Shape, Text, TextArea, TextMeasure, measure_text
 from ._fetch import fetch
 from ._structured import extract_html, extract_json, extract_xml

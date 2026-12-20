@@ -164,6 +164,25 @@ fn font_names_say_bold_and_italic() {
 // Search
 
 #[test]
+fn a_match_tells_how_its_first_line_is_written() {
+    let content = "BT /F1 12 Tf 72 700 Td (The cat sat) Tj ET";
+    let found = search(content, "cat", true);
+    let style = found[0].style.as_ref().unwrap();
+    assert_eq!(style.size, 12.0);
+    assert!((style.start.1 - 700.0).abs() < 0.01 && style.start.0 > 72.0);
+    assert!(style.end.0 > style.start.0 && (style.end.1 - 700.0).abs() < 0.01);
+    assert_eq!(style.flags, 0);
+    assert!(style.font.is_some());
+    assert_eq!(style.color, [0, 0, 0]);
+    // A match over a line break ends its first line where the line ends.
+    let two = "BT /F1 12 Tf 72 700 Td (one two) Tj 0 -14 Td (three) Tj ET";
+    let found = search(two, "two three", true);
+    let style = found[0].style.as_ref().unwrap();
+    assert_eq!(found[0].boxes.len(), 2);
+    assert!((style.start.1 - 700.0).abs() < 0.01 && (style.end.1 - 700.0).abs() < 0.01);
+}
+
+#[test]
 fn search_finds_each_place_with_its_box() {
     let content = "BT /F1 12 Tf 72 700 Td (The cat and the other cat) Tj ET";
     let found = search(content, "cat", true);

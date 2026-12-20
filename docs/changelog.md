@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.18.4
+
+- New `ozaru.replace_text(path, output, old, new)`: takes the old text out of the PDF for good (a redaction with
+  no box) and writes `new` where it began, with the size, color, baseline and angle of the first letter, in a
+  standard font like the old one (Helvetica, Times or Courier; bold and italic kept). `font`, `size` and
+  `color` choose others, and the text shrinks to the old width unless `shrink=False`.
+- `Redaction(..., text="REDACTED")` writes a label in the middle of the box after the content is removed, with
+  `font`, `size` and `color` (white over a dark fill, black over a light one, by default).
+- A `Match` tells how its text is written: `origin`, `line_end`, `size`, `font`, `bold`, `italic`, `serif`,
+  `monospaced` and `color` (the color only from `ozaru.search`).
+- In the engine, `TextMatch` has a `style` (`MatchStyle`) with where the first line starts and ends and the
+  size, font, flags and color of its first letter.
+
 ## 0.18.3
 
 - Asian fonts without a font file: `font="china-s"`, `"china-t"`, `"japan"` and `"korea"` in `Text`, `TextArea`,
