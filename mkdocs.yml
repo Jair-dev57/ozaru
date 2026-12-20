@@ -92,6 +92,7 @@ nav:
       - Asian text, kerning and ligatures: tutorial/asian-text-kerning.md
       - Highlight and underline text: tutorial/mark-text.md
       - Redact text and images: tutorial/redact.md
+      - Replace text in place: tutorial/replace-text.md
       - Sanitize a PDF: tutorial/sanitize.md
       - Make a PDF smaller: tutorial/compress.md
       - Check that a PDF is sound: tutorial/validate.md

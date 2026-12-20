@@ -135,13 +135,37 @@ pub fn page_spans(blocks: &[TextBlock]) -> Vec<TextSpan> {
 pub struct TextMatch {
     pub text: String,
     pub boxes: Vec<Rectangle>,
+    /// How the first line of the match is written, or `None` if it has no
+    /// characters of the page.
+    pub style: Option<MatchStyle>,
+}
+
+/// How the text of a match is written, from its first character: where the
+/// first line starts and ends along its baseline, in the default user space of
+/// the page, and the size, font and color of its first character.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MatchStyle {
+    /// Where the baseline of the first line starts.
+    pub start: (f64, f64),
+    /// Where the first line ends.
+    pub end: (f64, f64),
+    /// How tall an em is on the page.
+    pub size: f64,
+    /// The name of the font as the PDF gives it, with its subset tag.
+    pub font: Option<String>,
+    /// The style of the font, as the flags of a span of the text tree: 2 italic,
+    /// 4 serif, 8 monospaced, 16 bold.
+    pub flags: u32,
+    /// The color it was filled with, as RGB.
+    pub color: [u8; 3],
 }
 
 // One character of a block's text, and the character of the page it belongs
 // to: a space between lines belongs to none.
-struct Unit {
+struct Unit<'a> {
     original: char,
     owner: Option<(usize, Rectangle)>,
+    source: Option<&'a TextChar>,
 }
 
 /// The places `query` is found in the text of `blocks`, in reading order.
@@ -209,13 +233,14 @@ fn fold<T: Copy>(items: Vec<(char, T)>, case_sensitive: bool) -> Vec<(char, T)> 
 }
 
 // The characters of a block, a space between its lines.
-fn units_of(block: &TextBlock) -> Vec<Unit> {
+fn units_of(block: &TextBlock) -> Vec<Unit<'_>> {
     let mut units: Vec<Unit> = Vec::new();
     for (line_index, line) in block.lines.iter().enumerate() {
         if line_index > 0 {
             units.push(Unit {
                 original: ' ',
                 owner: None,
+                source: None,
             });
         }
         for piece in reading_order(line) {
@@ -223,12 +248,14 @@ fn units_of(block: &TextBlock) -> Vec<Unit> {
                 None => units.push(Unit {
                     original: ' ',
                     owner: None,
+                    source: None,
                 }),
                 Some(character) => {
                     for c in character.text.chars() {
                         units.push(Unit {
                             original: c,
                             owner: Some((line_index, character.bbox)),
+                            source: Some(character),
                         });
                     }
                 }
@@ -238,7 +265,7 @@ fn units_of(block: &TextBlock) -> Vec<Unit> {
     units
 }
 
-fn match_of(units: &[Unit]) -> TextMatch {
+fn match_of(units: &[Unit<'_>]) -> TextMatch {
     let text: String = units.iter().map(|unit| unit.original).collect();
     let mut boxes: Vec<(usize, Rectangle)> = Vec::new();
     for (line, bbox) in units.iter().filter_map(|unit| unit.owner) {
@@ -247,8 +274,30 @@ fn match_of(units: &[Unit]) -> TextMatch {
             _ => boxes.push((line, bbox)),
         }
     }
+    // The first character of the page the match has, and the last one of its line.
+    let first = units.iter().find(|unit| unit.source.is_some());
+    let style = first.and_then(|first| {
+        let (line, _) = first.owner?;
+        let character = first.source?;
+        let last = units
+            .iter()
+            .rev()
+            .find(|unit| unit.owner.is_some_and(|(l, _)| l == line))
+            .and_then(|unit| unit.source)
+            .unwrap_or(character);
+        let font = character.font_name();
+        Some(MatchStyle {
+            start: character.start,
+            end: last.end,
+            size: character.size,
+            flags: super::tree::flags_of(font.as_deref()),
+            font,
+            color: character.color,
+        })
+    });
     TextMatch {
         text,
         boxes: boxes.into_iter().map(|(_, bbox)| bbox).collect(),
+        style,
     }
 }

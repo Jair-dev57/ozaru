@@ -764,6 +764,11 @@ class Redaction:
     page: int
     box: BoxTuple
     fill: Color | None = "black"
+    text: str | None = None
+    """A label written in the middle of the box once its content is gone."""
+    font: str | PathLike[str] = "Helvetica-Bold"
+    size: float | None = None
+    color: Color | None = None
 
 @dataclass(frozen=True)
 class RedactionReport:
@@ -805,6 +810,26 @@ def redact_text(
     password: str | None = None,
 ) -> int:
     """Redact every place `text` is found; return how many."""
+
+def replace_text(
+    path: PdfSource,
+    output: str | PathLike[str],
+    old: str,
+    new: str,
+    *,
+    case_sensitive: bool = False,
+    pages: Sequence[int] | None = None,
+    font: str | PathLike[str] | None = None,
+    size: float | None = None,
+    color: Color | None = None,
+    shrink: bool = True,
+    images: Literal["pixels", "remove", "keep"] = "pixels",
+    graphics: Literal["covered", "touched", "keep"] = "covered",
+    annotations: bool = True,
+    password: str | None = None,
+) -> int:
+    """Replace every place `old` is found by `new`, taking the old text out for good;
+    return how many."""
 
 AnnotationItem = Highlight | Underline | StrikeOut | Squiggly | Note | Link | Box | Oval | Arrow | Ink | TextBox
 
@@ -1524,6 +1549,30 @@ class Match:
     @property
     def bbox(self) -> tuple[float, float, float, float]:
         """The box around the whole match."""
+    @property
+    def origin(self) -> tuple[float, float] | None:
+        """Where the baseline of the first line starts, from the top left."""
+    @property
+    def line_end(self) -> tuple[float, float] | None:
+        """Where the first line of the match ends along its baseline."""
+    @property
+    def size(self) -> float | None:
+        """The size of the first letter."""
+    @property
+    def font(self) -> str | None:
+        """The name of the font of the first letter, as the PDF gives it."""
+    @property
+    def bold(self) -> bool: ...
+    @property
+    def italic(self) -> bool: ...
+    @property
+    def serif(self) -> bool: ...
+    @property
+    def monospaced(self) -> bool: ...
+    @property
+    def color(self) -> tuple[int, int, int] | None:
+        """The color the first letter was filled with. Only `ozaru.search` works it out;
+        the search of an open document or page gives `None`."""
 
 class Table:
     """A table of a page."""

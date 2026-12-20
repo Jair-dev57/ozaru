@@ -16,7 +16,9 @@ mod trace;
 mod tree;
 mod word;
 
-pub use analysis::{TextMatch, TextSpan, is_bold_name, is_italic_name, page_search, page_spans};
+pub use analysis::{
+    MatchStyle, TextMatch, TextSpan, is_bold_name, is_italic_name, page_search, page_spans,
+};
 pub use bidi::{BidiClass, bidi_class, bidi_levels, paragraph_level};
 pub use columns::read_columns;
 pub use extract::{
