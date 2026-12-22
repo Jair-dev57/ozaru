@@ -6,7 +6,7 @@
 use crate::base::{Limits, deadline};
 use crate::document::{Xmp, read_xmp};
 use crate::syntax::{Dictionary, Object, ObjectId};
-use crate::xref::{Resolver, XrefEntry, find_startxref, load_xref};
+use crate::xref::{Resolver, XrefEntry, find_startxref, load_xref, load_xref_tracking_streams};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -24,10 +24,13 @@ pub(crate) fn only_validation_after(file: &[u8], signed_length: usize, limits: L
     // Both read as they are, never repaired: a repair could find objects
     // that the file's own tables don't list. The last table is a new one.
     let added_a_revision = find_startxref(file, limits).is_ok_and(|s| s.offset >= signed_length);
+    let mut xref_streams = HashSet::new();
     let (true, Ok(old), Ok(new)) = (
         added_a_revision,
         load_xref(old_file, limits),
-        load_xref(file, limits),
+        load_xref_tracking_streams(file, limits, |offset| {
+            xref_streams.insert(offset);
+        }),
     ) else {
         return false;
     };
@@ -49,6 +52,7 @@ pub(crate) fn only_validation_after(file: &[u8], signed_length: usize, limits: L
         new: &mut new,
         root,
         info,
+        xref_streams,
     }
     .run()
     .unwrap_or(false)
@@ -59,6 +63,7 @@ struct Comparison<'r, 'a> {
     new: &'r mut Resolver<'a>,
     root: ObjectId,
     info: Option<ObjectId>,
+    xref_streams: HashSet<usize>,
 }
 
 impl Comparison<'_, '_> {
@@ -230,7 +235,7 @@ impl Comparison<'_, '_> {
     }
 
     // Whether no object of the new file points at `ids`, but the catalog with
-    // its `/Metadata`.
+    // its `/Metadata` and actual cross-reference trailers with their `/Info`.
     fn only_trailer_and_catalog_point_at(&mut self, ids: &HashSet<ObjectId>) -> bool {
         let numbers: Vec<(u32, XrefEntry)> = self.new.table().iter().collect();
         for (number, entry) in numbers {
@@ -248,6 +253,21 @@ impl Comparison<'_, '_> {
                 let mut catalog = object.as_dictionary().cloned().unwrap_or_default();
                 catalog.remove("Metadata");
                 points_at(&Object::Dictionary(catalog), ids, 0)
+            } else if let XrefEntry::InUse { offset, .. } = entry
+                && self.xref_streams.contains(&offset)
+                && let Object::Stream(stream) = object.as_ref()
+            {
+                // A cross-reference stream doubles as a trailer. Ignore only
+                // its direct reference to the same information dictionary.
+                stream.dictionary().iter().any(|(key, value)| {
+                    if key.as_bytes() == b"Info"
+                        && let Some(info) = self.info
+                        && value.as_reference() == Some(info)
+                    {
+                        return false;
+                    }
+                    points_at(value, ids, 1)
+                })
             } else {
                 points_at(&object, ids, 0)
             };

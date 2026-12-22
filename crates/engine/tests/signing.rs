@@ -530,6 +530,15 @@ fn other_changes_after_signing_are_changes() {
 // `file` with an incremental update that writes `objects` and points the
 // trailer's `/Info` at `info`.
 fn append_update(file: &[u8], objects: &[(u32, &str)], info: u32) -> Vec<u8> {
+    append_revision(file, objects, info, None)
+}
+
+fn append_revision(
+    file: &[u8],
+    objects: &[(u32, &str)],
+    info: u32,
+    stream_extra: Option<&str>,
+) -> Vec<u8> {
     let text = String::from_utf8_lossy(file);
     let at = text.rfind("startxref").unwrap();
     let prev: usize = text[at + 9..]
@@ -547,6 +556,29 @@ fn append_update(file: &[u8], objects: &[(u32, &str)], info: u32) -> Vec<u8> {
         out.extend_from_slice(format!("{number} 0 obj\n{body}\nendobj\n").as_bytes());
     }
     let xref = out.len();
+    if let Some(extra) = stream_extra {
+        offsets.push((size as u32, xref));
+        let mut index = String::new();
+        let mut data = Vec::new();
+        for (number, offset) in offsets {
+            index.push_str(&format!("{number} 1 "));
+            data.extend_from_slice(&(offset as u32).to_be_bytes());
+        }
+        out.extend_from_slice(
+            format!(
+                "{size} 0 obj\n<< /Type /XRef /Size {} /Root 1 0 R /Info {info} 0 R /Prev {prev} \
+             /W [0 4 0] /Index [{index}] /Length {} {extra} >>\nstream\n",
+                size + 1,
+                data.len()
+            )
+            .as_bytes(),
+        );
+        out.extend(data);
+        out.extend_from_slice(
+            format!("\nendstream\nendobj\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
+        );
+        return out;
+    }
     out.extend_from_slice(b"xref\n");
     for (number, offset) in offsets {
         out.extend_from_slice(format!("{number} 1\n{offset:010} 00000 n \n").as_bytes());
@@ -587,11 +619,34 @@ fn the_information_dictionary_may_change_but_not_be_a_disguise() {
     let dated = format!(
         "<< {same} /Title (ozaru sample report) /ModDate (D:20261209) /Producer (other) >>"
     );
+    // A stream is both an indirect object and the trailer. Its /Info
+    // reference is equivalent to the one in a traditional trailer.
+    let revision = |body: &str, extra: &str| {
+        let bytes = append_revision(&signed, &[(info.number, body)], info.number, Some(extra));
+        let found = read_signatures(&mut Document::open(&bytes).unwrap());
+        assert!(!found[0].covers_whole_file);
+        found[0].only_validation_after
+    };
+    assert!(revision(&dated, ""));
+    assert!(!revision(&dated, &format!("/Other {} 0 R", info.number)));
+    // An unrelated stream declaring /Type /XRef isn't a trailer.
+    let other = format!(
+        "<< /Type /XRef /Info {} 0 R /Length 0 >>\nstream\n\nendstream",
+        info.number
+    );
+    let extra = document.resolver().table().len() as u32;
+    let unrelated = append_update(
+        &signed,
+        &[(info.number, &dated), (extra, &other)],
+        info.number,
+    );
+    assert!(!read_signatures(&mut Document::open(&unrelated).unwrap())[0].only_validation_after);
     let dated = append_update(&signed, &[(info.number, &dated)], info.number);
     let found = read_signatures(&mut Document::open(&dated).unwrap());
     assert!(!found[0].covers_whole_file && found[0].only_validation_after);
     // A new title is a change people see.
     let titled = format!("<< {same} /Title (Paid in full) >>");
+    assert!(!revision(&titled, ""));
     let titled = append_update(&signed, &[(info.number, &titled)], info.number);
     let found = read_signatures(&mut Document::open(&titled).unwrap());
     assert!(!found[0].only_validation_after);

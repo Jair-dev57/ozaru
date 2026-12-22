@@ -20,9 +20,20 @@ pub struct LoadedXref {
 /// Parses the cross-reference section at `offset`: a classic table if it starts
 /// with `xref`, a cross-reference stream otherwise.
 pub fn parse_xref_section(input: &[u8], offset: usize, limits: Limits) -> Result<ParsedXrefTable> {
+    parse_section(input, offset, limits, &mut |_| {})
+}
+
+fn parse_section(
+    input: &[u8],
+    offset: usize,
+    limits: Limits,
+    record: &mut impl FnMut(usize),
+) -> Result<ParsedXrefTable> {
     match parse_xref_table(input, offset, limits) {
         Err(error) if error.kind() == ErrorKind::NotAnXrefTable => {
-            parse_xref_stream(input, offset, limits)
+            let parsed = parse_xref_stream(input, offset, limits)?;
+            record(super::skip_whitespace(input, offset));
+            Ok(parsed)
         }
         result => result,
     }
@@ -44,6 +55,15 @@ pub fn parse_xref_section(input: &[u8], offset: usize, limits: Limits) -> Result
 /// diagnostic. A `/Prev` or `/XRefStm` past the end of the file is reported at
 /// the end of the file.
 pub fn load_xref(input: &[u8], limits: Limits) -> Result<LoadedXref> {
+    load_xref_tracking_streams(input, limits, |_| {})
+}
+
+// Report only streams successfully parsed as part of the cross-reference chain.
+pub(crate) fn load_xref_tracking_streams(
+    input: &[u8],
+    limits: Limits,
+    mut record: impl FnMut(usize),
+) -> Result<LoadedXref> {
     let startxref = find_startxref(input, limits)?;
     let mut diagnostics = startxref.diagnostics;
     let mut entries = BTreeMap::new();
@@ -63,7 +83,7 @@ pub fn load_xref(input: &[u8], limits: Limits) -> Result<LoadedXref> {
                 offset,
             ));
         }
-        let section = match parse_xref_section(input, offset, limits) {
+        let section = match parse_section(input, offset, limits, &mut record) {
             Ok(section) => section,
             Err(error) if trailer.is_none() => return Err(error),
             Err(_) => {
@@ -78,6 +98,7 @@ pub fn load_xref(input: &[u8], limits: Limits) -> Result<LoadedXref> {
         if let Some(stream_offset) = offset_entry(&section_trailer, "XRefStm") {
             match parse_xref_stream(input, stream_offset, limits) {
                 Ok(stream) => {
+                    record(super::skip_whitespace(input, stream_offset));
                     sections += 1;
                     diagnostics.append(&stream.diagnostics);
                     for (number, entry) in stream.table.iter() {
