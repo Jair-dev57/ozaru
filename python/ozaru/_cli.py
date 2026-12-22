@@ -479,6 +479,8 @@ def _compare(args: argparse.Namespace) -> None:
         print(json.dumps(dataclasses.asdict(result, dict_factory=lambda items: {k: v for k, v in items if k != "_sources"}), ensure_ascii=False, indent=2))
     else:
         print(result.summary())
+    if args.report:
+        result.report(args.report)
     if args.highlight:
         prefix = args.highlight
         result.highlight(f"{prefix}-old.pdf", f"{prefix}-new.pdf")
@@ -1021,6 +1023,7 @@ def _parser() -> argparse.ArgumentParser:
     sub = command("compare", "tell what changed between two PDFs (exit status 1 if they differ)", _compare, many=True)
     sub.add_argument("--visual", action="store_true", help="also draw the pages and compare them as pictures")
     sub.add_argument("--json", action="store_true", help="print the result as JSON")
+    sub.add_argument("--report", metavar="PDF", help="save a single side-by-side PDF report")
     sub.add_argument("--highlight", metavar="PREFIX", help="save PREFIX-old.pdf and PREFIX-new.pdf with the differences marked")
     sub = command("sanitize", "take metadata, scripts and attachments (and more) out of a PDF", _sanitize)
     sub.add_argument("-o", "--output", required=True)

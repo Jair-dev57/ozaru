@@ -71,4 +71,27 @@ uvx ozaru compare old.pdf new.pdf --visual --json     # as JSON, also looking at
 uvx ozaru compare old.pdf new.pdf --highlight diff    # saves diff-old.pdf and diff-new.pdf
 ```
 
+
+## Send one review PDF
+
+Use `report` to put both versions on the same sheet. The first page counts page and document changes.
+Bookmarks lead to each changed pair, including a placeholder opposite an added or removed page.
+Red marks removed words, green marks additions and orange outlines visual differences when requested.
+
+```python
+;--8<-- "docs_src/comparison_report.py"
+```
+
+```text
+;--8<-- "docs_src/comparison_report.out"
+```
+
+```console
+uvx ozaru compare old.pdf new.pdf --visual --report review.pdf
+```
+
+Keep the source paths unchanged until the report is written. Use bytes to compare a snapshot.
+**The report is unencrypted and shows both versions**, including content removed from the new PDF.
+Share it only with readers allowed to see both.
+
 Next: [sanitize a PDF](sanitize.md).

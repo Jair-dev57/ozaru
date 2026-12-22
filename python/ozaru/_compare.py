@@ -132,6 +132,12 @@ class Comparison:
 
     __str__ = summary
 
+    def report(self, output: Any) -> None:
+        """Save one unencrypted PDF with an overview and marked page pairs."""
+        from ._comparison_report import write_report
+
+        write_report(self, output)
+
     def highlight(self, output_a: Any, output_b: Any) -> None:
         """Save copies of both PDFs with the differences marked: removed words
         highlighted in red on the first, added words in green on the second, and
@@ -197,6 +203,17 @@ def compare(
 
     if not isinstance(threshold, int) or isinstance(threshold, bool) or not 0 <= threshold <= 255:
         raise ValueError(f"threshold must be a whole number from 0 to 255, not {threshold!r}")
+    # File objects are consumed by the first read. Keep their bytes for report
+    # and highlight, including when the stream is closed after compare().
+    def reusable(source: Any) -> Any:
+        if hasattr(source, "read") and not hasattr(source, "__fspath__"):
+            data = source.read()
+            if not isinstance(data, bytes):
+                raise ValueError("The file must be opened in binary mode")
+            return data
+        return source
+
+    path_a, path_b = reusable(path_a), reusable(path_b)
     raw = native._compare(path_a, path_b, bool(visual), float(scale), threshold, password_a, password_b)
     pages = [
         PageComparison(
