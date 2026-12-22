@@ -480,11 +480,12 @@ def _compare(args: argparse.Namespace) -> None:
     else:
         print(result.summary())
     if args.report:
-        result.report(args.report)
+        result.report(args.report, number_index=not args.no_number_index)
     if args.highlight:
         prefix = args.highlight
         result.highlight(f"{prefix}-old.pdf", f"{prefix}-new.pdf")
-        print(f"{prefix}-old.pdf, {prefix}-new.pdf")
+        if not args.json:
+            print(f"{prefix}-old.pdf, {prefix}-new.pdf")
     # Like diff: 1 if they differ.
     if not result.identical:
         raise SystemExit(1)
@@ -1023,6 +1024,7 @@ def _parser() -> argparse.ArgumentParser:
     sub = command("compare", "tell what changed between two PDFs (exit status 1 if they differ)", _compare, many=True)
     sub.add_argument("--visual", action="store_true", help="also draw the pages and compare them as pictures")
     sub.add_argument("--json", action="store_true", help="print the result as JSON")
+    sub.add_argument("--no-number-index", action="store_true", help="omit the index of changes containing digits")
     sub.add_argument("--report", metavar="PDF", help="save a single side-by-side PDF report")
     sub.add_argument("--highlight", metavar="PREFIX", help="save PREFIX-old.pdf and PREFIX-new.pdf with the differences marked")
     sub = command("sanitize", "take metadata, scripts and attachments (and more) out of a PDF", _sanitize)

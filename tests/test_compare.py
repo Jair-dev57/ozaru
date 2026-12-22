@@ -5,9 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 import ozaru
+import pytest
 
 FILES = Path(__file__).parent
 PDF = FILES / "factura.pdf"  # three A4 pages
@@ -177,7 +176,7 @@ def test_report_with_streams_passwords_and_rotated_pages(tmp_path):
     ozaru.encrypt(changed, locked, user_password="secret")
     with rotated.open("rb") as stream:
         result = ozaru.compare(stream, locked, password_b="secret", visual=True)
-    result.report(report)
+    result.report(report, number_index=False)
     assert ozaru.page_count(report) == 2
     assert [b.page for b in ozaru.bookmarks(report)] == [1, 2]
     assert "BEFORE" in ozaru.extract_text(report)
@@ -208,7 +207,53 @@ def test_report_cli_json(tmp_path):
     ozaru.draw(PDF, changed, [ozaru.Rect(2, 100, 100, 200, 160, fill="red")])
     run = subprocess.run(
         [sys.executable, "-m", "ozaru", "compare", str(PDF), str(changed), "--visual",
-         "--report", str(report), "--json"], capture_output=True,
+         "--report", str(report), "--json"], capture_output=True, check=False,
     )
     assert run.returncode == 1 and json.loads(run.stdout)["pages"][1]["status"] == "changed"
     assert "visual difference" in ozaru.extract_text(report)
+
+
+def test_digit_index_links_follow_multiple_sheets_and_pairs(tmp_path):
+    a, b, out = (tmp_path / f"{name}.pdf" for name in ("a", "b", "review"))
+    for path, offset in [(a, 100), (b, 200)]:
+        ozaru.draw(PDF, path, [
+            ozaru.Text(1 if i < 17 else 3, 50, 360 + i * 18, f"Amount {i + offset} EUR")
+            for i in range(18)
+        ])
+    result = ozaru.compare(a, b)
+    assert sum(c.has_digits for p in result.pages for c in p.changes) == 18
+    result.report(out)
+    assert ozaru.page_count(out) == 5
+    assert [a.target_page for a in ozaru.annotations(out)] == [2] + [4] * 17 + [5]
+    text = ozaru.extract_text(out)
+    assert "Changes containing digits: 18" in text
+    assert "100" in text and "200" in text
+    result.report(out, number_index=False)
+    assert ozaru.page_count(out) == 3 and not ozaru.annotations(out)
+
+
+def test_digit_index_ignores_words_and_handles_unicode(tmp_path):
+    assert ozaru.TextChange("١٢", "", [], []).has_digits
+    assert not ozaru.TextChange("old", "new", [], []).has_digits
+    out = tmp_path / "review.pdf"
+    ozaru.redact_text(PDF, tmp_path / "removed.pdf", "Muñoz")
+    ozaru.compare(PDF, tmp_path / "removed.pdf").report(out)
+    assert ozaru.page_count(out) == 2 and not ozaru.annotations(out)
+
+
+def test_number_index_cli_can_be_omitted_with_highlights_and_json(tmp_path):
+    old, new, out = (tmp_path / name for name in ("old.pdf", "new.pdf", "report.pdf"))
+    for path, amount in [(old, "15%"), (new, "18%")]:
+        ozaru.draw(PDF, path, [ozaru.Text(1, 72, 400, f"Rate {amount}")])
+    run = subprocess.run(
+        [
+            sys.executable, "-m", "ozaru", "compare", str(old), str(new), "--json",
+            "--highlight", str(tmp_path / "diff"), "--report", str(out), "--no-number-index",
+        ],
+        capture_output=True,
+        check=False,
+    )
+    assert run.returncode == 1
+    assert json.loads(run.stdout)["pages"][0]["changes"][0]["added"] == "18%"
+    assert ozaru.page_count(out) == 2
+    assert (tmp_path / "diff-old.pdf").exists() and (tmp_path / "diff-new.pdf").exists()

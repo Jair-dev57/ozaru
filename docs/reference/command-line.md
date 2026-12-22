@@ -66,7 +66,7 @@ Every command takes `-p PASSWORD` for protected PDFs.
 | `highlight FILE TEXT -o OUT.pdf [--kind highlight\|underline\|strikeout\|squiggly] [--color red] [--note TEXT] [--pages 1,2] [--case-sensitive]` | marks every place a text is found |
 | `flatten FILE -o OUT.pdf [--field NAME] [--pages 1,2] [--annotations [--subtype Highlight]]` | makes the form fields (or the annotations) part of the page |
 | `images-to-pdf IMAGE... -o OUT.pdf [--page-size image\|a4\|letter\|WxH] [--margin N] [--dpi N] [--orientation auto\|portrait\|landscape]` | makes a PDF with a page for each picture (JPEG, PNG, BMP, GIF, TIFF, JPEG 2000) |
-| `compare OLD NEW [--visual] [--json] [--highlight PREFIX] [--report PDF]` | tells what changed between two PDFs; exit status 1 if they differ, as `diff` |
+| `compare OLD NEW [--visual] [--json] [--highlight PREFIX] [--report PDF] [--no-number-index]` | tells what changed between two PDFs; exit status 1 if they differ, as `diff` |
 | `sanitize FILE -o OUT.pdf [--keep-info Title] [--keep-metadata] [--keep-scripts] [--keep-attachments] [--bookmarks] [--comments] [--form-values] [--structure] [--everything]` | takes metadata, scripts and attachments (and more if asked) out of a PDF |
 | `compress FILE -o OUT.pdf [--no-deflate] [--keep-duplicates] [--no-clean] [--keep-layout] [--no-subset] [--linearize] [--max-dpi 150] [--jpeg-quality 80]` | saves a PDF smaller without changing what its pages show; with `--max-dpi` or `--jpeg-quality`, pictures lose detail |
 | `validate FILE [--json]` | reads all of a PDF and reports what is wrong with it; exit status 1 if there are errors |
