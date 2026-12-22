@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.0
+
+- Save one bookmarked, side-by-side PDF with `Comparison.report(output)` or `ozaru compare OLD NEW --report PDF`.
+  Review changed pages, additions and removals together. Use `--visual` to include graphics.
+- Both `report` and `highlight` can reuse binary streams after the caller closes them.
+
 ## 0.18.5
 
 - New `ozaru.RichText`, an item for `ozaru.draw`: text in a box whose pieces change style. `runs` are `ozaru.Run`

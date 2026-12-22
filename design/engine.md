@@ -471,16 +471,20 @@ the numbers follow the rule of the last digit up to 5:
 9. **Writing text and drawing** (0.18.x): text in a box with wrapping and alignment, text in a rectangle that fits,
    a `Shape` builder of paths, the built-in fonts of Asian scripts, kerning and ligatures, replacing text in place
    and redaction that writes a replacement, and rich text.
-10. **Low level and the rest of the document** (0.19.x): reading and changing objects by number, the boxes of a
+10. **Comparison reports** (0.19.x). Build on 0.12.2 with one bookmarked PDF of paired previews, using
+    the existing renderer and drawing API on clean paper. Keep source actions and attachments out of the report.
+11. **Proposed next** (pending confirmation). Verified pattern redaction with an evidence report (0.20.x),
+    then incremental revision history (0.21.x).
+12. **Low level and the rest of the document**: reading and changing objects by number, the boxes of a
     page (media, crop, trim, art, bleed) and scaling and transforming pages, copying pages with their bookmarks
     and forms (the gaps of `merge` and `split`), page transitions and the remaining document functions of PyMuPDF
     and pypdf.
-11. **Closing** (0.20.x or later, as many as it takes): a function-by-function gap analysis against PyMuPDF and
+13. **Closing** (as many versions as it takes): a function-by-function gap analysis against PyMuPDF and
     pypdf with the missing ones built, the API reviewed and frozen, the documentation complete, the speed tables
     updated, and the review of every phase; then 1.0.0.
 
 The version of each block: 0.12.x pages and documents, 0.13.x images, 0.14.x optimizing, 0.15.x security,
-0.16.x standards, 0.17.x extraction, 0.18.x writing text, 0.19.x low level, 0.20.x closing, then 1.0.0. The aim of
+0.16.x standards, 0.17.x extraction, 0.18.x writing text, 0.19.x comparison reports, then the remaining blocks before 1.0.0. The aim of
 the whole road is that nobody needs PyMuPDF or pypdf next to ozaru, and that ozaru does things they don't: each
 block's review lists what they do that ozaru doesn't, what ozaru does that they don't, and the new blocks are added
 as that list shows them (agreed 2026-12-01: the road is not closed at 0.17.x, and blocks are included little by

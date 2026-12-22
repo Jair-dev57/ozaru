@@ -28,6 +28,7 @@ the current limitations (checked again at 0.12.4):
 | Text you draw has no shaping of complex scripts (Arabic, Indic); kerning and ligatures are for fonts of a file only, and the Asian fonts are not embedded (the reader must have one). Form fields and text boxes use Helvetica. | Use a font of your own for text, with `kerning=True` and `ligatures=True`; fields in other alphabets come later. |
 | `extract_headings` and `extract_regions` read the look of the page, not its tags: a title made like the text is a paragraph, and text in images isn't read. | Use the bookmarks, or `to_markdown`, which finds the same headings. |
 | `compare` pairs pages by their words, so pages of pictures only are paired by position, and the visual comparison draws both files with ozaru's renderer. | Use `visual=True` and read the report. |
+| `Comparison.report` uses raster previews and summarizes document-level changes as counts. The report contains both versions in clear text or pictures. | Use `summary()` or JSON for details. Keep the inputs unchanged until the report is saved. |
 | Columns are read one after the other when the PDF paints them one after the other or row by row, but not in other orders. | Most documents paint their columns one after another, so their text keeps its order. |
 
 Is one of these blocking you? Tell us in the

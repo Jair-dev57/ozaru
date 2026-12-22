@@ -165,3 +165,50 @@ def test_command(tmp_path):
     run("compare", PDF, out, "--highlight", tmp_path / "diff", check=False)
     assert (tmp_path / "diff-old.pdf").exists() and (tmp_path / "diff-new.pdf").exists()
     assert run("compare", PDF, check=False).returncode != 0
+
+
+def test_report_with_streams_passwords_and_rotated_pages(tmp_path):
+    rotated = tmp_path / "rotated.pdf"
+    changed = tmp_path / "changed.pdf"
+    locked = tmp_path / "locked.pdf"
+    report = tmp_path / "report.pdf"
+    ozaru.rotate(PDF, rotated, 90)
+    ozaru.draw(rotated, changed, [ozaru.Text(1, 100, 320, "Price 500")])
+    ozaru.encrypt(changed, locked, user_password="secret")
+    with rotated.open("rb") as stream:
+        result = ozaru.compare(stream, locked, password_b="secret", visual=True)
+    result.report(report)
+    assert ozaru.page_count(report) == 2
+    assert [b.page for b in ozaru.bookmarks(report)] == [1, 2]
+    assert "BEFORE" in ozaru.extract_text(report)
+    assert "secret" not in ozaru.extract_text(report)
+    assert ozaru.render_page(report, 2).startswith(b"\x89PNG")
+    assert ozaru.attachments(report) == []
+    with pytest.raises(ValueError, match="different"):
+        result.report(locked)
+
+
+def test_report_shows_missing_pages_and_document_only_changes(tmp_path):
+    shorter, report = tmp_path / "short.pdf", tmp_path / "report.pdf"
+    ozaru.delete_pages(PDF, shorter, [2])
+    for a, b, status in [(PDF, shorter, "Removed"), (shorter, PDF, "Added")]:
+        ozaru.compare(a, b).report(report)
+        text = ozaru.extract_text(report)
+        assert ozaru.page_count(report) == 2 and "No page here" in text and status in text
+    ozaru.compare(PDF, PDF).report(report)
+    assert ozaru.page_count(report) == 1 and "No differences detected" in ozaru.extract_text(report)
+    ozaru.set_metadata(PDF, shorter, {"title": "Updated"})
+    ozaru.compare(PDF, shorter).report(report)
+    assert ozaru.page_count(report) == 1
+    assert "Information entries 1" in ozaru.extract_text(report)
+
+
+def test_report_cli_json(tmp_path):
+    report, changed = tmp_path / "report.pdf", tmp_path / "changed.pdf"
+    ozaru.draw(PDF, changed, [ozaru.Rect(2, 100, 100, 200, 160, fill="red")])
+    run = subprocess.run(
+        [sys.executable, "-m", "ozaru", "compare", str(PDF), str(changed), "--visual",
+         "--report", str(report), "--json"], capture_output=True,
+    )
+    assert run.returncode == 1 and json.loads(run.stdout)["pages"][1]["status"] == "changed"
+    assert "visual difference" in ozaru.extract_text(report)

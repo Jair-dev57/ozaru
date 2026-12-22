@@ -1687,6 +1687,7 @@ A `Comparison` has:
 | `fields` | `FieldChange(name, old, new)`; `None` where the field isn't in a PDF |
 | `summary()`, `str(result)` | the differences as text |
 | `highlight(output_a, output_b)` | saves both PDFs with the differences marked |
+| `report(output)` | saves a single unencrypted PDF with counts, bookmarks and marked previews of changed page pairs. Use a different path from both inputs. |
 
 A `PageComparison` has `page_a` and `page_b` (from 1; `None` for a page that was added or removed), `status`
 (`"same"`, `"changed"`, `"added"` or `"removed"`), `changes` (a list of `TextChange` with `removed`, `added`,
