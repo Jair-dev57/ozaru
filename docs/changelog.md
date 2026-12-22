@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.1
+
+- A linked index of text changes containing decimal digits in comparison reports. Use
+  `TextChange.has_digits` in Python and omit the index with `number_index=False` or `--no-number-index`.
+- Keep CLI JSON valid when also writing highlighted copies.
+
 ## 0.19.0
 
 - Save one bookmarked, side-by-side PDF with `Comparison.report(output)` or `ozaru compare OLD NEW --report PDF`.

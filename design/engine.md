@@ -817,6 +817,18 @@ XMP schema rules. The corpus showed rules that were missing too: undefined filte
 signatures, page box sizes, widgets' actions, buttons' appearances by state, and `/HTP`, which is a rule of part 2,
 not 1.
 
+### Review of block 10 (0.19.0 to 0.19.1)
+
+The 0.12.2 comparator already produces two highlighted copies. The new report adds a single review file,
+paired previews and an optional linked index for text edits containing digits. A reviewer can follow
+an amount to its location even when an earlier page was deleted. Test coverage includes encrypted sources,
+streams, rotated pages, visual changes, missing pages, document-only edits and multi-sheet navigation.
+
+Limits: the index flags digits, without inferring financial meaning. The report rasterizes previews and counts
+document-level edits. PyMuPDF and pypdf expose building blocks such as annotations and outlines. Side-by-side
+review also exists in other products. A useful next step would be to verify that all edits stayed inside
+approved areas and report unexpected changes to fields, metadata and attachments.
+
 ### Review of block 9 (0.18.0 to 0.18.5)
 
 Block 9, writing text and drawing, checked against its aim: put text on a page as PyMuPDF's `insert_text`,

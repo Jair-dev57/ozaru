@@ -1687,12 +1687,16 @@ A `Comparison` has:
 | `fields` | `FieldChange(name, old, new)`; `None` where the field isn't in a PDF |
 | `summary()`, `str(result)` | the differences as text |
 | `highlight(output_a, output_b)` | saves both PDFs with the differences marked |
-| `report(output)` | saves a single unencrypted PDF with counts, bookmarks and marked previews of changed page pairs. Use a different path from both inputs. |
+| `report(output, *, number_index=True)` | saves a single unencrypted PDF with counts, bookmarks and marked previews of changed page pairs. Use a different path from both inputs. |
 
 A `PageComparison` has `page_a` and `page_b` (from 1; `None` for a page that was added or removed), `status`
 (`"same"`, `"changed"`, `"added"` or `"removed"`), `changes` (a list of `TextChange` with `removed`, `added`,
 `removed_boxes` and `added_boxes`, boxes from the top left of each page), `size_changed`, and, with `visual=True`,
 `difference` (the share of the page that looks different, from 0 to 1) and `regions` (boxes).
+
+`TextChange.has_digits` is true if either side contains a Unicode decimal digit. By default, the report
+links excerpts of those changes to the corresponding preview sheets. Entirely added or removed pages
+have no paired text changes. Set `number_index=False` to omit this index.
 
 `diff_page` is a PNG of how a page differs from another of the same size: red where only the first has ink, green
 where only the second has, the rest faded. A `PasswordError` or `IndexError` is as for the other functions.

@@ -90,6 +90,12 @@ Red marks removed words, green marks additions and orange outlines visual differ
 uvx ozaru compare old.pdf new.pdf --visual --report review.pdf
 ```
 
+The overview links to an index when a text change contains a decimal digit. Click a row to jump to its page
+pair. This helps spot dates, amounts, percentages and identifiers. The index shows excerpts, escapes characters
+outside Windows-1252 and does not interpret values or currencies. Purely visual changes and entire new or
+removed pages have no text pairs to index. Use `changes.report("review.pdf", number_index=False)` or
+`--no-number-index` to leave it out.
+
 Keep the source paths unchanged until the report is written. Use bytes to compare a snapshot.
 **The report is unencrypted and shows both versions**, including content removed from the new PDF.
 Share it only with readers allowed to see both.
