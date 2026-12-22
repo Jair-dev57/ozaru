@@ -20,6 +20,11 @@ class TextChange:
     removed_boxes: list[Box]
     added_boxes: list[Box]
 
+    @property
+    def has_digits(self) -> bool:
+        """Whether the removed or added text contains a decimal digit."""
+        return any(c.isdecimal() for text in (self.removed, self.added) for c in text)
+
     def __str__(self) -> str:
         if self.removed and self.added:
             return f"{self.removed!r} -> {self.added!r}"
@@ -132,18 +137,23 @@ class Comparison:
 
     __str__ = summary
 
-    def report(self, output: Any) -> None:
-        """Save one unencrypted PDF with an overview and marked page pairs."""
+    def report(self, output: Any, *, number_index: bool = True) -> None:
+        """Save one unencrypted PDF with counts and marked page pairs.
+
+        By default, link excerpts of changed text containing decimal digits
+        to their sheets. Keep both source paths unchanged until this returns.
+        """
         from ._comparison_report import write_report
 
-        write_report(self, output)
+        write_report(self, output, number_index)
 
     def highlight(self, output_a: Any, output_b: Any) -> None:
         """Save copies of both PDFs with the differences marked: removed words
         highlighted in red on the first, added words in green on the second, and
         a frame where a page only looks different (with `visual=True`)."""
         from . import annotate
-        from ._annotate import Box as BoxMark, Highlight
+        from ._annotate import Box as BoxMark
+        from ._annotate import Highlight
 
         source_a, source_b, password_a, password_b = self._sources
         if source_a is None:

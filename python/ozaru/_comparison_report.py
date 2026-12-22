@@ -6,13 +6,16 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from . import Document, draw, images_to_pdf, merge, set_bookmarks
-from ._compare import Box, Comparison, PageComparison
+from . import Document, annotate, draw, images_to_pdf, merge, set_bookmarks
+from ._annotate import Link
+from ._compare import Box, Comparison, PageComparison, TextChange
 from ._draw import Picture, Rect, Text
 
 # One white GIF pixel for the paper. Start clean so the report never inherits
 # actions, attachments, hidden text or form data from either source document.
-_WHITE = bytes.fromhex("47494638396101000100800000ffffff0000002c00000000010001000002024401003b")
+_WHITE = bytes.fromhex(
+    "47494638396101000100800000ffffff0000002c00000000010001000002024401003b"
+)
 _INK = "#152940"
 _MUTED = "#425a71"
 _RED = "#cb344c"
@@ -37,28 +40,52 @@ def _overview(result: Comparison) -> list[Any]:
     for i, status in enumerate(("changed", "added", "removed", "same")):
         x = 30 + i * 238
         count = sum(p.status == status for p in result.pages)
-        items.extend([
-            Rect(1, x, 102, x + 220, 202, fill="#edf3f7", stroke=None),
-            _label(x + 18, 144, str(count), 28),
-            _label(x + 18, 180, status.upper(), 12, _MUTED),
-        ])
+        items.extend(
+            [
+                Rect(1, x, 102, x + 220, 202, fill="#edf3f7", stroke=None),
+                _label(x + 18, 144, str(count), 28),
+                _label(x + 18, 180, status.upper(), 12, _MUTED),
+            ]
+        )
     items.append(_label(30, 258, "Document changes", 19))
     rows = [
         ("Information entries", len(result.info)),
         ("Form fields", len(result.fields)),
-        ("Bookmarks removed / added", f"{len(result.bookmarks_removed)} / {len(result.bookmarks_added)}"),
-        ("Attachments removed / added", f"{len(result.attachments_removed)} / {len(result.attachments_added)}"),
+        (
+            "Bookmarks removed / added",
+            f"{len(result.bookmarks_removed)} / {len(result.bookmarks_added)}",
+        ),
+        (
+            "Attachments removed / added",
+            f"{len(result.attachments_removed)} / {len(result.attachments_added)}",
+        ),
     ]
     for i, (name, value) in enumerate(rows):
         y = 302 + 38 * i
         items.extend([_label(30, y, name, 14, _MUTED), _label(360, y, str(value), 14)])
     items.append(_label(30, 505, "Review key", 19))
-    for x, label, color in [(30, "Before / removed", _RED), (260, "After / added", _GREEN),
-                            (490, "Visual difference", "#ac5800")]:
+    for x, label, color in [
+        (30, "Before / removed", _RED),
+        (260, "After / added", _GREEN),
+        (490, "Visual difference", "#ac5800"),
+    ]:
         items.append(_label(x, 545, label, 14, color))
-    note = "No differences detected." if result.identical else "Page changes follow when present."
+    note = (
+        "No differences detected."
+        if result.identical
+        else "Page changes follow when present."
+    )
     items.append(_label(30, 628, note, 15))
-    items.append(_label(30, 660, "Visual marks require visual comparison. Document changes are counts only.", 12, _MUTED))
+    checked = sum(page.difference is not None for page in result.pages)
+    items.append(
+        _label(
+            30,
+            660,
+            f"Pairs with visual results: {checked}. Document changes are counts only.",
+            12,
+            _MUTED,
+        )
+    )
     return items
 
 
@@ -107,16 +134,77 @@ def _panel(doc: Document, info: Any, page: PageComparison, before: bool) -> list
     return items
 
 
-def write_report(result: Comparison, output: Any) -> None:
+_ROWS = 16
+
+
+def _excerpt(text: str) -> str:
+    # Use a digit-centred excerpt. Escape unsupported characters instead of
+    # silently dropping them in the standard font.
+    if not text:
+        return "-"
+    digit = next((i for i, c in enumerate(text) if c.isdecimal()), 0)
+    start = max(0, digit - 10)
+    sample = " ".join(text[start : start + 32].split())
+    sample = sample.encode("cp1252", "backslashreplace").decode("cp1252")
+    return (
+        ("..." if start else "")
+        + sample[:32]
+        + ("..." if len(sample) > 32 or start + 32 < len(text) else "")
+    )
+
+
+def _index_sheet(
+    number: int,
+    rows: list[tuple[int, PageComparison, TextChange]],
+    first_pair: int,
+    links: list[Link],
+) -> list[Any]:
+    items = _header("Changes containing digits", number)
+    for x, title, color in [
+        (30, "PAGES", _INK),
+        (156, "BEFORE", _RED),
+        (525, "AFTER", _GREEN),
+        (890, "SHEET", _INK),
+    ]:
+        items.append(_label(x, 99, title, 12, color))
+    for i, (offset, page, change) in enumerate(rows):
+        y = 116 + i * 34
+        target = first_pair + offset
+        if i % 2 == 0:
+            items.append(Rect(1, 24, y, 976, y + 33, fill="#edf3f7", stroke=None))
+        items.extend(
+            [
+                _label(30, y + 21, f"{page.page_a} -> {page.page_b}", 11),
+                _label(156, y + 21, _excerpt(change.removed), 10, _RED),
+                _label(525, y + 21, _excerpt(change.added), 10, _GREEN),
+                _label(890, y + 21, f"{target}  >", 12, "#13669a"),
+            ]
+        )
+        links.append(Link(number, (24, y, 976, y + 33), to_page=target))
+    items.append(
+        _label(
+            30,
+            692,
+            "Select a row to review the page. Excerpts may be shortened. A dash marks empty text.",
+            11,
+            _MUTED,
+        )
+    )
+    return items
+
+
+def write_report(result: Comparison, output: Any, number_index: bool) -> None:
     a, b, pw_a, pw_b = result._sources
     if a is None:
         raise ValueError("This comparison doesn't know the PDFs it compares")
     for source in (a, b):
-        if isinstance(source, (str, Path)) or hasattr(source, "__fspath__"):
-            if Path(source).resolve() == Path(output).resolve() or (
-                Path(output).exists() and Path(output).samefile(source)
-            ):
-                raise ValueError("Choose a report path different from both input PDFs")
+        if not hasattr(source, "__fspath__") and not isinstance(source, str):
+            continue
+        destination = Path(output)
+        if Path(source).resolve() == destination.resolve() or (
+            destination.exists() and destination.samefile(source)
+        ):
+            raise ValueError("Choose a report path different from both input PDFs")
 
     with TemporaryDirectory() as folder:
         root = Path(folder)
@@ -131,8 +219,38 @@ def write_report(result: Comparison, output: Any) -> None:
             draw(blank, sheets[-1], items)
             bookmarks.append((1, title, number))
 
-        save("Overview", _overview(result))
         pages = result.changed_pages
+        rows = (
+            [
+                (i, page, change)
+                for i, page in enumerate(pages)
+                for change in page.changes
+                if change.has_digits
+            ]
+            if number_index
+            else []
+        )
+        links: list[Link] = []
+        overview = _overview(result)
+        if rows:
+            overview.append(
+                _label(
+                    30,
+                    461,
+                    f"Changes containing digits: {len(rows)}    /    Open index  >",
+                    14,
+                    "#13669a",
+                )
+            )
+            links.append(Link(1, (28, 441, 405, 471), to_page=2))
+        save("Overview", overview)
+        first_pair = 2 + (len(rows) + _ROWS - 1) // _ROWS
+        for start in range(0, len(rows), _ROWS):
+            sheet = len(sheets) + 1
+            save(
+                f"Digit changes {start + 1}-{min(start + _ROWS, len(rows))}",
+                _index_sheet(sheet, rows[start : start + _ROWS], first_pair, links),
+            )
         if pages:
             old, new = Document(a, password=pw_a), Document(b, password=pw_b)
             old_info, new_info = old.page_info, new.page_info
@@ -141,14 +259,36 @@ def write_report(result: Comparison, output: Any) -> None:
                 if page.size_changed:
                     title += "    /    Size changed"
                 if page.difference is not None:
-                    share = "<0.1%" if 0 < page.difference < 0.001 else f"{page.difference:.1%}"
+                    share = (
+                        "<0.1%"
+                        if 0 < page.difference < 0.001
+                        else f"{page.difference:.1%}"
+                    )
                     title += f"    /    {share} visual difference"
                 items = _header(title, len(sheets) + 1)
-                items.extend(_panel(old, old_info[page.page_a - 1] if page.page_a else None, page, True))
-                items.extend(_panel(new, new_info[page.page_b - 1] if page.page_b else None, page, False))
+                items.extend(
+                    _panel(
+                        old,
+                        old_info[page.page_a - 1] if page.page_a else None,
+                        page,
+                        True,
+                    )
+                )
+                items.extend(
+                    _panel(
+                        new,
+                        new_info[page.page_b - 1] if page.page_b else None,
+                        page,
+                        False,
+                    )
+                )
                 save(title, items)
         combined = sheets[0]
         if len(sheets) > 1:
             combined = root / "combined.pdf"
             merge(sheets, combined)
+        if links:
+            linked = root / "linked.pdf"
+            annotate(combined, linked, links)
+            combined = linked
         set_bookmarks(combined, output, bookmarks)
