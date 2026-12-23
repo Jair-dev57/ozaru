@@ -845,6 +845,25 @@ class SensitiveRedactionReport:
     @property
     def matches(self) -> int: ...
 
+@dataclass(frozen=True)
+class RedactionFinding:
+    kind: str
+    source: str
+    page: int | None = None
+    boxes: tuple[BoxTuple, ...] = ...
+
+@dataclass(frozen=True)
+class RedactionVerification:
+    findings: tuple[RedactionFinding, ...]
+    gaps: tuple[str, ...]
+    @property
+    def status(self) -> Literal["verified", "failed", "inconclusive"]: ...
+    @property
+    def ok(self) -> bool: ...
+
+def verify_redaction(path: PdfSource, *, patterns: Sequence[str] | None = None,
+                     password: str | None = None) -> RedactionVerification: ...
+
 def redact_sensitive(
     path: PdfSource,
     output: str | PathLike[str],

@@ -6297,6 +6297,64 @@ def saslprep(text):
         boxes: Boxes,
     }
 
+    fn sensitive_rules(
+        patterns: Option<Vec<String>>,
+    ) -> PyResult<ozaru_engine::text::sensitive::Patterns> {
+        let names = patterns.unwrap_or_else(|| {
+            ["email", "phone", "credit_card", "ip"]
+                .map(String::from)
+                .to_vec()
+        });
+
+        ozaru_engine::text::sensitive::Patterns::new(&names).map_err(PyValueError::new_err)
+    }
+
+    #[pyfunction]
+    #[pyo3(signature = (values, patterns=None))]
+    fn _sensitive_properties(
+        py: Python<'_>,
+        values: Vec<String>,
+        patterns: Option<Vec<String>>,
+    ) -> PyResult<Vec<Vec<String>>> {
+        let rules = sensitive_rules(patterns)?;
+        work(py, move || {
+            values
+                .iter()
+                .map(|v| rules.matching_kinds(v).map_err(PyValueError::new_err))
+                .collect::<PyResult<Vec<_>>>()
+        })?
+    }
+
+    #[pyfunction]
+    #[pyo3(signature = (path, password=None))]
+    fn _redaction_gaps(
+        py: Python<'_>,
+        path: Source,
+        password: Option<String>,
+    ) -> PyResult<Vec<String>> {
+        let password = password_candidates(py, password)?;
+        work(py, || {
+            let data = path.load()?;
+            in_new_thread(move || {
+                let mut doc = unlocked_document(&data, password.as_deref())?;
+                let mut gaps = Vec::new();
+                if doc.resolver().trailer().get("Prev").is_some() {
+                    gaps.push("previous_revisions".to_owned());
+                }
+                set_visibility(doc.resolver(), Visibility::all_visible());
+                let images = document_image_placements(&mut doc);
+                if images.iter().any(|page| page.problem.is_some()) {
+                    gaps.push("image_extraction".to_owned());
+                }
+                if images.iter().any(|page| !page.images.is_empty()) {
+                    gaps.push("image_pixels".to_owned());
+                }
+                Ok(gaps)
+            })
+            .unwrap_or_else(|_| Err(damaged()))
+        })?
+    }
+
     /// Locate potential sensitive data in page text, including hidden layers by default.
     #[pyfunction]
     #[pyo3(signature = (path, *, patterns=None, pages=None, password=None, hidden=true))]
@@ -6308,23 +6366,42 @@ def saslprep(text):
         password: Option<String>,
         hidden: bool,
     ) -> PyResult<Vec<SensitiveMatch>> {
-        let names = patterns.unwrap_or_else(|| {
-            ["email", "phone", "credit_card", "ip"]
-                .map(String::from)
-                .to_vec()
-        });
-        let rules =
-            ozaru_engine::text::sensitive::Patterns::new(&names).map_err(PyValueError::new_err)?;
+        let (found, incomplete) = scan_sensitive(py, path, patterns, pages, password, hidden)?;
+        if incomplete {
+            return Err(PyValueError::new_err(
+                "Incomplete page text: sensitive scan stopped",
+            ));
+        }
+        Ok(found)
+    }
+
+    // The verifier must retain findings on readable pages even when another
+    // page is damaged. Edits still require a complete scan.
+    #[pyfunction]
+    #[pyo3(signature = (path, patterns=None, password=None))]
+    fn _verify_page_text(
+        py: Python<'_>,
+        path: Source,
+        patterns: Option<Vec<String>>,
+        password: Option<String>,
+    ) -> PyResult<(Vec<SensitiveMatch>, bool)> {
+        scan_sensitive(py, path, patterns, None, password, true)
+    }
+
+    fn scan_sensitive(
+        py: Python<'_>,
+        path: Source,
+        patterns: Option<Vec<String>>,
+        pages: Option<Vec<i64>>,
+        password: Option<String>,
+        hidden: bool,
+    ) -> PyResult<(Vec<SensitiveMatch>, bool)> {
+        let rules = sensitive_rules(patterns)?;
         let password = password_candidates(py, password)?;
         work(py, || {
             let data = path.load()?;
             in_new_thread(move || {
                 let (all, failures) = blocks_of_pages(&data, password.as_deref(), false, hidden)?;
-                if !failures.is_empty() {
-                    return Err(PyValueError::new_err(
-                        "Incomplete page text: sensitive scan stopped",
-                    ));
-                }
                 let mut selected = page_indexes(pages, all.len())?;
                 selected.sort_unstable();
                 selected.dedup();
@@ -6347,7 +6424,7 @@ def saslprep(text):
                         });
                     }
                 }
-                Ok(result)
+                Ok((result, !failures.is_empty()))
             })
             .unwrap_or_else(|_| Err(damaged()))
         })?

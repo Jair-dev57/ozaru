@@ -219,6 +219,22 @@ def _sensitive_areas(found: Sequence[Any], fill: Color | None) -> list[Redaction
     return items
 
 
+def _snapshot(path: Any) -> bytes:
+    if isinstance(path, (str, os.PathLike)):
+        with open(path, "rb") as source:
+            data = source.read()
+    elif isinstance(path, (bytes, bytearray, memoryview)):
+        data = bytes(path)
+    elif hasattr(path, "read"):
+        data = path.read()
+        if not isinstance(data, bytes):
+            raise ValueError("Open the PDF in binary mode")
+    else:
+        raise TypeError("Expected a PDF path, bytes or binary stream")
+
+    return data
+
+
 def redact_sensitive(
     path: Any,
     output: Any,
@@ -242,18 +258,7 @@ def redact_sensitive(
     name = path if is_path else getattr(path, "name", None)
     if isinstance(name, (str, os.PathLike)) and os.path.exists(name) and os.path.exists(output) and os.path.samefile(name, output):
         raise ValueError("Choose an output different from the input PDF")
-    if is_path:
-        with open(path, "rb") as source:
-            data = source.read()
-    elif isinstance(path, (bytes, bytearray, memoryview)):
-        data = bytes(path)
-    elif hasattr(path, "read"):
-        data = path.read()
-        if not isinstance(data, bytes):
-            raise ValueError("Open the PDF in binary mode")
-    else:
-        raise TypeError("Expected a PDF path, bytes or binary stream")
-
+    data = _snapshot(path)
     found = native.find_sensitive(data, patterns=patterns, pages=pages, password=password, hidden=True)
     counts: dict[str, int] = {}
     for match in found:

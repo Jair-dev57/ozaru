@@ -41,6 +41,30 @@ uvx ozaru redact-sensitive input.pdf -o output.pdf --pattern email --pattern 'co
 Inspect the output before sharing. Counts describe what the engine processed. They cannot establish
 that every occurrence was found. Review images and the other locations listed below separately.
 
+## Check the saved result
+
+Run the same patterns on the saved file, even if another tool produced it. The check reads all pages
+including hidden layers and the supported document properties. It does not use the editor's counts.
+
+```python
+;--8<-- "docs_src/verify_redaction.py"
+```
+
+```text
+;--8<-- "docs_src/verify_redaction.out"
+```
+
+```console
+uvx ozaru verify-redaction output.pdf --pattern email --json
+```
+
+- **failed** — a rule matched. Inspect `findings` for the source and, when available, page and boxes.
+- **inconclusive** — no match was found but something needs separate inspection. Read `gaps`.
+- **verified** — no match or known gap in the [supported scope](../reference/api.md#verify_redaction).
+
+Review gaps even when a match was found. A negative scan shares the detector's blind spots.
+It cannot certify that every sensitive value is gone or that an edit preserved other content.
+
 ## Remove text and images
 
 Drawing a black rectangle over a secret hides it, but the text is still in the file: anyone can select

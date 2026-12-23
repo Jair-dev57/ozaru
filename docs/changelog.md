@@ -7,6 +7,8 @@
   Review email addresses, phone numbers, payment card numbers, IP addresses and custom formats.
 - Remove sensitive text in bulk with `ozaru.redact_sensitive` and `ozaru redact-sensitive`.
   Scan hidden layers, combine overlapping boxes on the same row and report counts without matched values.
+- Reopen a saved PDF with `verify_redaction` or `ozaru verify-redaction` to check for residual
+  pattern matches. The report separates findings from incomplete checks and omits matched values.
 - Use the same pinned Rust, LLVM and cargo-llvm-cov versions locally and in CI
   for the 90% line coverage check. Test custom mask boundaries and detector limits.
 

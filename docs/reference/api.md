@@ -1897,6 +1897,28 @@ choose others. With `shrink` the text is made smaller when it is wider than the 
 several lines is replaced on its first line. It returns how many places were replaced.
 See [Replace text in place](../tutorial/replace-text.md).
 
+## `verify_redaction`
+
+```python
+ozaru.verify_redaction(path, *, patterns=None, password=None) -> RedactionVerification
+```
+
+Read a snapshot of the saved PDF with the same [rules](#find_sensitive) as detection.
+The checker examines extractable page text including hidden layers, standard descriptive metadata and
+raw XMP text, bookmark titles and URIs, form names, values, defaults and options, annotation contents,
+names, authors, subjects and URIs, tag titles, alternate and actual text, expansions and extracted text,
+attachment names and descriptions, named destination names and layer names.
+
+`status` is `failed` if any rule matched, otherwise `inconclusive` for a nonempty `gaps` tuple,
+otherwise `verified`. Only the last sets `ok=True`. Each item of `findings` has `kind`, `source`,
+optional `page` and `boxes` for page text. Properties report one finding per matching kind per
+string. Values and custom masks are omitted. Use non-sensitive rule names.
+
+Gaps include detected images without OCR, attachment payloads, previous revisions indicated by
+a trailer with `/Prev`, unreadable data, validation errors and scan limits. Property checks are
+bounded to 100,000 objects, 16,777,216 characters in total and 4 MiB per string.
+A missing or incorrect password raises `PasswordError`. Invalid rules raise `ValueError`.
+
 ## `PasswordError`
 
 ```python

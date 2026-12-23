@@ -55,3 +55,4 @@ from ._fetch import fetch
 from ._structured import extract_html, extract_json, extract_xml
 from .ozaru import *
 from .ozaru import __doc__
+from ._verify_redaction import RedactionFinding, RedactionVerification, verify_redaction

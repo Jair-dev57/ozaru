@@ -475,8 +475,9 @@ the numbers follow the rule of the last digit up to 5:
     the existing renderer and drawing API on clean paper. Keep source actions and attachments out of the report.
 11. **Sensitive data and verified redaction** (0.20.x). Detection (0.20.0) reuses search character
     boxes, includes hidden layers and uses bounded masks without backtracking. Bulk removal (0.20.1) scans and rewrites one snapshot.
-    Only coalesce boxes with equal vertical bounds on the same page. Next: independent checks on a reopened output, suspicious overlays and PDF/JSON reports. Distinguish
-    verified scope, residual matches and incomplete checks. Revision history is proposed for 0.21.x.
+    Only coalesce boxes with equal vertical bounds on the same page. Verification (0.20.2) reopens the saved
+    output and checks extracted page text and supported properties. Residual matches take precedence over
+    gaps. Reusing the detectors cannot rule out systematic misses. Next: suspicious overlays and PDF/JSON reports. Revision history is proposed for 0.21.x.
 12. **Low level and the rest of the document**: reading and changing objects by number, the boxes of a
     page (media, crop, trim, art, bleed) and scaling and transforming pages, copying pages with their bookmarks
     and forms (the gaps of `merge` and `split`), page transitions and the remaining document functions of PyMuPDF

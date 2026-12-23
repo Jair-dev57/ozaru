@@ -63,56 +63,84 @@ impl Patterns {
         for block in blocks {
             let units = units_of(block, '\n');
             let chars: Vec<_> = units.iter().map(|u| u.original).collect();
-            let mut ends = vec![0; self.0.len()];
-            for (i, &c) in chars.iter().enumerate() {
-                if i % 512 == 0 {
-                    deadline::check();
+            self.scan(&chars, |kind, start, end| {
+                if found.len() >= limit {
+                    return Err("Too many sensitive matches");
                 }
-                let prev = i.checked_sub(1).map(|j| chars[j]);
-                if c.is_alphanumeric() && prev.is_some_and(char::is_alphanumeric) {
+                found.push((kind.to_owned(), match_of(&units[start..end])));
+                Ok(())
+            })?;
+        }
+        Ok(found)
+    }
+
+    /// Inspect a decoded document property without returning its sensitive text.
+    pub fn matching_kinds(&self, value: &str) -> Result<Vec<String>, &'static str> {
+        if value.len() > 4 * 1024 * 1024 {
+            return Err("Property too large to scan");
+        }
+        let chars: Vec<_> = value.chars().collect();
+        let mut kinds = Vec::new();
+        self.scan(&chars, |kind, _, _| {
+            if !kinds.iter().any(|k| k == kind) {
+                kinds.push(kind.to_owned());
+            }
+            Ok(())
+        })?;
+        Ok(kinds)
+    }
+
+    fn scan(
+        &self,
+        chars: &[char],
+        mut emit: impl FnMut(&str, usize, usize) -> Result<(), &'static str>,
+    ) -> Result<(), &'static str> {
+        let mut ends = vec![0; self.0.len()];
+        for (i, &c) in chars.iter().enumerate() {
+            if i % 512 == 0 {
+                deadline::check();
+            }
+            let prev = i.checked_sub(1).map(|j| chars[j]);
+            if c.is_alphanumeric() && prev.is_some_and(char::is_alphanumeric) {
+                continue;
+            }
+            // Never classify the final groups of a card as a phone.
+            let continuation =
+                i >= 2 && matches!(chars[i - 1], ' ' | '-') && chars[i - 2].is_ascii_digit();
+            for ((kind, rule), end) in self.0.iter().zip(&mut ends) {
+                if i < *end {
                     continue;
                 }
-                // Never classify the final groups of a card as a phone.
-                let continuation =
-                    i >= 2 && matches!(chars[i - 1], ' ' | '-') && chars[i - 2].is_ascii_digit();
-                for ((kind, rule), end) in self.0.iter().zip(&mut ends) {
-                    if i < *end {
+                let tail = &chars[i..];
+                let len = match rule {
+                    Rule::Email if !prev.is_some_and(local) => email(tail),
+                    Rule::Ip => ip(tail),
+                    Rule::Card if !continuation => number(tail, true),
+                    Rule::Phone if !continuation || c == '+' => number(tail, false),
+                    Rule::Mask(mask)
+                        if tail.len() >= mask.len()
+                            && mask.iter().zip(tail).all(|(&m, &v)| match m {
+                                '#' => v.is_ascii_digit(),
+                                '?' => v.is_ascii_alphabetic(),
+                                _ => m == v,
+                            }) =>
+                    {
+                        Some(mask.len())
+                    }
+                    _ => None,
+                };
+                if let Some(n) = len {
+                    if tail[n - 1].is_alphanumeric()
+                        && tail.get(n).is_some_and(|v| v.is_alphanumeric())
+                    {
                         continue;
                     }
-                    let tail = &chars[i..];
-                    let len = match rule {
-                        Rule::Email if !prev.is_some_and(local) => email(tail),
-                        Rule::Ip => ip(tail),
-                        Rule::Card if !continuation => number(tail, true),
-                        Rule::Phone if !continuation || c == '+' => number(tail, false),
-                        Rule::Mask(mask)
-                            if tail.len() >= mask.len()
-                                && mask.iter().zip(tail).all(|(&m, &v)| match m {
-                                    '#' => v.is_ascii_digit(),
-                                    '?' => v.is_ascii_alphabetic(),
-                                    _ => m == v,
-                                }) =>
-                        {
-                            Some(mask.len())
-                        }
-                        _ => None,
-                    };
-                    if let Some(n) = len {
-                        if tail[n - 1].is_alphanumeric()
-                            && tail.get(n).is_some_and(|v| v.is_alphanumeric())
-                        {
-                            continue;
-                        }
-                        if found.len() >= limit {
-                            return Err("Too many sensitive matches");
-                        }
-                        *end = i + n;
-                        found.push((kind.clone(), match_of(&units[i..*end])));
-                    }
+                    *end = i + n;
+                    emit(kind, i, *end)?;
                 }
             }
         }
-        Ok(found)
+        Ok(())
     }
 }
 

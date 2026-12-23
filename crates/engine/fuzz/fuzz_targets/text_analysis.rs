@@ -24,6 +24,7 @@ fuzz_target!(|data: &[u8]| {
         &["email", "phone", "credit_card", "ip", "id=??-####"].map(String::from),
     )
     .unwrap();
+    let _ = rules.matching_kinds(&String::from_utf8_lossy(data));
     for page in document_blocks_colored(&mut document) {
         let _ = rules.find(&page.blocks, 1000);
         let _ = page_spans(&page.blocks);

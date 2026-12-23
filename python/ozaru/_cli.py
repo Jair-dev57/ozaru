@@ -451,6 +451,22 @@ def _highlight(args: argparse.Namespace) -> None:
     print(f"{args.output}: {count} marked")
 
 
+def _verify_redaction(args: argparse.Namespace) -> None:
+    from dataclasses import asdict
+
+    from ._verify_redaction import verify_redaction
+
+    result = verify_redaction(_source(args.file), patterns=args.pattern, password=args.password)
+    if args.json:
+        _print_json({"status": result.status, **asdict(result)})
+    else:
+        print(f"{result.status}: {len(result.findings)} findings")
+        for gap in result.gaps:
+            print(f"Not checked: {gap}")
+    if not result.ok:
+        raise SystemExit(1 if result.findings else 3)
+
+
 def _redact_sensitive(args: argparse.Namespace) -> None:
     from dataclasses import asdict
 
@@ -1036,6 +1052,9 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("--opacity", type=float, default=1.0)
     sub.add_argument("--note", help="a comment that goes with each mark")
     sub.add_argument("--author")
+    sub = command("verify-redaction", "check saved PDF text for residual matches", _verify_redaction)
+    sub.add_argument("--pattern", action="append", help="email, phone, credit_card, ip or name=mask (repeatable)")
+    sub.add_argument("--json", action="store_true")
     sub = command("redact-sensitive", "remove sensitive page text including hidden layers", _redact_sensitive)
     sub.add_argument("-o", "--output", required=True)
     sub.add_argument("--pattern", action="append", help="email, phone, credit_card, ip or name=mask (repeatable)")
