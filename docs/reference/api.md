@@ -1897,6 +1897,29 @@ choose others. With `shrink` the text is made smaller when it is wider than the 
 several lines is replaced on its first line. It returns how many places were replaced.
 See [Replace text in place](../tutorial/replace-text.md).
 
+## `audit_redactions`
+
+```python
+ozaru.audit_redactions(path, *, pages=None, password=None) -> RedactionAudit
+```
+
+Check selected pages (from 1, all by default) including hidden layers. Also available as
+`Document.audit_redactions(pages=...)` and `Page.audit_redactions()`.
+A candidate is a single axis-aligned rectangle with solid fill and fill alpha at least 0.99
+that covers at least half of an earlier non-space glyph's box. All fill colors qualify.
+
+Each `RedactionOverlay` in `overlays` has `page`, `bbox` in points from the unrotated crop box's
+top left, RGB `color` (0–255), `glyphs` with a text mapping and `unmapped` without one.
+Counts are per rectangle and can overlap. The report omits character values.
+
+- `suspicious` means at least one mapped glyph was covered geometrically.
+- `inconclusive` means there are no such findings but there are gaps. See `image_pages` for
+  pages containing images and `incomplete_pages` for damaged content, unknown mappings,
+  clips, soft masks or a scan limit. A page gets up to five million box comparisons.
+- `no_overlays_found` means neither condition was detected in the selected pages.
+
+An empty selection or over 100,000 reported overlays across the document raises `ValueError`.
+
 ## `verify_redaction`
 
 ```python

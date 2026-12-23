@@ -18,6 +18,7 @@ pub mod filters;
 pub mod fonts;
 pub mod functions;
 pub mod images;
+pub mod redaction;
 pub mod render;
 pub mod security;
 pub mod signatures;

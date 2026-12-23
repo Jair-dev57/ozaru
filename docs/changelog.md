@@ -9,6 +9,9 @@
   Scan hidden layers, combine overlapping boxes on the same row and report counts without matched values.
 - Reopen a saved PDF with `verify_redaction` or `ozaru verify-redaction` to check for residual
   pattern matches. The report separates findings from incomplete checks and omits matched values.
+- Locate solid rectangles painted over earlier glyphs with `audit_redactions` and
+  `ozaru audit-redactions`. Report locations, glyph counts and incomplete checks without
+  including the underlying text. Also available on documents and pages.
 - Use the same pinned Rust, LLVM and cargo-llvm-cov versions locally and in CI
   for the 90% line coverage check. Test custom mask boundaries and detector limits.
 

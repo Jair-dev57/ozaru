@@ -6355,6 +6355,99 @@ def saslprep(text):
         })?
     }
 
+    /// A solid rectangle painted over earlier glyphs, without the text.
+    #[pyclass(frozen, module = "ozaru", get_all, skip_from_py_object)]
+    #[derive(Clone)]
+    struct RedactionOverlay {
+        page: usize,
+        bbox: (f64, f64, f64, f64),
+        glyphs: usize,
+        unmapped: usize,
+        color: (u8, u8, u8),
+    }
+
+    #[pyclass(frozen, module = "ozaru", get_all)]
+    struct RedactionAudit {
+        overlays: Vec<RedactionOverlay>,
+        incomplete_pages: Vec<usize>,
+        image_pages: Vec<usize>,
+    }
+
+    #[pymethods]
+    impl RedactionAudit {
+        #[getter]
+        fn status(&self) -> &'static str {
+            if self.overlays.iter().any(|r| r.glyphs > 0) {
+                "suspicious"
+            } else if !self.incomplete_pages.is_empty() || !self.image_pages.is_empty() {
+                "inconclusive"
+            } else {
+                "no_overlays_found"
+            }
+        }
+    }
+
+    /// Locate possible redactions drawn over text, including hidden layers.
+    #[pyfunction]
+    #[pyo3(signature=(path, *, pages=None, password=None))]
+    fn audit_redactions(
+        py: Python<'_>,
+        path: Source,
+        pages: Option<Vec<i64>>,
+        password: Option<String>,
+    ) -> PyResult<RedactionAudit> {
+        let password = password_candidates(py, password)?;
+        work(py, || {
+            let data = path.load()?;
+            in_new_thread(move || {
+                let mut doc = unlocked_document(&data, password.as_deref())?;
+                let mut selected = page_indexes(pages, doc.page_count())?;
+                selected.sort_unstable();
+                selected.dedup();
+                if selected.is_empty() {
+                    return Err(PyValueError::new_err("Select at least one page"));
+                }
+                let mut interpreter = ozaru_engine::content::Interpreter::painting(doc.limits());
+                let mut result = RedactionAudit {
+                    overlays: Vec::new(),
+                    incomplete_pages: Vec::new(),
+                    image_pages: Vec::new(),
+                };
+                for index in selected {
+                    let page = doc.pages()[index].clone();
+                    let number = index + 1;
+                    if page.is_damaged() {
+                        result.incomplete_pages.push(number);
+                        continue;
+                    }
+                    let crop = page.crop_box();
+                    let content = interpreter.run_page(doc.resolver(), &page);
+                    let audit = ozaru_engine::redaction::audit_page(&content, crop);
+                    if audit.incomplete {
+                        result.incomplete_pages.push(number);
+                    }
+                    if audit.has_images {
+                        result.image_pages.push(number);
+                    }
+                    if result.overlays.len() + audit.overlays.len() > 100_000 {
+                        return Err(PyValueError::new_err("Too many redaction overlays"));
+                    }
+                    for r in audit.overlays {
+                        result.overlays.push(RedactionOverlay {
+                            page: number,
+                            bbox: from_top_left(r.bbox, crop),
+                            glyphs: r.glyphs,
+                            unmapped: r.unmapped,
+                            color: r.color.into(),
+                        });
+                    }
+                }
+                Ok(result)
+            })
+            .unwrap_or_else(|_| Err(damaged()))
+        })?
+    }
+
     /// Locate potential sensitive data in page text, including hidden layers by default.
     #[pyfunction]
     #[pyo3(signature = (path, *, patterns=None, pages=None, password=None, hidden=true))]
@@ -9680,6 +9773,15 @@ def saslprep(text):
             )
         }
 
+        #[pyo3(signature=(*,pages=None))]
+        fn audit_redactions(
+            &self,
+            py: Python<'_>,
+            pages: Option<Vec<i64>>,
+        ) -> PyResult<RedactionAudit> {
+            audit_redactions(py, self.source(), pages, self.password.clone())
+        }
+
         #[pyo3(signature = (*, patterns=None, pages=None, hidden=true))]
         fn find_sensitive(
             &self,
@@ -10651,6 +10753,12 @@ def saslprep(text):
         #[getter]
         fn markdown(&self, py: Python<'_>) -> PyResult<String> {
             Ok(self.document.get().markdown_pages(py)?[self.index].clone())
+        }
+
+        fn audit_redactions(&self, py: Python<'_>) -> PyResult<RedactionAudit> {
+            self.document
+                .get()
+                .audit_redactions(py, Some(vec![(self.index + 1) as i64]))
         }
 
         #[pyo3(signature = (*, patterns=None, hidden=true))]

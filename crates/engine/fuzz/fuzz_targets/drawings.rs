@@ -23,6 +23,12 @@ fuzz_target!(|data: &[u8]| {
     if document.needs_password() {
         return;
     }
+    if let Some(page) = document.pages().first().cloned() {
+        let mut interpreter = ozaru_engine::content::Interpreter::painting(limits);
+        let content = interpreter.run_page(document.resolver(), &page);
+        let audit = ozaru_engine::redaction::audit_page(&content, page.crop_box());
+        assert!(audit.overlays.iter().all(|r| r.glyphs + r.unmapped > 0));
+    }
     for page in document_drawings(&mut document) {
         for drawing in &page.drawings {
             assert!(!drawing.items.is_empty());

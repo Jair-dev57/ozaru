@@ -41,6 +41,29 @@ uvx ozaru redact-sensitive input.pdf -o output.pdf --pattern email --pattern 'co
 Inspect the output before sharing. Counts describe what the engine processed. They cannot establish
 that every occurrence was found. Review images and the other locations listed below separately.
 
+## Look for possible cover-ups
+
+Use `audit_redactions` when you have a PDF but do not know which words to look for.
+It checks the order of painting. A background painted before the letters is different
+from a solid box drawn over the letters later.
+
+```python
+;--8<-- "docs_src/audit_redactions.py"
+```
+
+```text
+;--8<-- "docs_src/audit_redactions.out"
+```
+
+```console
+uvx ozaru audit-redactions covered.pdf --pages 1,3 --json
+```
+
+Review the reported locations privately. A design element or a hidden layer can also
+produce a hit. A scan with no hits cannot establish that information was erased.
+Review `image_pages` and `incomplete_pages` even if other pages had findings.
+Use [verification](#check-the-saved-result) separately for known patterns.
+
 ## Check the saved result
 
 Run the same patterns on the saved file, even if another tool produced it. The check reads all pages

@@ -477,7 +477,9 @@ the numbers follow the rule of the last digit up to 5:
     boxes, includes hidden layers and uses bounded masks without backtracking. Bulk removal (0.20.1) scans and rewrites one snapshot.
     Only coalesce boxes with equal vertical bounds on the same page. Verification (0.20.2) reopens the saved
     output and checks extracted page text and supported properties. Residual matches take precedence over
-    gaps. Reusing the detectors cannot rule out systematic misses. Next: suspicious overlays and PDF/JSON reports. Revision history is proposed for 0.21.x.
+    gaps. Reusing the detectors cannot rule out systematic misses. Overlay auditing
+    (0.20.3) checks earlier glyph bounds against solid fills in a single painting pass with a
+    per-page comparison limit. It reports geometry only. Next: PDF/JSON reports. Revision history is proposed for 0.21.x.
 12. **Low level and the rest of the document**: reading and changing objects by number, the boxes of a
     page (media, crop, trim, art, bleed) and scaling and transforming pages, copying pages with their bookmarks
     and forms (the gaps of `merge` and `split`), page transitions and the remaining document functions of PyMuPDF

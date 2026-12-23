@@ -451,6 +451,32 @@ def _highlight(args: argparse.Namespace) -> None:
     print(f"{args.output}: {count} marked")
 
 
+def _audit_redactions(args: argparse.Namespace) -> None:
+    audit = _native.audit_redactions(_source(args.file), pages=args.pages, password=args.password)
+    if args.json:
+        _print_json({
+            "status": audit.status,
+            "incomplete_pages": audit.incomplete_pages,
+            "image_pages": audit.image_pages,
+            "overlays": [
+                {"page": o.page, "bbox": o.bbox, "glyphs": o.glyphs, "unmapped": o.unmapped, "color": o.color}
+                for o in audit.overlays
+            ],
+        })
+    else:
+        print(audit.status)
+        for item in audit.overlays:
+            print(f"Page {item.page}: {item.glyphs} mapped, {item.unmapped} unmapped at {item.bbox}")
+        if audit.incomplete_pages:
+            print(f"Incomplete pages: {audit.incomplete_pages}")
+        if audit.image_pages:
+            print(f"Pages with images: {audit.image_pages}")
+    if audit.status == "suspicious":
+        raise SystemExit(1)
+    if audit.status == "inconclusive":
+        raise SystemExit(3)
+
+
 def _verify_redaction(args: argparse.Namespace) -> None:
     from dataclasses import asdict
 
@@ -1052,6 +1078,9 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("--opacity", type=float, default=1.0)
     sub.add_argument("--note", help="a comment that goes with each mark")
     sub.add_argument("--author")
+    sub = command("audit-redactions", "locate rectangles painted over text without printing the text", _audit_redactions)
+    sub.add_argument("--pages", type=_pages)
+    sub.add_argument("--json", action="store_true")
     sub = command("verify-redaction", "check saved PDF text for residual matches", _verify_redaction)
     sub.add_argument("--pattern", action="append", help="email, phone, credit_card, ip or name=mask (repeatable)")
     sub.add_argument("--json", action="store_true")
