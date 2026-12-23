@@ -1,5 +1,116 @@
 # Redact: remove text and images for good
 
+## Locate candidates before editing
+
+Use a named mask for a particular ID format. Here the literal prefix `CC-` is followed by ten digits.
+This checks the format only. It cannot confirm an identity.
+
+```python
+;--8<-- "docs_src/find_sensitive.py"
+```
+
+```text
+;--8<-- "docs_src/find_sensitive.out"
+```
+
+Inspect the boxes before removing anything. To list candidates without exposing values on the terminal:
+
+```console
+uvx ozaru sensitive sample.pdf --pattern email --pattern 'co_id=CC-##########' --json
+```
+
+See [find_sensitive](../reference/api.md#find_sensitive) for the defaults and limitations.
+
+## Remove matches in one pass
+
+Preview your rules with `find_sensitive` first. Supply the same rules and pages to remove the
+matching page content. Hidden layers are always included. Keep the original in a separate location.
+
+```python
+;--8<-- "docs_src/redact_sensitive.py"
+```
+
+```text
+;--8<-- "docs_src/redact_sensitive.out"
+```
+
+```console
+uvx ozaru redact-sensitive input.pdf -o output.pdf --pattern email --pattern 'co_id=CC-##########' --json
+```
+
+Inspect the output before sharing. Counts describe what the engine processed. They cannot establish
+that every occurrence was found. Review images and the other locations listed below separately.
+
+## Look for possible cover-ups
+
+Use `audit_redactions` when you have a PDF but do not know which words to look for.
+It checks the order of painting. A background painted before the letters is different
+from a solid box drawn over the letters later.
+
+```python
+;--8<-- "docs_src/audit_redactions.py"
+```
+
+```text
+;--8<-- "docs_src/audit_redactions.out"
+```
+
+```console
+uvx ozaru audit-redactions covered.pdf --pages 1,3 --json
+```
+
+Review the reported locations privately. A design element or a hidden layer can also
+produce a hit. A scan with no hits cannot establish that information was erased.
+Review `image_pages` and `incomplete_pages` even if other pages had findings.
+Use [verification](#check-the-saved-result) separately for known patterns.
+
+## Check the saved result
+
+Run the same patterns on the saved file, even if another tool produced it. The check reads all pages
+including hidden layers and the supported document properties. It does not use the editor's counts.
+
+```python
+;--8<-- "docs_src/verify_redaction.py"
+```
+
+```text
+;--8<-- "docs_src/verify_redaction.out"
+```
+
+```console
+uvx ozaru verify-redaction output.pdf --pattern email --json
+```
+
+- **failed** — a rule matched. Inspect `findings` for the source and, when available, page and boxes.
+- **inconclusive** — no match was found but something needs separate inspection. Read `gaps`.
+- **verified** — no match or known gap in the [supported scope](../reference/api.md#verify_redaction).
+
+Review gaps even when a match was found. A negative scan shares the detector's blind spots.
+It cannot certify that every sensitive value is gone or that an edit preserved other content.
+
+## Save a review for another person
+
+This example draws a cover over an email address. The text remains readable to software.
+Run the same check on the saved copy after removal.
+
+```python
+;--8<-- "docs_src/redaction_report.py"
+```
+
+```text
+;--8<-- "docs_src/redaction_report.out"
+```
+
+```console
+uvx ozaru redaction-report covered.pdf --pattern email --pdf review.pdf --json review.json
+```
+
+Use the PDF to locate affected pages and the JSON for individual boxes. Compare their SHA-256
+digests to confirm they refer to the same input. Check gaps even when a match takes priority.
+Keep both reports private. See [redaction_report](../reference/api.md#redaction_report).
+
+## Remove text and images
+
 Drawing a black rectangle over a secret hides it, but the text is still in the file: anyone can select
 it, search it or extract it. `ozaru.redact` **takes it out**.
 

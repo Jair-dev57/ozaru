@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.20.0
+
+- Locate sensitive text candidates with `ozaru.find_sensitive`, `Document.find_sensitive`,
+  `Page.find_sensitive` and `ozaru sensitive`. Includes hidden layers by default.
+  Review email addresses, phone numbers, payment card numbers, IP addresses and custom formats.
+- Remove sensitive text in bulk with `ozaru.redact_sensitive` and `ozaru redact-sensitive`.
+  Scan hidden layers, combine overlapping boxes on the same row and report counts without matched values.
+- Reopen a saved PDF with `verify_redaction` or `ozaru verify-redaction` to check for residual
+  pattern matches. The report separates findings from incomplete checks and omits matched values.
+- Locate solid rectangles painted over earlier glyphs with `audit_redactions` and
+  `ozaru audit-redactions`. Report locations, glyph counts and incomplete checks without
+  including the underlying text. Also available on documents and pages.
+- Combine residual text checks and overlay auditing with `redaction_report` or
+  `ozaru redaction-report`. Export a PDF summary and JSON locations tied to the same
+  input digest without including matched text, custom masks or page previews.
+- Use the same pinned Rust, LLVM and cargo-llvm-cov versions locally and in CI
+  for the 90% line coverage check. Test custom mask boundaries and detector limits.
+
 ## 0.19.2
 
 - Fix a false `changed_after` result when a validation update adds a DSS and updates

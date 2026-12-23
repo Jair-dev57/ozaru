@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterator, Sequence
 
 from . import ozaru as _native
-from ._redact import redact_text
+from ._redact import redact_sensitive, redact_text
 from ._fetch import fetch
 from ._annotate import Link, Note, delete_annotations, highlight
 
@@ -376,6 +376,17 @@ def _attach(args: argparse.Namespace) -> None:
     print(args.output)
 
 
+def _sensitive(args: argparse.Namespace) -> None:
+    found = _native.find_sensitive(
+        _source(args.file), patterns=args.pattern, pages=args.pages, password=args.password, hidden=not args.visible_only
+    )
+    if args.json:
+        _print_json([{"page": m.page, "kind": m.kind, "boxes": m.boxes} for m in found])
+    else:
+        for match in found:
+            print(f"{match.page}\t{match.kind}\t{match.boxes}")
+
+
 def _search(args: argparse.Namespace) -> None:
     pdf = _native.open(_source(args.file), password=args.password)
     found = pdf.search(args.text, case_sensitive=args.case_sensitive, pages=args.pages)
@@ -438,6 +449,76 @@ def _highlight(args: argparse.Namespace) -> None:
         password=args.password,
     )
     print(f"{args.output}: {count} marked")
+
+
+def _redaction_report(args: argparse.Namespace) -> None:
+    from ._redaction_report import redaction_report
+
+    report = redaction_report(
+        _source(args.file), pdf=args.pdf, json_output=args.json_output,
+        patterns=args.pattern, password=args.password,
+    )
+    if args.pdf or args.json_output:
+        print(report["status"])
+    else:
+        _print_json(report)
+    if report["status"] != "verified":
+        raise SystemExit(3 if report["status"] == "inconclusive" else 1)
+
+
+def _audit_redactions(args: argparse.Namespace) -> None:
+    audit = _native.audit_redactions(_source(args.file), pages=args.pages, password=args.password)
+    if args.json:
+        _print_json({
+            "status": audit.status,
+            "incomplete_pages": audit.incomplete_pages,
+            "image_pages": audit.image_pages,
+            "overlays": [
+                {"page": o.page, "bbox": o.bbox, "glyphs": o.glyphs, "unmapped": o.unmapped, "color": o.color}
+                for o in audit.overlays
+            ],
+        })
+    else:
+        print(audit.status)
+        for item in audit.overlays:
+            print(f"Page {item.page}: {item.glyphs} mapped, {item.unmapped} unmapped at {item.bbox}")
+        if audit.incomplete_pages:
+            print(f"Incomplete pages: {audit.incomplete_pages}")
+        if audit.image_pages:
+            print(f"Pages with images: {audit.image_pages}")
+    if audit.status == "suspicious":
+        raise SystemExit(1)
+    if audit.status == "inconclusive":
+        raise SystemExit(3)
+
+
+def _verify_redaction(args: argparse.Namespace) -> None:
+    from dataclasses import asdict
+
+    from ._verify_redaction import verify_redaction
+
+    result = verify_redaction(_source(args.file), patterns=args.pattern, password=args.password)
+    if args.json:
+        _print_json({"status": result.status, **asdict(result)})
+    else:
+        print(f"{result.status}: {len(result.findings)} findings")
+        for gap in result.gaps:
+            print(f"Not checked: {gap}")
+    if not result.ok:
+        raise SystemExit(1 if result.findings else 3)
+
+
+def _redact_sensitive(args: argparse.Namespace) -> None:
+    from dataclasses import asdict
+
+    result = redact_sensitive(
+        _source(args.file), args.output, patterns=args.pattern, pages=args.pages,
+        fill=None if args.fill == "none" else args.fill, password=args.password,
+    )
+    if args.json:
+        _print_json({"matches": result.matches, **asdict(result)})
+    else:
+        print(f"{result.matches} matches, {result.areas} areas, {result.removed.glyphs} glyphs removed")
 
 
 def _redact(args: argparse.Namespace) -> None:
@@ -871,6 +952,11 @@ def _parser() -> argparse.ArgumentParser:
     ):
         sub = command(name, help, _listing(names, getter))
         sub.add_argument("--json", action="store_true", help="JSON instead of tab-separated")
+    sub = command("sensitive", "locate sensitive text without printing its values", _sensitive)
+    sub.add_argument("--pattern", action="append", help="email, phone, credit_card, ip or name=mask (repeatable)")
+    sub.add_argument("--pages", type=_pages)
+    sub.add_argument("--visible-only", action="store_true", help="skip text in hidden layers")
+    sub.add_argument("--json", action="store_true")
     sub = command("search", "find text and print where it is (exit 1 if it isn't there)", _search)
     sub.add_argument("text", metavar="TEXT")
     sub.add_argument("--case-sensitive", action="store_true")
@@ -1007,6 +1093,22 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("--opacity", type=float, default=1.0)
     sub.add_argument("--note", help="a comment that goes with each mark")
     sub.add_argument("--author")
+    sub = command("redaction-report", "report text matches and suspicious overlays", _redaction_report)
+    sub.add_argument("--pattern", action="append", help="email, phone, credit_card, ip or name=mask (repeatable)")
+    sub.add_argument("--pdf", metavar="FILE")
+    sub.add_argument("--json", dest="json_output", metavar="FILE")
+    sub = command("audit-redactions", "locate rectangles painted over text without printing the text", _audit_redactions)
+    sub.add_argument("--pages", type=_pages)
+    sub.add_argument("--json", action="store_true")
+    sub = command("verify-redaction", "check saved PDF text for residual matches", _verify_redaction)
+    sub.add_argument("--pattern", action="append", help="email, phone, credit_card, ip or name=mask (repeatable)")
+    sub.add_argument("--json", action="store_true")
+    sub = command("redact-sensitive", "remove sensitive page text including hidden layers", _redact_sensitive)
+    sub.add_argument("-o", "--output", required=True)
+    sub.add_argument("--pattern", action="append", help="email, phone, credit_card, ip or name=mask (repeatable)")
+    sub.add_argument("--pages", type=_pages)
+    sub.add_argument("--fill", default="black", help="box color or none")
+    sub.add_argument("--json", action="store_true")
     sub = command("redact", "remove a text from the PDF for good, and draw a box where it was", _redact)
     sub.add_argument("text", metavar="TEXT")
     sub.add_argument("-o", "--output", required=True)

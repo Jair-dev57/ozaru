@@ -1312,6 +1312,32 @@ added at the end, the page labels are removed, as they count pages by place.
 `Document` has all of them as methods, with the PDF and its password left out:
 `pdf.set_metadata(output, values)`, `pdf.crop(output, box)`...
 
+## `find_sensitive`
+
+```python
+ozaru.find_sensitive(path, *, patterns=None, pages=None, password=None, hidden=True) -> list[SensitiveMatch]
+```
+
+Scan page text in reading order. Each result has a `kind`, a page number `page` from 1, the original
+`text` and `boxes` in points from the top left of the unrotated crop box. Keep `text` out of logs.
+Also available on a document (omit path and password) or a page (also omit pages). Pass
+`hidden=False` to follow the default layer visibility.
+
+A list replaces the four defaults. Each detector runs independently, so different kinds can overlap.
+
+| Pattern | Candidate |
+| --- | --- |
+| `email` | Common ASCII email addresses with a dotted domain |
+| `phone` | 10–12 digits or 8–15 with a leading plus, allowing spaces, hyphens and parentheses |
+| `credit_card` | 13–19 digits with optional spaces or hyphens, passing the Luhn check, excluding repeated identical digits |
+| `ip` | IPv4 or IPv6 literals |
+| `name=mask` | A user-defined format. `#` matches one ASCII digit, `?` one ASCII letter. Other characters are literal and case-sensitive. |
+
+Use 1–32 distinct names. Custom names accept up to 32 ASCII letters, digits or underscores and must
+differ from the built-ins. Masks accept up to 128 UTF-8 bytes without control characters. Matches stay
+within a line. Invalid patterns, incomplete page extraction (even outside the requested pages) or
+more than 100,000 matches raise `ValueError`. An invalid page raises `IndexError`.
+
 ## `search`
 
 ```python
@@ -1826,6 +1852,7 @@ isn't right.
 
 ```python
 ozaru.redact(path: PdfSource, output, items: Sequence[Redaction], *, images="pixels", graphics="covered", annotations=True, password=None) -> RedactionReport
+ozaru.redact_sensitive(path: PdfSource, output, *, patterns=None, pages=None, fill="black", images="pixels", graphics="covered", annotations=True, password=None) -> SensitiveRedactionReport
 ozaru.redact_text(path: PdfSource, output, text: str, *, case_sensitive=False, pages=None, fill="black", images="pixels", graphics="covered", annotations=True, password=None) -> int
 ozaru.replace_text(path: PdfSource, output, old: str, new: str, *, case_sensitive=False, pages=None, font=None, size=None, color=None, shrink=True, images="pixels", graphics="covered", annotations=True, password=None) -> int
 ```
@@ -1857,12 +1884,87 @@ It returns a `RedactionReport` with `glyphs`, `images_removed`, `images_blanked`
 text as `search` does and redacts one box for each line of each match; it returns how many places it
 redacted.
 
+`redact_sensitive` reads the input once and applies [find_sensitive](#find_sensitive) rules to
+the selected pages, including hidden layers. Choose a separate output path. Even when nothing matches,
+the engine writes a full copy. `SensitiveRedactionReport.by_kind` counts candidates per rule and
+`matches` sums them. `areas` counts rectangles after merging overlapping horizontal spans with identical
+vertical bounds on the same page. `removed` is the underlying `RedactionReport`. Counts omit matched values.
+
 `replace_text` redacts every place `old` is found with no box, and writes `new` at the start of each visible
 one, along its baseline and at its angle, with the size and color of its first letter and a standard font
 that looks like its font (Helvetica, Times or Courier, bold and italic kept); `font`, `size` and `color`
 choose others. With `shrink` the text is made smaller when it is wider than the old line. A match over
 several lines is replaced on its first line. It returns how many places were replaced.
 See [Replace text in place](../tutorial/replace-text.md).
+
+## `redaction_report`
+
+```python
+ozaru.redaction_report(path, *, pdf=None, json_output=None, patterns=None, password=None) -> dict
+```
+
+Read the input once. Run [verify_redaction](#verify_redaction) and [audit_redactions](#audit_redactions)
+on those bytes. Use distinct output paths for the optional PDF and UTF-8 JSON files.
+The PDF summarizes affected pages and document-level findings. JSON includes coordinates
+where available. Request JSON alone for more than 11,000 affected rows.
+
+The returned dictionary matches the JSON file. Schema version 1 includes `schema_version`,
+`created_utc`, `sha256` of the original bytes, `patterns`, `status` and `recommendation`.
+Inspect both `verification` (status, findings, gaps) and `audit` (status, availability flag
+`available`, overlays, incomplete_pages, image_pages). The first applicable status wins:
+
+1. `failed` for residual matches.
+2. `suspicious` for a possible cover-up.
+3. `inconclusive` for incomplete checks.
+4. `verified` for no findings within the selected scope.
+
+Custom rules appear as `custom_1`, `custom_2` and so on in custom rule order.
+Keep the mapping privately if you need to repeat a check.
+
+## `audit_redactions`
+
+```python
+ozaru.audit_redactions(path, *, pages=None, password=None) -> RedactionAudit
+```
+
+Check selected pages (from 1, all by default) including hidden layers. Also available as
+`Document.audit_redactions(pages=...)` and `Page.audit_redactions()`.
+A candidate is a single axis-aligned rectangle with solid fill and fill alpha at least 0.99
+that covers at least half of an earlier non-space glyph's box. All fill colors qualify.
+
+Each `RedactionOverlay` in `overlays` has `page`, `bbox` in points from the unrotated crop box's
+top left, RGB `color` (0–255), `glyphs` with a text mapping and `unmapped` without one.
+Counts are per rectangle and can overlap. The report omits character values.
+
+- `suspicious` means at least one mapped glyph was covered geometrically.
+- `inconclusive` means there are no such findings but there are gaps. See `image_pages` for
+  pages containing images and `incomplete_pages` for damaged content, unknown mappings,
+  clips, soft masks or a scan limit. A page gets up to five million box comparisons.
+- `no_overlays_found` means neither condition was detected in the selected pages.
+
+An empty selection or over 100,000 reported overlays across the document raises `ValueError`.
+
+## `verify_redaction`
+
+```python
+ozaru.verify_redaction(path, *, patterns=None, password=None) -> RedactionVerification
+```
+
+Read a snapshot of the saved PDF with the same [rules](#find_sensitive) as detection.
+The checker examines extractable page text including hidden layers, standard descriptive metadata and
+raw XMP text, bookmark titles and URIs, form names, values, defaults and options, annotation contents,
+names, authors, subjects and URIs, tag titles, alternate and actual text, expansions and extracted text,
+attachment names and descriptions, named destination names and layer names.
+
+`status` is `failed` if any rule matched, otherwise `inconclusive` for a nonempty `gaps` tuple,
+otherwise `verified`. Only the last sets `ok=True`. Each item of `findings` has `kind`, `source`,
+optional `page` and `boxes` for page text. Properties report one finding per matching kind per
+string. Values and custom masks are omitted. Use non-sensitive rule names.
+
+Gaps include detected images without OCR, attachment payloads, previous revisions indicated by
+a trailer with `/Prev`, unreadable data, validation errors and scan limits. Property checks are
+bounded to 100,000 objects, 16,777,216 characters in total and 4 MiB per string.
+A missing or incorrect password raises `PasswordError`. Invalid rules raise `ValueError`.
 
 ## `PasswordError`
 

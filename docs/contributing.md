@@ -23,6 +23,18 @@ cargo test -p ozaru-engine
 cargo bench -p ozaru-engine
 ```
 
+Run the same line coverage check as GitHub Actions from the repository root:
+
+```bash
+bash crates/engine/coverage.sh
+```
+
+The script installs a separate Rust toolchain with matching LLVM tools and keeps
+cargo-llvm-cov under `target/coverage-tools`. It leaves the default compiler and
+global Cargo binaries alone. The full engine suite must pass with at least 90%
+line coverage. When upgrading the pins, compare the line counts on the same
+commit before and after the upgrade. Keep the normal test matrix on stable Rust.
+
 ## Preview the documentation
 
 ```bash

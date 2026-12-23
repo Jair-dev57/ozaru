@@ -837,6 +837,49 @@ def redact(
 ) -> RedactionReport:
     """Take what is under the areas out of the PDF, for good, and save the result."""
 
+@dataclass(frozen=True)
+class SensitiveRedactionReport:
+    by_kind: dict[str, int]
+    areas: int
+    removed: RedactionReport
+    @property
+    def matches(self) -> int: ...
+
+@dataclass(frozen=True)
+class RedactionFinding:
+    kind: str
+    source: str
+    page: int | None = None
+    boxes: tuple[BoxTuple, ...] = ...
+
+@dataclass(frozen=True)
+class RedactionVerification:
+    findings: tuple[RedactionFinding, ...]
+    gaps: tuple[str, ...]
+    @property
+    def status(self) -> Literal["verified", "failed", "inconclusive"]: ...
+    @property
+    def ok(self) -> bool: ...
+
+def redaction_report(path: PdfSource, *, pdf: str | PathLike[str] | None = None,
+                     json_output: str | PathLike[str] | None = None,
+                     patterns: Sequence[str] | None = None, password: str | None = None) -> dict[str, object]: ...
+def verify_redaction(path: PdfSource, *, patterns: Sequence[str] | None = None,
+                     password: str | None = None) -> RedactionVerification: ...
+
+def redact_sensitive(
+    path: PdfSource,
+    output: str | PathLike[str],
+    *,
+    patterns: Sequence[str] | None = None,
+    pages: Sequence[int] | None = None,
+    fill: Color | None = "black",
+    images: Literal["pixels", "remove", "keep"] = "pixels",
+    graphics: Literal["covered", "touched", "keep"] = "covered",
+    annotations: bool = True,
+    password: str | None = None,
+) -> SensitiveRedactionReport: ...
+
 def redact_text(
     path: PdfSource,
     output: str | PathLike[str],
@@ -1576,6 +1619,44 @@ class Region:
     @property
     def bbox(self) -> tuple[float, float, float, float]: ...
 
+class RedactionOverlay:
+    @property
+    def page(self) -> int: ...
+    @property
+    def bbox(self) -> BoxTuple: ...
+    @property
+    def glyphs(self) -> int: ...
+    @property
+    def unmapped(self) -> int: ...
+    @property
+    def color(self) -> tuple[int, int, int]: ...
+
+class RedactionAudit:
+    @property
+    def overlays(self) -> list[RedactionOverlay]: ...
+    @property
+    def incomplete_pages(self) -> list[int]: ...
+    @property
+    def image_pages(self) -> list[int]: ...
+    @property
+    def status(self) -> Literal["suspicious", "inconclusive", "no_overlays_found"]: ...
+
+def audit_redactions(path: PdfSource, *, pages: Sequence[int] | None = None,
+                     password: str | None = None) -> RedactionAudit: ...
+
+class SensitiveMatch:
+    @property
+    def kind(self) -> str: ...
+    @property
+    def page(self) -> int: ...
+    @property
+    def text(self) -> str: ...
+    @property
+    def boxes(self) -> list[BoxTuple]: ...
+
+def find_sensitive(path: PdfSource, *, patterns: Sequence[str] | None = None, pages: Sequence[int] | None = None,
+                   password: str | None = None, hidden: bool = True) -> list[SensitiveMatch]: ...
+
 class Match:
     """Where a search found its text."""
 
@@ -1736,6 +1817,8 @@ class Page:
     def tables(self) -> list[Table]: ...
     @property
     def markdown(self) -> str: ...
+    def audit_redactions(self) -> RedactionAudit: ...
+    def find_sensitive(self, *, patterns: Sequence[str] | None = None, hidden: bool = True) -> list[SensitiveMatch]: ...
     def search(self, text: str, *, case_sensitive: bool = False) -> list[Match]: ...
     @property
     def label(self) -> str:
@@ -1808,6 +1891,8 @@ class Document:
     def to_markdown(
         self, *, page_markers: bool = False, strategy: TableStrategy = "both"
     ) -> str: ...
+    def audit_redactions(self, *, pages: Sequence[int] | None = None) -> RedactionAudit: ...
+    def find_sensitive(self, *, patterns: Sequence[str] | None = None, pages: Sequence[int] | None = None, hidden: bool = True) -> list[SensitiveMatch]: ...
     def search(
         self,
         text: str,

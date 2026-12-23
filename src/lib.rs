@@ -6288,6 +6288,247 @@ def saslprep(text):
         Ok(result)
     }
 
+    /// A candidate. Its representation deliberately omits the matched value.
+    #[pyclass(frozen, module = "ozaru", get_all)]
+    struct SensitiveMatch {
+        kind: String,
+        page: usize,
+        text: String,
+        boxes: Boxes,
+    }
+
+    fn sensitive_rules(
+        patterns: Option<Vec<String>>,
+    ) -> PyResult<ozaru_engine::text::sensitive::Patterns> {
+        let names = patterns.unwrap_or_else(|| {
+            ["email", "phone", "credit_card", "ip"]
+                .map(String::from)
+                .to_vec()
+        });
+
+        ozaru_engine::text::sensitive::Patterns::new(&names).map_err(PyValueError::new_err)
+    }
+
+    #[pyfunction]
+    #[pyo3(signature = (values, patterns=None))]
+    fn _sensitive_properties(
+        py: Python<'_>,
+        values: Vec<String>,
+        patterns: Option<Vec<String>>,
+    ) -> PyResult<Vec<Vec<String>>> {
+        let rules = sensitive_rules(patterns)?;
+        work(py, move || {
+            values
+                .iter()
+                .map(|v| rules.matching_kinds(v).map_err(PyValueError::new_err))
+                .collect::<PyResult<Vec<_>>>()
+        })?
+    }
+
+    #[pyfunction]
+    #[pyo3(signature = (path, password=None))]
+    fn _redaction_gaps(
+        py: Python<'_>,
+        path: Source,
+        password: Option<String>,
+    ) -> PyResult<Vec<String>> {
+        let password = password_candidates(py, password)?;
+        work(py, || {
+            let data = path.load()?;
+            in_new_thread(move || {
+                let mut doc = unlocked_document(&data, password.as_deref())?;
+                let mut gaps = Vec::new();
+                if doc.resolver().trailer().get("Prev").is_some() {
+                    gaps.push("previous_revisions".to_owned());
+                }
+                set_visibility(doc.resolver(), Visibility::all_visible());
+                let images = document_image_placements(&mut doc);
+                if images.iter().any(|page| page.problem.is_some()) {
+                    gaps.push("image_extraction".to_owned());
+                }
+                if images.iter().any(|page| !page.images.is_empty()) {
+                    gaps.push("image_pixels".to_owned());
+                }
+                Ok(gaps)
+            })
+            .unwrap_or_else(|_| Err(damaged()))
+        })?
+    }
+
+    // Identify the exact snapshot inspected by both report checks.
+    #[pyfunction]
+    fn _report_digest(py: Python<'_>, data: &[u8]) -> PyResult<Vec<u8>> {
+        work(py, || Hash::Sha256.digest(&[data]))
+    }
+
+    /// A solid rectangle painted over earlier glyphs, without the text.
+    #[pyclass(frozen, module = "ozaru", get_all, skip_from_py_object)]
+    #[derive(Clone)]
+    struct RedactionOverlay {
+        page: usize,
+        bbox: (f64, f64, f64, f64),
+        glyphs: usize,
+        unmapped: usize,
+        color: (u8, u8, u8),
+    }
+
+    #[pyclass(frozen, module = "ozaru", get_all)]
+    struct RedactionAudit {
+        overlays: Vec<RedactionOverlay>,
+        incomplete_pages: Vec<usize>,
+        image_pages: Vec<usize>,
+    }
+
+    #[pymethods]
+    impl RedactionAudit {
+        #[getter]
+        fn status(&self) -> &'static str {
+            if self.overlays.iter().any(|r| r.glyphs > 0) {
+                "suspicious"
+            } else if !self.incomplete_pages.is_empty() || !self.image_pages.is_empty() {
+                "inconclusive"
+            } else {
+                "no_overlays_found"
+            }
+        }
+    }
+
+    /// Locate possible redactions drawn over text, including hidden layers.
+    #[pyfunction]
+    #[pyo3(signature=(path, *, pages=None, password=None))]
+    fn audit_redactions(
+        py: Python<'_>,
+        path: Source,
+        pages: Option<Vec<i64>>,
+        password: Option<String>,
+    ) -> PyResult<RedactionAudit> {
+        let password = password_candidates(py, password)?;
+        work(py, || {
+            let data = path.load()?;
+            in_new_thread(move || {
+                let mut doc = unlocked_document(&data, password.as_deref())?;
+                let mut selected = page_indexes(pages, doc.page_count())?;
+                selected.sort_unstable();
+                selected.dedup();
+                if selected.is_empty() {
+                    return Err(PyValueError::new_err("Select at least one page"));
+                }
+                let mut interpreter = ozaru_engine::content::Interpreter::painting(doc.limits());
+                let mut result = RedactionAudit {
+                    overlays: Vec::new(),
+                    incomplete_pages: Vec::new(),
+                    image_pages: Vec::new(),
+                };
+                for index in selected {
+                    let page = doc.pages()[index].clone();
+                    let number = index + 1;
+                    if page.is_damaged() {
+                        result.incomplete_pages.push(number);
+                        continue;
+                    }
+                    let crop = page.crop_box();
+                    let content = interpreter.run_page(doc.resolver(), &page);
+                    let audit = ozaru_engine::redaction::audit_page(&content, crop);
+                    if audit.incomplete {
+                        result.incomplete_pages.push(number);
+                    }
+                    if audit.has_images {
+                        result.image_pages.push(number);
+                    }
+                    if result.overlays.len() + audit.overlays.len() > 100_000 {
+                        return Err(PyValueError::new_err("Too many redaction overlays"));
+                    }
+                    for r in audit.overlays {
+                        result.overlays.push(RedactionOverlay {
+                            page: number,
+                            bbox: from_top_left(r.bbox, crop),
+                            glyphs: r.glyphs,
+                            unmapped: r.unmapped,
+                            color: r.color.into(),
+                        });
+                    }
+                }
+                Ok(result)
+            })
+            .unwrap_or_else(|_| Err(damaged()))
+        })?
+    }
+
+    /// Locate potential sensitive data in page text, including hidden layers by default.
+    #[pyfunction]
+    #[pyo3(signature = (path, *, patterns=None, pages=None, password=None, hidden=true))]
+    fn find_sensitive(
+        py: Python<'_>,
+        path: Source,
+        patterns: Option<Vec<String>>,
+        pages: Option<Vec<i64>>,
+        password: Option<String>,
+        hidden: bool,
+    ) -> PyResult<Vec<SensitiveMatch>> {
+        let (found, incomplete) = scan_sensitive(py, path, patterns, pages, password, hidden)?;
+        if incomplete {
+            return Err(PyValueError::new_err(
+                "Incomplete page text: sensitive scan stopped",
+            ));
+        }
+        Ok(found)
+    }
+
+    // The verifier must retain findings on readable pages even when another
+    // page is damaged. Edits still require a complete scan.
+    #[pyfunction]
+    #[pyo3(signature = (path, patterns=None, password=None))]
+    fn _verify_page_text(
+        py: Python<'_>,
+        path: Source,
+        patterns: Option<Vec<String>>,
+        password: Option<String>,
+    ) -> PyResult<(Vec<SensitiveMatch>, bool)> {
+        scan_sensitive(py, path, patterns, None, password, true)
+    }
+
+    fn scan_sensitive(
+        py: Python<'_>,
+        path: Source,
+        patterns: Option<Vec<String>>,
+        pages: Option<Vec<i64>>,
+        password: Option<String>,
+        hidden: bool,
+    ) -> PyResult<(Vec<SensitiveMatch>, bool)> {
+        let rules = sensitive_rules(patterns)?;
+        let password = password_candidates(py, password)?;
+        work(py, || {
+            let data = path.load()?;
+            in_new_thread(move || {
+                let (all, failures) = blocks_of_pages(&data, password.as_deref(), false, hidden)?;
+                let mut selected = page_indexes(pages, all.len())?;
+                selected.sort_unstable();
+                selected.dedup();
+                let mut result = Vec::new();
+                for index in selected {
+                    let (area, blocks) = &all[index];
+                    for (kind, m) in rules
+                        .find(blocks, 100_000 - result.len())
+                        .map_err(PyValueError::new_err)?
+                    {
+                        result.push(SensitiveMatch {
+                            kind,
+                            page: index + 1,
+                            text: m.text,
+                            boxes: m
+                                .boxes
+                                .into_iter()
+                                .map(|b| from_top_left(b, *area))
+                                .collect(),
+                        });
+                    }
+                }
+                Ok((result, !failures.is_empty()))
+            })
+            .unwrap_or_else(|_| Err(damaged()))
+        })?
+    }
+
     /// Find `text` in the PDF and return where it is, page by page.
     ///
     /// Letters of any case match unless `case_sensitive`, runs of whitespace
@@ -9538,6 +9779,33 @@ def saslprep(text):
             )
         }
 
+        #[pyo3(signature=(*,pages=None))]
+        fn audit_redactions(
+            &self,
+            py: Python<'_>,
+            pages: Option<Vec<i64>>,
+        ) -> PyResult<RedactionAudit> {
+            audit_redactions(py, self.source(), pages, self.password.clone())
+        }
+
+        #[pyo3(signature = (*, patterns=None, pages=None, hidden=true))]
+        fn find_sensitive(
+            &self,
+            py: Python<'_>,
+            patterns: Option<Vec<String>>,
+            pages: Option<Vec<i64>>,
+            hidden: bool,
+        ) -> PyResult<Vec<SensitiveMatch>> {
+            find_sensitive(
+                py,
+                self.source(),
+                patterns,
+                pages,
+                self.password.clone(),
+                hidden,
+            )
+        }
+
         /// Find `text` and return where it is, page by page; with `hidden`,
         /// also in the layers the PDF hides.
         #[pyo3(signature = (text, *, case_sensitive = false, pages = None, hidden = false))]
@@ -10491,6 +10759,27 @@ def saslprep(text):
         #[getter]
         fn markdown(&self, py: Python<'_>) -> PyResult<String> {
             Ok(self.document.get().markdown_pages(py)?[self.index].clone())
+        }
+
+        fn audit_redactions(&self, py: Python<'_>) -> PyResult<RedactionAudit> {
+            self.document
+                .get()
+                .audit_redactions(py, Some(vec![(self.index + 1) as i64]))
+        }
+
+        #[pyo3(signature = (*, patterns=None, hidden=true))]
+        fn find_sensitive(
+            &self,
+            py: Python<'_>,
+            patterns: Option<Vec<String>>,
+            hidden: bool,
+        ) -> PyResult<Vec<SensitiveMatch>> {
+            self.document.get().find_sensitive(
+                py,
+                patterns,
+                Some(vec![(self.index + 1) as i64]),
+                hidden,
+            )
         }
 
         /// Find `text` on the page and return where it is.

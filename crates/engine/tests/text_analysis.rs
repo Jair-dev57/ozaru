@@ -574,3 +574,56 @@ fn a_real_report_is_read_as_mupdf_and_pdfplumber_read_it() {
         "| Concepto | Monto | Notas |\n| --- | --- | --- |\n| Alquiler | 1200 | mensual |"
     ));
 }
+
+#[test]
+fn sensitive_text_uses_the_same_boxes_as_search() {
+    use ozaru_engine::text::sensitive::Patterns;
+    let rules = Patterns::new(
+        &["email", "phone", "credit_card", "ip", "co=CC-##########"].map(String::from),
+    )
+    .unwrap();
+    let blocks = blocks_of(
+        "BT /F1 9 Tf 10 700 Td (a@b.co, +57 300 123 4567, 4111 1111 1111 1111, 192.0.2.1, CC-1234567890) Tj ET",
+    );
+    let matches = rules.find(&blocks, 10).unwrap();
+    for (_, m) in &matches {
+        assert_eq!(m.boxes, page_search(&blocks, &m.text, true)[0].boxes);
+    }
+    assert_eq!(
+        matches.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(),
+        ["email", "phone", "credit_card", "ip", "co", "phone"]
+    );
+    assert!(rules.find(&blocks, 1).is_err());
+    let invalid =
+        blocks_of("BT /F1 9 Tf 10 700 Td (4111 1111 1111 1112, 2026-12-22, 999.999.999.999) Tj ET");
+    assert!(rules.find(&invalid, 10).unwrap().is_empty());
+    for bad in ["bogus", "email=#", "=###", "id=", "a b=##"] {
+        assert!(Patterns::new(&[bad.to_owned()]).is_err());
+    }
+    assert!(Patterns::new(&["ip".into(), "ip".into()]).is_err());
+    assert!(Patterns::new(&[]).is_err());
+}
+
+#[test]
+fn sensitive_masks_require_complete_tokens_and_respect_limits() {
+    use ozaru_engine::text::sensitive::Patterns;
+
+    let rules = Patterns::new(&["ticket=??-###".into()]).unwrap();
+    let blocks = blocks_of("BT /F1 9 Tf 10 700 Td (XAA-123 AA-1234 AA-12Z AB-123, cd-456.) Tj ET");
+    let found = rules.find(&blocks, 2).unwrap();
+    assert_eq!(
+        found
+            .iter()
+            .map(|(_, m)| m.text.as_str())
+            .collect::<Vec<_>>(),
+        ["AB-123", "cd-456"]
+    );
+    assert!(rules.find(&blocks, 0).is_err());
+    let mut masks: Vec<_> = (0..32).map(|i| format!("rule{i}=??")).collect();
+    assert!(Patterns::new(&masks).is_ok());
+    masks.push("extra=##".into());
+    assert!(Patterns::new(&masks).is_err());
+    assert!(Patterns::new(&[format!("id={}", "#".repeat(128))]).is_ok());
+    assert!(Patterns::new(&[format!("id={}", "#".repeat(129))]).is_err());
+    assert!(Patterns::new(&["id=bad\nmask".into()]).is_err());
+}

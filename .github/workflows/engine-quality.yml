@@ -57,9 +57,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - name: Install cargo-llvm-cov
-        run: |
-          rustup component add llvm-tools-preview
-          cargo install cargo-llvm-cov --locked
       - name: Measure coverage
-        run: cargo llvm-cov -p ozaru-engine --fail-under-lines 90 --summary-only
+        run: bash crates/engine/coverage.sh
