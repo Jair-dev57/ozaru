@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterator, Sequence
 
 from . import ozaru as _native
-from ._redact import redact_text
+from ._redact import redact_sensitive, redact_text
 from ._fetch import fetch
 from ._annotate import Link, Note, delete_annotations, highlight
 
@@ -449,6 +449,19 @@ def _highlight(args: argparse.Namespace) -> None:
         password=args.password,
     )
     print(f"{args.output}: {count} marked")
+
+
+def _redact_sensitive(args: argparse.Namespace) -> None:
+    from dataclasses import asdict
+
+    result = redact_sensitive(
+        _source(args.file), args.output, patterns=args.pattern, pages=args.pages,
+        fill=None if args.fill == "none" else args.fill, password=args.password,
+    )
+    if args.json:
+        _print_json({"matches": result.matches, **asdict(result)})
+    else:
+        print(f"{result.matches} matches, {result.areas} areas, {result.removed.glyphs} glyphs removed")
 
 
 def _redact(args: argparse.Namespace) -> None:
@@ -1023,6 +1036,12 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("--opacity", type=float, default=1.0)
     sub.add_argument("--note", help="a comment that goes with each mark")
     sub.add_argument("--author")
+    sub = command("redact-sensitive", "remove sensitive page text including hidden layers", _redact_sensitive)
+    sub.add_argument("-o", "--output", required=True)
+    sub.add_argument("--pattern", action="append", help="email, phone, credit_card, ip or name=mask (repeatable)")
+    sub.add_argument("--pages", type=_pages)
+    sub.add_argument("--fill", default="black", help="box color or none")
+    sub.add_argument("--json", action="store_true")
     sub = command("redact", "remove a text from the PDF for good, and draw a box where it was", _redact)
     sub.add_argument("text", metavar="TEXT")
     sub.add_argument("-o", "--output", required=True)

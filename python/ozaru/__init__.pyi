@@ -837,6 +837,27 @@ def redact(
 ) -> RedactionReport:
     """Take what is under the areas out of the PDF, for good, and save the result."""
 
+@dataclass(frozen=True)
+class SensitiveRedactionReport:
+    by_kind: dict[str, int]
+    areas: int
+    removed: RedactionReport
+    @property
+    def matches(self) -> int: ...
+
+def redact_sensitive(
+    path: PdfSource,
+    output: str | PathLike[str],
+    *,
+    patterns: Sequence[str] | None = None,
+    pages: Sequence[int] | None = None,
+    fill: Color | None = "black",
+    images: Literal["pixels", "remove", "keep"] = "pixels",
+    graphics: Literal["covered", "touched", "keep"] = "covered",
+    annotations: bool = True,
+    password: str | None = None,
+) -> SensitiveRedactionReport: ...
+
 def redact_text(
     path: PdfSource,
     output: str | PathLike[str],

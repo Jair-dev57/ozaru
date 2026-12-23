@@ -61,3 +61,66 @@ def test_hidden_layers():
 def test_invalid_rules(rules):
     with pytest.raises(ValueError):
         ozaru.find_sensitive(PDF, patterns=rules)
+
+
+def test_bulk_removes_overlapping_rules_without_nearby_text(tmp_path):
+    source, out = tmp_path / "source.pdf", tmp_path / "out.pdf"
+    ozaru.draw(PDF, source, [
+        ozaru.Text(page, 48, 450, "Keep CC-1234567890 here and first@example.org end")
+        for page in (1, 2)
+    ])
+    rules = ["co_id=CC-##########", "phone", "email"]
+    with source.open("rb") as stream:
+        result = ozaru.redact_sensitive(stream, out, patterns=rules, pages=[1], fill=None)
+    assert result.by_kind == {"co_id": 1, "phone": 1, "email": 1}
+    assert result.matches == 3 and result.areas == 2 and result.removed.glyphs > 0
+    assert "1234567890" not in repr(result)
+    assert not ozaru.find_sensitive(out, patterns=rules, pages=[1])
+    assert len(ozaru.find_sensitive(out, patterns=rules, pages=[2])) == 3
+    for word in ("Keep", "here", "and", "end"):
+        assert ozaru.search(out, word, pages=[1])
+
+
+def test_bulk_hidden_layer_and_no_match(tmp_path):
+    layers = ROOT / "crates/engine/tests/files/layers/layers.pdf"
+    output = tmp_path / "out.pdf"
+    report = ozaru.redact_sensitive(layers, output, patterns=["secret=HIDDEN"])
+    assert report.matches == 6
+    assert not ozaru.search(output, "HIDDEN", hidden=True, case_sensitive=True)
+    assert ozaru.search(output, "hidden", hidden=True, case_sensitive=True)
+    unchanged = tmp_path / "unchanged.pdf"
+    empty = ozaru.redact_sensitive(PDF.read_bytes(), unchanged, patterns=["id=ZZZZ-######"])
+    assert empty.matches == empty.areas == 0 and empty.removed.empty
+    assert ozaru.extract_text(unchanged) == ozaru.extract_text(PDF)
+
+
+def test_bulk_password_and_errors_leave_source_untouched(tmp_path):
+    source, locked, out = (tmp_path / name for name in ("a.pdf", "locked.pdf", "out.pdf"))
+    ozaru.draw(PDF, source, [ozaru.Text(1, 40, 440, "Email sender@example.org")])
+    ozaru.encrypt(source, locked, user_password="demo")
+    original = locked.read_bytes()
+    with locked.open("rb") as stream, pytest.raises(ValueError, match="different"):
+        ozaru.redact_sensitive(stream, locked, password="demo")
+    with pytest.raises(ozaru.PasswordError):
+        ozaru.redact_sensitive(locked, out, patterns=["email"])
+    with pytest.raises(ValueError):
+        ozaru.redact_sensitive(locked, locked, password="demo")
+    with pytest.raises(ValueError):
+        ozaru.redact_sensitive(source, out, patterns=["invalid"])
+    assert not out.exists() and locked.read_bytes() == original
+    report = ozaru.redact_sensitive(locked, out, patterns=["email"], password="demo")
+    assert report.matches == 1
+    assert not ozaru.search(out, "sender@example.org", password="demo")
+
+
+def test_bulk_cli_does_not_disclose_matches(tmp_path):
+    path, out = tmp_path / "source.pdf", tmp_path / "result.pdf"
+    ozaru.draw(PDF, path, [ozaru.Text(1, 48, 450, "Keep sender@example.org and 192.0.2.1")])
+    run = subprocess.run(
+        [sys.executable, "-m", "ozaru", "redact-sensitive", str(path), "-o", str(out),
+         "--pattern", "email", "--json"],
+        check=True, capture_output=True,
+    )
+    assert b"sender@example.org" not in run.stdout + run.stderr
+    assert json.loads(run.stdout)["by_kind"] == {"email": 1}
+    assert not ozaru.search(out, "sender@example.org") and ozaru.search(out, "192.0.2.1")

@@ -184,6 +184,87 @@ def redact(
     return report
 
 
+@dataclass(frozen=True)
+class SensitiveRedactionReport:
+    """Candidate counts by rule, distinct areas and the engine's removal counts."""
+
+    by_kind: dict[str, int]
+    areas: int
+    removed: RedactionReport
+
+    @property
+    def matches(self) -> int:
+        return sum(self.by_kind.values())
+
+
+def _sensitive_areas(found: Sequence[Any], fill: Color | None) -> list[Redaction]:
+    # Only combine boxes with the same vertical extent. A bounding rectangle
+    # spanning different lines could erase unrelated text between them.
+    rows: dict[tuple[int, float, float], list[tuple[float, float]]] = {}
+    for match in found:
+        if not match.boxes:
+            raise ValueError("Cannot redact a match without coordinates")
+        for left, top, right, bottom in match.boxes:
+            rows.setdefault((match.page, top, bottom), []).append((left, right))
+    items = []
+    for (page, top, bottom), spans in rows.items():
+        spans.sort()
+        left, right = spans[0]
+        for x0, x1 in spans[1:]:
+            if x0 > right:
+                items.append(Redaction(page, (left, top, right, bottom), fill))
+                left = x0
+            right = max(right, x1)
+        items.append(Redaction(page, (left, top, right, bottom), fill))
+    return items
+
+
+def redact_sensitive(
+    path: Any,
+    output: Any,
+    *,
+    patterns: Sequence[str] | None = None,
+    pages: Sequence[int] | None = None,
+    fill: Color | None = "black",
+    images: Literal["pixels", "remove", "keep"] = "pixels",
+    graphics: Literal["covered", "touched", "keep"] = "covered",
+    annotations: bool = True,
+    password: str | None = None,
+) -> SensitiveRedactionReport:
+    """Remove page text matching find_sensitive rules, including hidden layers.
+
+    Scan and rewrite the same snapshot. Counts describe the operation only.
+    Review the candidates before use. Images are not scanned for text.
+    """
+    from . import ozaru as native
+
+    is_path = isinstance(path, (str, os.PathLike))
+    name = path if is_path else getattr(path, "name", None)
+    if isinstance(name, (str, os.PathLike)) and os.path.exists(name) and os.path.exists(output) and os.path.samefile(name, output):
+        raise ValueError("Choose an output different from the input PDF")
+    if is_path:
+        with open(path, "rb") as source:
+            data = source.read()
+    elif isinstance(path, (bytes, bytearray, memoryview)):
+        data = bytes(path)
+    elif hasattr(path, "read"):
+        data = path.read()
+        if not isinstance(data, bytes):
+            raise ValueError("Open the PDF in binary mode")
+    else:
+        raise TypeError("Expected a PDF path, bytes or binary stream")
+
+    found = native.find_sensitive(data, patterns=patterns, pages=pages, password=password, hidden=True)
+    counts: dict[str, int] = {}
+    for match in found:
+        counts[match.kind] = counts.get(match.kind, 0) + 1
+    areas = _sensitive_areas(found, fill)
+    removed = redact(
+        data, output, areas, images=images, graphics=graphics, annotations=annotations, password=password
+    )
+    return SensitiveRedactionReport(counts, len(areas), removed)
+
+
 def redact_text(
     path: Any,
     output: Any,

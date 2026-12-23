@@ -35,7 +35,7 @@ from ._conformance import (
     check_pdfua,
     convert_to_pdfa,
 )
-from ._redact import Redaction, RedactionReport, redact, redact_text, replace_text
+from ._redact import Redaction, RedactionReport, SensitiveRedactionReport, redact, redact_sensitive, redact_text, replace_text
 from ._draw import (
     Ellipse,
     Line,

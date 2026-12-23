@@ -1852,6 +1852,7 @@ isn't right.
 
 ```python
 ozaru.redact(path: PdfSource, output, items: Sequence[Redaction], *, images="pixels", graphics="covered", annotations=True, password=None) -> RedactionReport
+ozaru.redact_sensitive(path: PdfSource, output, *, patterns=None, pages=None, fill="black", images="pixels", graphics="covered", annotations=True, password=None) -> SensitiveRedactionReport
 ozaru.redact_text(path: PdfSource, output, text: str, *, case_sensitive=False, pages=None, fill="black", images="pixels", graphics="covered", annotations=True, password=None) -> int
 ozaru.replace_text(path: PdfSource, output, old: str, new: str, *, case_sensitive=False, pages=None, font=None, size=None, color=None, shrink=True, images="pixels", graphics="covered", annotations=True, password=None) -> int
 ```
@@ -1882,6 +1883,12 @@ It returns a `RedactionReport` with `glyphs`, `images_removed`, `images_blanked`
 `annotations` and `widgets_left`, and `empty` (nothing was under the areas). `redact_text` finds the
 text as `search` does and redacts one box for each line of each match; it returns how many places it
 redacted.
+
+`redact_sensitive` reads the input once and applies [find_sensitive](#find_sensitive) rules to
+the selected pages, including hidden layers. Choose a separate output path. Even when nothing matches,
+the engine writes a full copy. `SensitiveRedactionReport.by_kind` counts candidates per rule and
+`matches` sums them. `areas` counts rectangles after merging overlapping horizontal spans with identical
+vertical bounds on the same page. `removed` is the underlying `RedactionReport`. Counts omit matched values.
 
 `replace_text` redacts every place `old` is found with no box, and writes `new` at the start of each visible
 one, along its baseline and at its angle, with the size and color of its first letter and a standard font

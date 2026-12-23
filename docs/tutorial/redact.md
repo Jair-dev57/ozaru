@@ -21,6 +21,26 @@ uvx ozaru sensitive sample.pdf --pattern email --pattern 'co_id=CC-##########' -
 
 See [find_sensitive](../reference/api.md#find_sensitive) for the defaults and limitations.
 
+## Remove matches in one pass
+
+Preview your rules with `find_sensitive` first. Supply the same rules and pages to remove the
+matching page content. Hidden layers are always included. Keep the original in a separate location.
+
+```python
+;--8<-- "docs_src/redact_sensitive.py"
+```
+
+```text
+;--8<-- "docs_src/redact_sensitive.out"
+```
+
+```console
+uvx ozaru redact-sensitive input.pdf -o output.pdf --pattern email --pattern 'co_id=CC-##########' --json
+```
+
+Inspect the output before sharing. Counts describe what the engine processed. They cannot establish
+that every occurrence was found. Review images and the other locations listed below separately.
+
 ## Remove text and images
 
 Drawing a black rectangle over a secret hides it, but the text is still in the file: anyone can select
