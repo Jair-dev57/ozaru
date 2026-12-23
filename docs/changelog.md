@@ -12,6 +12,9 @@
 - Locate solid rectangles painted over earlier glyphs with `audit_redactions` and
   `ozaru audit-redactions`. Report locations, glyph counts and incomplete checks without
   including the underlying text. Also available on documents and pages.
+- Combine residual text checks and overlay auditing with `redaction_report` or
+  `ozaru redaction-report`. Export a PDF summary and JSON locations tied to the same
+  input digest without including matched text, custom masks or page previews.
 - Use the same pinned Rust, LLVM and cargo-llvm-cov versions locally and in CI
   for the 90% line coverage check. Test custom mask boundaries and detector limits.
 

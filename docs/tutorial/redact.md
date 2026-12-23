@@ -88,6 +88,27 @@ uvx ozaru verify-redaction output.pdf --pattern email --json
 Review gaps even when a match was found. A negative scan shares the detector's blind spots.
 It cannot certify that every sensitive value is gone or that an edit preserved other content.
 
+## Save a review for another person
+
+This example draws a cover over an email address. The text remains readable to software.
+Run the same check on the saved copy after removal.
+
+```python
+;--8<-- "docs_src/redaction_report.py"
+```
+
+```text
+;--8<-- "docs_src/redaction_report.out"
+```
+
+```console
+uvx ozaru redaction-report covered.pdf --pattern email --pdf review.pdf --json review.json
+```
+
+Use the PDF to locate affected pages and the JSON for individual boxes. Compare their SHA-256
+digests to confirm they refer to the same input. Check gaps even when a match takes priority.
+Keep both reports private. See [redaction_report](../reference/api.md#redaction_report).
+
 ## Remove text and images
 
 Drawing a black rectangle over a secret hides it, but the text is still in the file: anyone can select

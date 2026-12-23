@@ -861,6 +861,9 @@ class RedactionVerification:
     @property
     def ok(self) -> bool: ...
 
+def redaction_report(path: PdfSource, *, pdf: str | PathLike[str] | None = None,
+                     json_output: str | PathLike[str] | None = None,
+                     patterns: Sequence[str] | None = None, password: str | None = None) -> dict[str, object]: ...
 def verify_redaction(path: PdfSource, *, patterns: Sequence[str] | None = None,
                      password: str | None = None) -> RedactionVerification: ...
 

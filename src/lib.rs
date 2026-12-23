@@ -6355,6 +6355,12 @@ def saslprep(text):
         })?
     }
 
+    // Identify the exact snapshot inspected by both report checks.
+    #[pyfunction]
+    fn _report_digest(py: Python<'_>, data: &[u8]) -> PyResult<Vec<u8>> {
+        work(py, || Hash::Sha256.digest(&[data]))
+    }
+
     /// A solid rectangle painted over earlier glyphs, without the text.
     #[pyclass(frozen, module = "ozaru", get_all, skip_from_py_object)]
     #[derive(Clone)]

@@ -1897,6 +1897,30 @@ choose others. With `shrink` the text is made smaller when it is wider than the 
 several lines is replaced on its first line. It returns how many places were replaced.
 See [Replace text in place](../tutorial/replace-text.md).
 
+## `redaction_report`
+
+```python
+ozaru.redaction_report(path, *, pdf=None, json_output=None, patterns=None, password=None) -> dict
+```
+
+Read the input once. Run [verify_redaction](#verify_redaction) and [audit_redactions](#audit_redactions)
+on those bytes. Use distinct output paths for the optional PDF and UTF-8 JSON files.
+The PDF summarizes affected pages and document-level findings. JSON includes coordinates
+where available. Request JSON alone for more than 11,000 affected rows.
+
+The returned dictionary matches the JSON file. Schema version 1 includes `schema_version`,
+`created_utc`, `sha256` of the original bytes, `patterns`, `status` and `recommendation`.
+Inspect both `verification` (status, findings, gaps) and `audit` (status, availability flag
+`available`, overlays, incomplete_pages, image_pages). The first applicable status wins:
+
+1. `failed` for residual matches.
+2. `suspicious` for a possible cover-up.
+3. `inconclusive` for incomplete checks.
+4. `verified` for no findings within the selected scope.
+
+Custom rules appear as `custom_1`, `custom_2` and so on in custom rule order.
+Keep the mapping privately if you need to repeat a check.
+
 ## `audit_redactions`
 
 ```python

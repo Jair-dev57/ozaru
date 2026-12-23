@@ -473,13 +473,23 @@ the numbers follow the rule of the last digit up to 5:
    and redaction that writes a replacement, and rich text.
 10. **Comparison reports** (0.19.x). Build on 0.12.2 with one bookmarked PDF of paired previews, using
     the existing renderer and drawing API on clean paper. Keep source actions and attachments out of the report.
-11. **Sensitive data and verified redaction** (0.20.x). Detection (0.20.0) reuses search character
-    boxes, includes hidden layers and uses bounded masks without backtracking. Bulk removal (0.20.1) scans and rewrites one snapshot.
-    Only coalesce boxes with equal vertical bounds on the same page. Verification (0.20.2) reopens the saved
+11. **Sensitive data and verified redaction** (0.20.0). Detection reuses search character
+    boxes, includes hidden layers and uses bounded masks without backtracking. Bulk removal scans and rewrites one snapshot.
+    Only coalesce boxes with equal vertical bounds on the same page. Verification reopens the saved
     output and checks extracted page text and supported properties. Residual matches take precedence over
     gaps. Reusing the detectors cannot rule out systematic misses. Overlay auditing
-    (0.20.3) checks earlier glyph bounds against solid fills in a single painting pass with a
-    per-page comparison limit. It reports geometry only. Next: PDF/JSON reports. Revision history is proposed for 0.21.x.
+    checks earlier glyph bounds against solid fills in a single painting pass with a
+    per-page comparison limit. It reports geometry only. Reports combine the two checks on one snapshot.
+    JSON preserves locations and gaps. The PDF summarizes affected pages on clean paper.
+    Both identify the snapshot by SHA-256 and replace custom rule names with ordinal aliases.
+
+    **Block review.** All three readers recovered the covered email from the synthetic one-page
+    sample and none extracted it from the generated report. Median open and extract time from
+    memory (five batches of 20, local Linux) was 0.625 ms for OZARU debug, 1.015 ms for PyMuPDF
+    2.2 and 0.840 ms for pypdf 7.3.1. This measures only extraction on one file. The combined
+    workflow adds geometry checks, explicit gaps and reports. Wider release-build benchmarks
+    remain pending. Image pixels, attachment contents and past revisions still need separate
+    inspection. Revision history is proposed for 0.21.x.
 12. **Low level and the rest of the document**: reading and changing objects by number, the boxes of a
     page (media, crop, trim, art, bleed) and scaling and transforming pages, copying pages with their bookmarks
     and forms (the gaps of `merge` and `split`), page transitions and the remaining document functions of PyMuPDF

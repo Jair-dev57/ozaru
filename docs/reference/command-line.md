@@ -74,6 +74,7 @@ Every command takes `-p PASSWORD` for protected PDFs.
 | `pdfa FILE [--level 2b] [--json]` | checks a PDF against PDF/A, at the level it claims or the one given; exit status 1 if it doesn't comply |
 | `to-pdfa FILE -o OUT.pdf [--level 2b] [--json]` | converts a PDF to PDF/A and checks the file written; exit status 1 if it still doesn't comply |
 | `pdfua FILE [--json]` | checks a PDF against PDF/UA-1, the standard for accessible PDFs; exit status 1 if it doesn't comply |
+| `redaction-report FILE [--pattern RULE] [--pdf FILE] [--json FILE]` | Writes reports and prints the status, or prints JSON when neither output is given. Repeat `--pattern` to select rules. Exit 0 for verified, 1 for failed or suspicious, 3 for inconclusive. |
 | `audit-redactions FILE [--pages 1,2] [--json]` | locates rectangles drawn over text. Exit 1 for suspicious, 3 for inconclusive and 0 for no overlays found. |
 | `verify-redaction FILE [--pattern RULE] [--json]` | checks saved text with repeatable rules. Exit 0 for verified, 1 for findings, 3 for inconclusive. |
 | `redact-sensitive FILE -o OUT.pdf [--pattern RULE] [--pages 1,2] [--fill COLOR] [--json]` | removes matching page content including hidden layers. Repeat the pattern option for multiple rules. |

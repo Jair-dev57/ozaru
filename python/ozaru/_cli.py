@@ -451,6 +451,21 @@ def _highlight(args: argparse.Namespace) -> None:
     print(f"{args.output}: {count} marked")
 
 
+def _redaction_report(args: argparse.Namespace) -> None:
+    from ._redaction_report import redaction_report
+
+    report = redaction_report(
+        _source(args.file), pdf=args.pdf, json_output=args.json_output,
+        patterns=args.pattern, password=args.password,
+    )
+    if args.pdf or args.json_output:
+        print(report["status"])
+    else:
+        _print_json(report)
+    if report["status"] != "verified":
+        raise SystemExit(3 if report["status"] == "inconclusive" else 1)
+
+
 def _audit_redactions(args: argparse.Namespace) -> None:
     audit = _native.audit_redactions(_source(args.file), pages=args.pages, password=args.password)
     if args.json:
@@ -1078,6 +1093,10 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("--opacity", type=float, default=1.0)
     sub.add_argument("--note", help="a comment that goes with each mark")
     sub.add_argument("--author")
+    sub = command("redaction-report", "report text matches and suspicious overlays", _redaction_report)
+    sub.add_argument("--pattern", action="append", help="email, phone, credit_card, ip or name=mask (repeatable)")
+    sub.add_argument("--pdf", metavar="FILE")
+    sub.add_argument("--json", dest="json_output", metavar="FILE")
     sub = command("audit-redactions", "locate rectangles painted over text without printing the text", _audit_redactions)
     sub.add_argument("--pages", type=_pages)
     sub.add_argument("--json", action="store_true")
