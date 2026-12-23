@@ -6288,6 +6288,71 @@ def saslprep(text):
         Ok(result)
     }
 
+    /// A candidate. Its representation deliberately omits the matched value.
+    #[pyclass(frozen, module = "ozaru", get_all)]
+    struct SensitiveMatch {
+        kind: String,
+        page: usize,
+        text: String,
+        boxes: Boxes,
+    }
+
+    /// Locate potential sensitive data in page text, including hidden layers by default.
+    #[pyfunction]
+    #[pyo3(signature = (path, *, patterns=None, pages=None, password=None, hidden=true))]
+    fn find_sensitive(
+        py: Python<'_>,
+        path: Source,
+        patterns: Option<Vec<String>>,
+        pages: Option<Vec<i64>>,
+        password: Option<String>,
+        hidden: bool,
+    ) -> PyResult<Vec<SensitiveMatch>> {
+        let names = patterns.unwrap_or_else(|| {
+            ["email", "phone", "credit_card", "ip"]
+                .map(String::from)
+                .to_vec()
+        });
+        let rules =
+            ozaru_engine::text::sensitive::Patterns::new(&names).map_err(PyValueError::new_err)?;
+        let password = password_candidates(py, password)?;
+        work(py, || {
+            let data = path.load()?;
+            in_new_thread(move || {
+                let (all, failures) = blocks_of_pages(&data, password.as_deref(), false, hidden)?;
+                if !failures.is_empty() {
+                    return Err(PyValueError::new_err(
+                        "Incomplete page text: sensitive scan stopped",
+                    ));
+                }
+                let mut selected = page_indexes(pages, all.len())?;
+                selected.sort_unstable();
+                selected.dedup();
+                let mut result = Vec::new();
+                for index in selected {
+                    let (area, blocks) = &all[index];
+                    for (kind, m) in rules
+                        .find(blocks, 100_000 - result.len())
+                        .map_err(PyValueError::new_err)?
+                    {
+                        result.push(SensitiveMatch {
+                            kind,
+                            page: index + 1,
+                            text: m.text,
+                            boxes: m
+                                .boxes
+                                .into_iter()
+                                .map(|b| from_top_left(b, *area))
+                                .collect(),
+                        });
+                    }
+                }
+                Ok(result)
+            })
+            .unwrap_or_else(|_| Err(damaged()))
+        })?
+    }
+
     /// Find `text` in the PDF and return where it is, page by page.
     ///
     /// Letters of any case match unless `case_sensitive`, runs of whitespace
@@ -9538,6 +9603,24 @@ def saslprep(text):
             )
         }
 
+        #[pyo3(signature = (*, patterns=None, pages=None, hidden=true))]
+        fn find_sensitive(
+            &self,
+            py: Python<'_>,
+            patterns: Option<Vec<String>>,
+            pages: Option<Vec<i64>>,
+            hidden: bool,
+        ) -> PyResult<Vec<SensitiveMatch>> {
+            find_sensitive(
+                py,
+                self.source(),
+                patterns,
+                pages,
+                self.password.clone(),
+                hidden,
+            )
+        }
+
         /// Find `text` and return where it is, page by page; with `hidden`,
         /// also in the layers the PDF hides.
         #[pyo3(signature = (text, *, case_sensitive = false, pages = None, hidden = false))]
@@ -10491,6 +10574,21 @@ def saslprep(text):
         #[getter]
         fn markdown(&self, py: Python<'_>) -> PyResult<String> {
             Ok(self.document.get().markdown_pages(py)?[self.index].clone())
+        }
+
+        #[pyo3(signature = (*, patterns=None, hidden=true))]
+        fn find_sensitive(
+            &self,
+            py: Python<'_>,
+            patterns: Option<Vec<String>>,
+            hidden: bool,
+        ) -> PyResult<Vec<SensitiveMatch>> {
+            self.document.get().find_sensitive(
+                py,
+                patterns,
+                Some(vec![(self.index + 1) as i64]),
+                hidden,
+            )
         }
 
         /// Find `text` on the page and return where it is.

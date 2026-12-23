@@ -473,8 +473,10 @@ the numbers follow the rule of the last digit up to 5:
    and redaction that writes a replacement, and rich text.
 10. **Comparison reports** (0.19.x). Build on 0.12.2 with one bookmarked PDF of paired previews, using
     the existing renderer and drawing API on clean paper. Keep source actions and attachments out of the report.
-11. **Proposed next** (pending confirmation). Verified pattern redaction with an evidence report (0.20.x),
-    then incremental revision history (0.21.x).
+11. **Sensitive data and verified redaction** (0.20.x). Detection (0.20.0) reuses search character
+    boxes, includes hidden layers and uses bounded masks without backtracking. Next: bulk removal,
+    independent checks on a reopened output, suspicious overlays and PDF/JSON reports. Distinguish
+    verified scope, residual matches and incomplete checks. Revision history is proposed for 0.21.x.
 12. **Low level and the rest of the document**: reading and changing objects by number, the boxes of a
     page (media, crop, trim, art, bleed) and scaling and transforming pages, copying pages with their bookmarks
     and forms (the gaps of `merge` and `split`), page transitions and the remaining document functions of PyMuPDF

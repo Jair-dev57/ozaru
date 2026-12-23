@@ -1312,6 +1312,32 @@ added at the end, the page labels are removed, as they count pages by place.
 `Document` has all of them as methods, with the PDF and its password left out:
 `pdf.set_metadata(output, values)`, `pdf.crop(output, box)`...
 
+## `find_sensitive`
+
+```python
+ozaru.find_sensitive(path, *, patterns=None, pages=None, password=None, hidden=True) -> list[SensitiveMatch]
+```
+
+Scan page text in reading order. Each result has a `kind`, a page number `page` from 1, the original
+`text` and `boxes` in points from the top left of the unrotated crop box. Keep `text` out of logs.
+Also available on a document (omit path and password) or a page (also omit pages). Pass
+`hidden=False` to follow the default layer visibility.
+
+A list replaces the four defaults. Each detector runs independently, so different kinds can overlap.
+
+| Pattern | Candidate |
+| --- | --- |
+| `email` | Common ASCII email addresses with a dotted domain |
+| `phone` | 10–12 digits or 8–15 with a leading plus, allowing spaces, hyphens and parentheses |
+| `credit_card` | 13–19 digits with optional spaces or hyphens, passing the Luhn check, excluding repeated identical digits |
+| `ip` | IPv4 or IPv6 literals |
+| `name=mask` | A user-defined format. `#` matches one ASCII digit, `?` one ASCII letter. Other characters are literal and case-sensitive. |
+
+Use 1–32 distinct names. Custom names accept up to 32 ASCII letters, digits or underscores and must
+differ from the built-ins. Masks accept up to 128 UTF-8 bytes without control characters. Matches stay
+within a line. Invalid patterns, incomplete page extraction (even outside the requested pages) or
+more than 100,000 matches raise `ValueError`. An invalid page raises `IndexError`.
+
 ## `search`
 
 ```python

@@ -20,7 +20,12 @@ fuzz_target!(|data: &[u8]| {
     if document.needs_password() || document.page_count() > 8 {
         return;
     }
+    let rules = ozaru_engine::text::sensitive::Patterns::new(
+        &["email", "phone", "credit_card", "ip", "id=??-####"].map(String::from),
+    )
+    .unwrap();
     for page in document_blocks_colored(&mut document) {
+        let _ = rules.find(&page.blocks, 1000);
         let _ = page_spans(&page.blocks);
         let _ = page_search(&page.blocks, "a e", false);
         let _ = page_search(&page.blocks, "ß", true);

@@ -16,6 +16,7 @@ mod trace;
 mod tree;
 mod word;
 
+pub use analysis::sensitive;
 pub use analysis::{
     MatchStyle, TextMatch, TextSpan, is_bold_name, is_italic_name, page_search, page_spans,
 };

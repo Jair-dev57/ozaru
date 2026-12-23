@@ -28,6 +28,7 @@ Every command takes `-p PASSWORD` for protected PDFs.
 | `blocks FILE [--json]` | every block of text with its box |
 | `annotations FILE [--json]` | the annotations |
 | `fields FILE [--json]` | the fields of the form with their values |
+| `sensitive FILE [--pattern RULE] [--pages 1,3] [--visible-only] [--json]` | candidate types, pages and boxes without the matched values. Repeat `--pattern` to select rules. |
 | `search FILE TEXT [--case-sensitive] [--pages 1,3] [--json]` | where the text is: page, box and text, separated by tabs; exit 1 if it isn't there |
 | `spans FILE [--json]` | the pieces of text with one font, size and color |
 | `lines FILE [--json]` | every line of text with its font and size |

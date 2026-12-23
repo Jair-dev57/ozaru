@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.20.0
+
+- Locate sensitive text candidates with `ozaru.find_sensitive`, `Document.find_sensitive`,
+  `Page.find_sensitive` and `ozaru sensitive`. Includes hidden layers by default.
+  Review email addresses, phone numbers, payment card numbers, IP addresses and custom formats.
+- Use the same pinned Rust, LLVM and cargo-llvm-cov versions locally and in CI
+  for the 90% line coverage check. Test custom mask boundaries and detector limits.
+
 ## 0.19.2
 
 - Fix a false `changed_after` result when a validation update adds a DSS and updates

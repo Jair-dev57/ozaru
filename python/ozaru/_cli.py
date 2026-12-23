@@ -376,6 +376,17 @@ def _attach(args: argparse.Namespace) -> None:
     print(args.output)
 
 
+def _sensitive(args: argparse.Namespace) -> None:
+    found = _native.find_sensitive(
+        _source(args.file), patterns=args.pattern, pages=args.pages, password=args.password, hidden=not args.visible_only
+    )
+    if args.json:
+        _print_json([{"page": m.page, "kind": m.kind, "boxes": m.boxes} for m in found])
+    else:
+        for match in found:
+            print(f"{match.page}\t{match.kind}\t{match.boxes}")
+
+
 def _search(args: argparse.Namespace) -> None:
     pdf = _native.open(_source(args.file), password=args.password)
     found = pdf.search(args.text, case_sensitive=args.case_sensitive, pages=args.pages)
@@ -871,6 +882,11 @@ def _parser() -> argparse.ArgumentParser:
     ):
         sub = command(name, help, _listing(names, getter))
         sub.add_argument("--json", action="store_true", help="JSON instead of tab-separated")
+    sub = command("sensitive", "locate sensitive text without printing its values", _sensitive)
+    sub.add_argument("--pattern", action="append", help="email, phone, credit_card, ip or name=mask (repeatable)")
+    sub.add_argument("--pages", type=_pages)
+    sub.add_argument("--visible-only", action="store_true", help="skip text in hidden layers")
+    sub.add_argument("--json", action="store_true")
     sub = command("search", "find text and print where it is (exit 1 if it isn't there)", _search)
     sub.add_argument("text", metavar="TEXT")
     sub.add_argument("--case-sensitive", action="store_true")

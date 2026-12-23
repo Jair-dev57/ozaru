@@ -1,5 +1,28 @@
 # Redact: remove text and images for good
 
+## Locate candidates before editing
+
+Use a named mask for a particular ID format. Here the literal prefix `CC-` is followed by ten digits.
+This checks the format only. It cannot confirm an identity.
+
+```python
+;--8<-- "docs_src/find_sensitive.py"
+```
+
+```text
+;--8<-- "docs_src/find_sensitive.out"
+```
+
+Inspect the boxes before removing anything. To list candidates without exposing values on the terminal:
+
+```console
+uvx ozaru sensitive sample.pdf --pattern email --pattern 'co_id=CC-##########' --json
+```
+
+See [find_sensitive](../reference/api.md#find_sensitive) for the defaults and limitations.
+
+## Remove text and images
+
 Drawing a black rectangle over a secret hides it, but the text is still in the file: anyone can select
 it, search it or extract it. `ozaru.redact` **takes it out**.
 
