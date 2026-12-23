@@ -100,6 +100,12 @@ for check in ozaru.verify_signatures("contract.pdf", trusted="root.pem", revocat
 When it was asked for, a signature whose revocation couldn't be checked isn't
 `ok`, and `problems` says why.
 
+Adding validation data (DSS) may also update the modification date. A reference to the same
+information dictionary in a cross-reference stream has the same effect as in a traditional
+trailer. For such a validation-only update, `covers_whole_file` is false, `only_validation_after`
+is true and `changed_after` is false. A title change still counts as a document change.
+A self-signed test certificate still needs explicit trust for `ok` to be true.
+
 !!! warning "What changed after signing"
     `changed_after` tells validation data and document time stamps, which change
     nothing that was signed, from every other change, but doesn't say whether

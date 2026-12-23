@@ -9,6 +9,7 @@ mod startxref;
 mod stream;
 mod table;
 
+pub(crate) use chain::load_xref_tracking_streams;
 pub use chain::{LoadedXref, load_xref, parse_xref_section};
 pub use objstm::{
     CompressedObject, ObjectStream, ParsedObjectStream, parse_object_stream,

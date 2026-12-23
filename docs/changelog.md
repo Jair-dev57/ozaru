@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.2
+
+- Fix a false `changed_after` result when a validation update adds a DSS and updates
+  `/ModDate` using a cross-reference stream. The stream's trailer reference to the same
+  information dictionary now behaves like a traditional trailer. Certificate trust is unchanged.
+
 ## 0.19.1
 
 - A linked index of text changes containing decimal digits in comparison reports. Use
