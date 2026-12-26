@@ -1,6 +1,7 @@
 //! Text for analysis: pieces of a line that look the same (spans), and a
 //! search that gives the boxes of what it finds.
 
+pub mod sensitive;
 use super::extract::TextBlock;
 use super::glyph::TextChar;
 use super::word::reading_order;
@@ -184,7 +185,7 @@ pub fn page_search(blocks: &[TextBlock], query: &str, case_sensitive: bool) -> V
     let needle: Vec<char> = needle.into_iter().map(|(c, _)| c).collect();
     let mut matches = Vec::new();
     for block in blocks {
-        let units = units_of(block);
+        let units = units_of(block, ' ');
         let haystack = fold(
             units
                 .iter()
@@ -232,13 +233,13 @@ fn fold<T: Copy>(items: Vec<(char, T)>, case_sensitive: bool) -> Vec<(char, T)> 
     folded
 }
 
-// The characters of a block, a space between its lines.
-fn units_of(block: &TextBlock) -> Vec<Unit<'_>> {
+// The characters of a block, with a caller-selected line separator.
+fn units_of(block: &TextBlock, separator: char) -> Vec<Unit<'_>> {
     let mut units: Vec<Unit> = Vec::new();
     for (line_index, line) in block.lines.iter().enumerate() {
         if line_index > 0 {
             units.push(Unit {
-                original: ' ',
+                original: separator,
                 owner: None,
                 source: None,
             });

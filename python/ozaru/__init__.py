@@ -35,7 +35,7 @@ from ._conformance import (
     check_pdfua,
     convert_to_pdfa,
 )
-from ._redact import Redaction, RedactionReport, redact, redact_text, replace_text
+from ._redact import Redaction, RedactionReport, SensitiveRedactionReport, redact, redact_sensitive, redact_text, replace_text
 from ._draw import (
     Ellipse,
     Line,
@@ -55,3 +55,5 @@ from ._fetch import fetch
 from ._structured import extract_html, extract_json, extract_xml
 from .ozaru import *
 from .ozaru import __doc__
+from ._verify_redaction import RedactionFinding, RedactionVerification, verify_redaction
+from ._redaction_report import redaction_report as redaction_report
