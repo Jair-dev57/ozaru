@@ -150,7 +150,11 @@ fn placed(glyph: &Glyph, text: String) -> TextChar {
 
 fn unit((x, y): (f64, f64)) -> Option<(f64, f64)> {
     let length = (x * x + y * y).sqrt();
-    (length > 1e-9 && length.is_finite()).then(|| (x / length, y / length))
+    if length > 1e-9 && length.is_finite() {
+        Some((x / length, y / length))
+    } else {
+        None
+    }
 }
 
 fn distance(a: (f64, f64), b: (f64, f64)) -> f64 {
