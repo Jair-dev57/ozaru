@@ -1062,6 +1062,12 @@ Known gaps, for later:
 
 ### Phase 12 review
 
+**0.20.0 follow-up.** Each JBIG2 dictionary height class must add at least one
+symbol. Reject an empty class in both arithmetic and Huffman decoding before
+starting another class. This bounds the number of classes by the declared
+symbol count, even when arithmetic padding repeats. The original CI timeout
+now yields a damaged-data diagnostic. Valid corpus images still decode.
+
 Checked against the completion criteria of phase 12.
 
 | Criterion | Result |

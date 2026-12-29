@@ -17,6 +17,8 @@
   input digest without including matched text, custom masks or page previews.
 - Use the same pinned Rust, LLVM and cargo-llvm-cov versions locally and in CI
   for the 90% line coverage check. Test custom mask boundaries and detector limits.
+- Stop decoding malformed JBIG2 symbol dictionaries that could stall image extraction
+  or rendering. The decoder reports damaged data and continues with other segments.
 
 ## 0.19.2
 
