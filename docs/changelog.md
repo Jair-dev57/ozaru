@@ -2,6 +2,8 @@
 
 ## 0.20.0
 
+- Fix `redact_text` and `replace_text` on binary streams by reading the input once,
+  including when the stream cannot rewind.
 - Locate sensitive text candidates with `ozaru.find_sensitive`, `Document.find_sensitive`,
   `Page.find_sensitive` and `ozaru sensitive`. Includes hidden layers by default.
   Review email addresses, phone numbers, payment card numbers, IP addresses and custom formats.
