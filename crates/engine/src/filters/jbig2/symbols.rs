@@ -55,6 +55,15 @@ impl SymbolContexts {
 // The widest and tallest a symbol can be.
 const MAX_SIDE: i64 = 1 << 16;
 
+// An OOB before the first width would leave the symbol count unchanged.
+// Arithmetic padding can repeat it indefinitely, even after input ends.
+fn check_height_class(symbols: usize) -> Result<()> {
+    if symbols == 0 {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
 /// Decodes a symbol dictionary (section 6.5.5), and gives its exported
 /// symbols.
 pub(super) fn decode_symbols(
@@ -75,6 +84,7 @@ pub(super) fn decode_symbols(
             return Err(invalid());
         }
         let mut width: i64 = 0;
+        let first = all.len();
         // The symbols of one height class, until OOB.
         while let Some(dw) = contexts.dw.decode(decoder) {
             if new(&all) >= p.new_symbols {
@@ -143,6 +153,7 @@ pub(super) fn decode_symbols(
             };
             all.push(symbol);
         }
+        check_height_class(all.len() - first)?;
     }
 
     exported_symbols(&all, p.exported, budget, || {
@@ -227,6 +238,7 @@ pub(super) fn decode_symbols_huffman(
             }
             widths.push(width as usize);
         }
+        check_height_class(widths.len())?;
         let total_width: usize = widths.iter().sum();
         let h = height as usize;
         budget.spend(total_width.saturating_mul(h).saturating_add(h))?;
@@ -256,4 +268,41 @@ pub(super) fn decode_symbols_huffman(
     exported_symbols(&all, p.exported, budget, || {
         ex.decode(bits)?.ok_or_else(invalid)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_height_class_stops_before_the_collective_bitmap() {
+        // Table B.4: height delta 1. Table B.2: immediate end of class.
+        // Leave a full byte for the next field and verify it is never read.
+        let mut bits = Bits::new(&[0b0111_1110, 0x55]);
+        let tables = SymbolTables {
+            dh: standard(4),
+            dw: standard(2),
+            bitmap_size: standard(1),
+        };
+        let parameters = SymbolParameters {
+            input: &[],
+            new_symbols: 1,
+            exported: 1,
+            template: 0,
+            adaptive: vec![],
+            refine_aggregate: false,
+            refinement_template: 0,
+            refinement_adaptive: vec![],
+        };
+        let error = decode_symbols_huffman(
+            &parameters,
+            &mut bits,
+            &tables,
+            Limits::default(),
+            &mut Budget { left: 100 },
+        )
+        .unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidJbig2Data);
+        assert_eq!(bits.bits(9).unwrap(), 0x55);
+    }
 }
