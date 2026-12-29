@@ -6,7 +6,8 @@ ozaru.draw(
     "invoice.pdf",
     [ozaru.Text(1, 72, 100, "Invoice 12345 due in 30 days", font="Times-Bold", size=14, color="#a00000")],
 )
-print(ozaru.replace_text("invoice.pdf", "fixed.pdf", "12345", "98765"))
+with open("invoice.pdf", "rb") as source:
+    print(ozaru.replace_text(source, "fixed.pdf", "12345", "98765"))
 text = ozaru.open("fixed.pdf")[0].text
 print("98765" in text, "12345" in text)
 print(b"12345" in open("fixed.pdf", "rb").read())

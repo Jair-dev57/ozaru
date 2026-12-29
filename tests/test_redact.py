@@ -27,6 +27,29 @@ def everything_in(path: Path) -> bytes:
     return b"\n".join(found)
 
 
+@pytest.mark.parametrize("replacement", [None, "Smith"])
+def test_text_edits_read_binary_stream_once(tmp_path, replacement):
+    class Stream:
+        reads = 0
+
+        def read(self):
+            self.reads += 1
+            assert self.reads == 1
+            return PDF.read_bytes()
+
+    source = Stream()
+    out = tmp_path / "edited.pdf"
+    if replacement is None:
+        count = ozaru.redact_text(source, out, "Muñoz")
+    else:
+        count = ozaru.replace_text(source, out, "Muñoz", replacement)
+    assert source.reads == 1
+    assert count == len(ozaru.search(PDF, "Muñoz")) > 0
+    text = ozaru.extract_text(out)
+    assert "Muñoz" not in text
+    assert ("Smith" in text) == (replacement is not None)
+
+
 def test_redact_text_removes_it_for_good(tmp_path):
     out = tmp_path / "out.pdf"
     before = ozaru.search(PDF, "Muñoz")
