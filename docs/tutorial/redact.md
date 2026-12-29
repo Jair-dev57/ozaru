@@ -146,7 +146,11 @@ It works inside the reusable drawings (form XObjects) a page uses, which are cop
 for that page only, so another page that shares them is left as it was.
 
 `ozaru.redact_text` takes the same options and finds the text for you as `search` does (a match
-over several lines is several boxes). From the terminal:
+over several lines is several boxes). Both `redact_text` and `replace_text` read a binary stream
+once from its current position and reuse the bytes for the search and edit. The stream can be
+non-seekable.
+
+From the terminal:
 `uvx ozaru redact contract.pdf "ID 1234567" -o redacted.pdf`.
 
 ## What it does not reach

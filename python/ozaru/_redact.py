@@ -270,6 +270,13 @@ def redact_sensitive(
     return SensitiveRedactionReport(counts, len(areas), removed)
 
 
+def _reusable_source(path: Any) -> Any:
+    # Match the native reader's precedence for objects that also implement __fspath__.
+    if not isinstance(path, (str, os.PathLike)) and hasattr(path, "read"):
+        return _snapshot(path)
+    return path
+
+
 def redact_text(
     path: Any,
     output: Any,
@@ -290,6 +297,7 @@ def redact_text(
     """
     from . import ozaru as native
 
+    path = _reusable_source(path)
     document = native.open(path, password=password)
     # Also in hidden layers: what a viewer can show must go too.
     found = document.search(text, case_sensitive=case_sensitive, pages=pages, hidden=True)
@@ -352,6 +360,7 @@ def replace_text(
 
     if not isinstance(new, str):
         raise TypeError(f"new must be a string, not {new!r}")
+    path = _reusable_source(path)
     visible = native.search(path, old, case_sensitive=case_sensitive, pages=pages, password=password)
     every = native.search(
         path, old, case_sensitive=case_sensitive, pages=pages, password=password, hidden=True
