@@ -228,3 +228,11 @@ def test_render_formats(tmp_path):
     assert out.read_bytes() == ozaru.render_page(PDF, 1, clip=(0, 0, 50, 40), gray=True)
     listed = run("render-pages", PDF, "-o", tmp_path / "pages", "--format", "tiff").stdout.decode().split()
     assert len(listed) == ozaru.page_count(PDF) and listed[0].endswith("page-1.tif")
+
+
+def test_fill_writes_readable_values(tmp_path):
+    path = FILES.parent / "docs" / "assets" / "form.pdf"
+    out = tmp_path / "filled.pdf"
+    run("fill", path, "name=Linda", "agree=true", "-o", out)
+    values = {field.name: field.value for field in ozaru.form_fields(out)}
+    assert values["name"] == "Linda" and values["agree"] is True
