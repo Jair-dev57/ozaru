@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.20.0
+## 0.20.0 (2026-12-29)
 
 - Fix `redact_text` and `replace_text` on binary streams by reading the input once,
   including when the stream cannot rewind.
