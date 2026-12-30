@@ -5,6 +5,10 @@
 Use a named mask for a particular ID format. Here the literal prefix `CC-` is followed by ten digits.
 This checks the format only. It cannot confirm an identity.
 
+The `ip` rule selects the address in a URL and leaves the port and path outside the match.
+Trailing periods are excluded from email and IP matches. Check the saved copy again if an
+earlier scan missed addresses followed by a port or an ellipsis.
+
 ```python
 ;--8<-- "docs_src/find_sensitive.py"
 ```
@@ -16,7 +20,7 @@ This checks the format only. It cannot confirm an identity.
 Inspect the boxes before removing anything. To list candidates without exposing values on the terminal:
 
 ```console
-uvx ozaru sensitive sample.pdf --pattern email --pattern 'co_id=CC-##########' --json
+uvx ozaru sensitive sample.pdf --pattern email --pattern 'co_id=CC-##########' --pattern ip --json
 ```
 
 See [find_sensitive](../reference/api.md#find_sensitive) for the defaults and limitations.
@@ -35,7 +39,7 @@ matching page content. Hidden layers are always included. Keep the original in a
 ```
 
 ```console
-uvx ozaru redact-sensitive input.pdf -o output.pdf --pattern email --pattern 'co_id=CC-##########' --json
+uvx ozaru redact-sensitive input.pdf -o output.pdf --pattern email --pattern 'co_id=CC-##########' --pattern ip --json
 ```
 
 Inspect the output before sharing. Counts describe what the engine processed. They cannot establish

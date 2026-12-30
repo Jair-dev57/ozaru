@@ -104,7 +104,6 @@ impl Patterns {
             if c.is_alphanumeric() && prev.is_some_and(char::is_alphanumeric) {
                 continue;
             }
-            // Never classify the final groups of a card as a phone.
             let continuation =
                 i >= 2 && matches!(chars[i - 1], ' ' | '-') && chars[i - 2].is_ascii_digit();
             for ((kind, rule), end) in self.0.iter().zip(&mut ends) {
@@ -116,7 +115,15 @@ impl Patterns {
                     Rule::Email if !prev.is_some_and(local) => email(tail),
                     Rule::Ip => ip(tail),
                     Rule::Card if !continuation => number(tail, true),
-                    Rule::Phone if !continuation || c == '+' => number(tail, false),
+                    Rule::Phone if !continuation || c == '+' => {
+                        // A card can have several spaces between groups. Skip
+                        // its full span even when only phones were requested.
+                        if let Some(len) = number(tail, true) {
+                            *end = i + len;
+                            continue;
+                        }
+                        number(tail, false)
+                    }
                     Rule::Mask(mask)
                         if tail.len() >= mask.len()
                             && mask.iter().zip(tail).all(|(&m, &v)| match m {
@@ -163,7 +170,7 @@ fn email(s: &[char]) -> Option<usize> {
             .take(255)
             .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
             .count();
-    if s[n - 1] == '.' {
+    while s[n - 1] == '.' {
         n -= 1;
     }
     if n > 254 || n <= at + 1 {
@@ -194,7 +201,14 @@ fn ip(s: &[char]) -> Option<usize> {
         .take(46)
         .take_while(|c| c.is_ascii_hexdigit() || matches!(c, ':' | '.'))
         .count();
-    if s[n - 1] == '.' {
+    // A colon after a dotted IPv4 host separates the port. A colon
+    // before the first dot belongs to IPv6, including mapped addresses.
+    if let Some(colon) = s[..n].iter().position(|&c| c == ':')
+        && s[..colon].contains(&'.')
+    {
+        n = colon;
+    }
+    while s[n - 1] == '.' {
         n -= 1;
     }
     if n > 45 || !s[..n].contains(&'.') && !s[..n].contains(&':') {
@@ -257,6 +271,19 @@ fn number(s: &[char], card: bool) -> Option<usize> {
 mod tests {
     use super::*;
     #[test]
+    fn card_groups_do_not_become_phones_when_scanning_properties() {
+        let phones = Patterns::new(&["phone".into()]).unwrap();
+        let text = "4111  1111  1111  1111";
+        assert!(phones.matching_kinds(text).unwrap().is_empty());
+        let both = Patterns::new(&["credit_card".into(), "phone".into()]).unwrap();
+        assert_eq!(
+            both.matching_kinds(&format!("{text}, +57 300 123 4567"))
+                .unwrap(),
+            ["credit_card", "phone"]
+        );
+    }
+
+    #[test]
     fn candidates_and_boundaries() {
         let chars = |s: &str| s.chars().collect::<Vec<_>>();
         for s in [
@@ -273,6 +300,16 @@ mod tests {
             assert_eq!(ip(&chars(s)), Some(s.len()));
         }
         assert_eq!(ip(&chars("999.0.0.1")), None);
+        for (input, address) in [
+            ("192.0.2.1:443/demo", "192.0.2.1"),
+            ("192.0.2.1...", "192.0.2.1"),
+            ("::ffff:192.0.2.1", "::ffff:192.0.2.1"),
+            ("2001:db8::1...", "2001:db8::1"),
+        ] {
+            assert_eq!(ip(&chars(input)), Some(address.len()));
+        }
+        assert_eq!(ip(&chars("999.0.0.1:443")), None);
+        assert_eq!(email(&chars("a+b@x.co...")), Some(8));
         assert_eq!(number(&chars("4111 1111 1111 1111"), true), Some(19));
         for s in [
             "0000000000000000",

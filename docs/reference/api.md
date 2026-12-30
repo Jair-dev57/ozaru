@@ -1330,7 +1330,7 @@ A list replaces the four defaults. Each detector runs independently, so differen
 | `email` | Common ASCII email addresses with a dotted domain |
 | `phone` | 10–12 digits or 8–15 with a leading plus, allowing spaces, hyphens and parentheses |
 | `credit_card` | 13–19 digits with optional spaces or hyphens, passing the Luhn check, excluding repeated identical digits |
-| `ip` | IPv4 or IPv6 literals |
+| `ip` | IPv4 or IPv6 literals. In `192.0.2.1:443` and `[2001:db8::1]:443`, only the address matches. |
 | `name=mask` | A user-defined format. `#` matches one ASCII digit, `?` one ASCII letter. Other characters are literal and case-sensitive. |
 
 Use 1–32 distinct names. Custom names accept up to 32 ASCII letters, digits or underscores and must

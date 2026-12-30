@@ -124,3 +124,38 @@ def test_bulk_cli_does_not_disclose_matches(tmp_path):
     assert b"sender@example.org" not in run.stdout + run.stderr
     assert json.loads(run.stdout)["by_kind"] == {"email": 1}
     assert not ozaru.search(out, "sender@example.org") and ozaru.search(out, "192.0.2.1")
+
+
+@pytest.mark.parametrize("prefix, value, suffix, kind", [
+    ("https://", "192.0.2.1", ":443/demo", "ip"),
+    ("Host ", "192.0.2.1", "...", "ip"),
+    ("https://[", "2001:db8::1", "]:8443/demo", "ip"),
+    ("Contact ", "user+news@example.org", "...", "email"),
+    ("Call ", "+57 (300) 123-4567", ".", "phone"),
+    ("Card ", "4111  1111  1111  1111", ".", "credit_card"),
+])
+def test_sensitive_boundaries_survive_round_trip(tmp_path, prefix, value, suffix, kind):
+    source, clean = tmp_path / "source.pdf", tmp_path / "clean.pdf"
+    base = ROOT / "crates/engine/tests/corpus/one-page.pdf"
+    ozaru.draw(base, source, [ozaru.Text(1, 40, 150, prefix + value + suffix)])
+    assert ozaru.verify_redaction(source).status == "failed"
+    assert ozaru.redaction_report(source)["status"] == "failed"
+    match, = ozaru.find_sensitive(source)
+    assert (match.kind, match.text) == (kind, value)
+    assert match.boxes == ozaru.search(source, value)[0].boxes
+    assert ozaru.redact_sensitive(source, clean).by_kind == {kind: 1}
+    text = ozaru.extract_text(clean)
+    assert value not in text
+    assert prefix.strip() in text and suffix in text
+    assert ozaru.verify_redaction(clean).status == "verified"
+    assert ozaru.redaction_report(clean)["status"] == "verified"
+
+
+def test_ipv4_port_in_metadata_is_not_verified(tmp_path):
+    path = tmp_path / "metadata.pdf"
+    base = ROOT / "crates/engine/tests/corpus/one-page.pdf"
+    ozaru.set_metadata(base, path, {"title": "https://192.0.2.1:443/demo"})
+    result = ozaru.verify_redaction(path, patterns=["ip"])
+    assert result.status == "failed"
+    assert [(item.kind, item.source) for item in result.findings] == [("ip", "metadata.title")]
+    assert "192.0.2.1" not in json.dumps(ozaru.redaction_report(path))
