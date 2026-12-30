@@ -260,3 +260,19 @@ def test_the_command_line(tmp_path, server, capsys):
     assert "only validation data added after" in printed and "not revoked" in printed
     with pytest.raises(SystemExit):
         main(["verify", str(out), "--trust", str(CA), "--revocation"])
+
+
+@needs_openssl
+def test_document_and_cli_timestamp_validation_data(tmp_path, server):
+    from ozaru._cli import main
+
+    signed, validated = tmp_path / "signed.pdf", tmp_path / "validated.pdf"
+    sign(signed)
+    main(["ltv", str(signed), "-o", str(validated)])
+    first, second = tmp_path / "document.pdf", tmp_path / "cli.pdf"
+    ozaru.open(validated).timestamp(first, TSA)
+    main(["timestamp", str(validated), TSA, "-o", str(second)])
+    for path in (first, second):
+        signature, stamp = ozaru.verify_signatures(path, trusted=CA, revocation=True)
+        assert signature.intact and signature.revocation_checked
+        assert stamp.intact and stamp.trusted and stamp.covers_whole_file

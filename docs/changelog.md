@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Prevent comparison reports and highlighted copies from overwriting input paths,
+  named input files or each other in a single call.
+- Read a shared input stream once in `compare` and keep a snapshot of mutable
+  buffers for later reports and highlighted copies.
+- Detect IPv4 addresses before a port and keep trailing periods outside IP and email
+  matches. Earlier checks could report `verified` while those values remained.
+- Avoid reporting the final groups of a payment card as a phone number when groups
+  are separated by multiple spaces.
+
 ## 0.20.0 (2026-12-29)
 
 - Fix `redact_text` and `replace_text` on binary streams by reading the input once,

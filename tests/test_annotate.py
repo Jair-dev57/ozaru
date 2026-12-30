@@ -213,3 +213,16 @@ def test_note_link_and_delete_commands(tmp_path):
     done = run("delete-annotations", b, "-o", c, "--subtype", "Link")
     assert b"1 removed" in done.stdout
     assert [x.subtype for x in ozaru.annotations(c)] == ["Text"]
+
+
+def test_document_annotation_edits_keep_source_unchanged(tmp_path):
+    source = tmp_path / "noted.pdf"
+    ozaru.annotate(PDF, source, [ozaru.Note(1, 30, 45, "Original", author="Tester")])
+    doc = ozaru.open(source)
+    updated, deleted, flat = (tmp_path / name for name in ("updated.pdf", "deleted.pdf", "flat.pdf"))
+    assert doc.update_annotations(updated, {"contents": "Changed"}, author="Tester") == 1
+    assert ozaru.annotations(updated)[0].contents == "Changed"
+    assert doc.delete_annotations(deleted) == 1
+    assert doc.flatten_annotations(flat) == 1
+    assert not ozaru.annotations(deleted) and not ozaru.annotations(flat)
+    assert doc.annotations[0].contents == ozaru.annotations(source)[0].contents == "Original"

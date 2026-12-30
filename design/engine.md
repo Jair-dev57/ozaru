@@ -483,6 +483,13 @@ the numbers follow the rule of the last digit up to 5:
     JSON preserves locations and gaps. The PDF summarizes affected pages on clean paper.
     Both identify the snapshot by SHA-256 and replace custom rule names with ordinal aliases.
 
+    **Detector follow-up.** Separate a dotted IPv4 host from a following port while
+    preserving IPv6 literals with embedded IPv4. Trim trailing periods within the bounded
+    email and IP scans. Skip a recognized card span when scanning for phone numbers,
+    including when only the phone rule is selected. Check both page and property matches.
+    Reopen edited PDFs and independently check the extracted text for the original value
+    and the surrounding punctuation.
+
     **Block review.** All three readers recovered the covered email from the synthetic one-page
     sample and none extracted it from the generated report. Median open and extract time from
     memory (five batches of 20, local Linux) was 0.625 ms for OZARU debug, 1.015 ms for PyMuPDF
