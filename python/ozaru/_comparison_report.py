@@ -197,14 +197,7 @@ def write_report(result: Comparison, output: Any, number_index: bool) -> None:
     a, b, pw_a, pw_b = result._sources
     if a is None:
         raise ValueError("This comparison doesn't know the PDFs it compares")
-    for source in (a, b):
-        if not hasattr(source, "__fspath__") and not isinstance(source, str):
-            continue
-        destination = Path(output)
-        if Path(source).resolve() == destination.resolve() or (
-            destination.exists() and destination.samefile(source)
-        ):
-            raise ValueError("Choose a report path different from both input PDFs")
+    result._check_outputs(output)
 
     with TemporaryDirectory() as folder:
         root = Path(folder)

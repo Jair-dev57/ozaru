@@ -257,3 +257,60 @@ def test_number_index_cli_can_be_omitted_with_highlights_and_json(tmp_path):
     assert json.loads(run.stdout)["pages"][0]["changes"][0]["added"] == "18%"
     assert ozaru.page_count(out) == 2
     assert (tmp_path / "diff-old.pdf").exists() and (tmp_path / "diff-new.pdf").exists()
+
+
+def test_compare_reads_shared_stream_once_and_keeps_buffers(tmp_path):
+    from io import BytesIO
+
+    data = PDF.read_bytes()
+    with BytesIO(data) as stream:
+        assert ozaru.compare(stream, stream).identical
+    mutable = bytearray(data)
+    with memoryview(data) as view:
+        result = ozaru.compare(mutable, view)
+    mutable.clear()
+    result.report(tmp_path / "report.pdf")
+    a, b = tmp_path / "old.pdf", tmp_path / "new.pdf"
+    result.highlight(a, b)
+    assert ozaru.compare(a, b).identical
+    assert ozaru.page_count(a) == 3
+
+
+def test_compare_protects_both_inputs_before_writing(tmp_path):
+    a, b = tmp_path / "a.pdf", tmp_path / "b.pdf"
+    a.write_bytes(PDF.read_bytes())
+    ozaru.draw(a, b, [ozaru.Text(1, 50, 350, "Added")])
+    original = a.read_bytes(), b.read_bytes()
+    with a.open("rb") as stream:
+        result = ozaru.compare(stream, b)
+    out = tmp_path / "out.pdf"
+    with pytest.raises(ValueError, match="different"):
+        result.report(a)
+    for first, second in [(b, out), (out, a), (out, out)]:
+        with pytest.raises(ValueError, match="different"):
+            result.highlight(first, second)
+    assert not out.exists()
+    assert (a.read_bytes(), b.read_bytes()) == original
+
+
+def test_highlight_protects_hard_links(tmp_path):
+    source, alias = tmp_path / "source.pdf", tmp_path / "alias.pdf"
+    source.write_bytes(PDF.read_bytes())
+    try:
+        alias.hardlink_to(source)
+    except OSError:
+        pytest.skip("Hard links unavailable")
+    with pytest.raises(ValueError, match="different"):
+        ozaru.compare(source, PDF).highlight(tmp_path / "copy.pdf", alias)
+    assert not (tmp_path / "copy.pdf").exists()
+    assert source.read_bytes() == PDF.read_bytes()
+
+
+def test_compare_cli_checks_all_outputs_before_writing(tmp_path):
+    run = subprocess.run(
+        [sys.executable, "-m", "ozaru", "compare", str(PDF), str(PDF),
+         "--highlight", str(tmp_path / "diff"), "--report", str(tmp_path / "diff-old.pdf")],
+        capture_output=True, check=False,
+    )
+    assert run.returncode != 0 and b"different" in run.stderr
+    assert not list(tmp_path.iterdir())

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from os import PathLike
+from pathlib import Path
 from typing import Any, Literal
 
 Box = tuple[float, float, float, float]
@@ -80,6 +82,18 @@ class Comparison:
     attachments_added: list[str]
     fields: list[FieldChange]
     _sources: tuple[Any, Any, str | None, str | None] = field(default=(None, None, None, None), repr=False, compare=False)
+    _input_paths: tuple[Path, ...] = field(default=(), repr=False, compare=False, kw_only=True)
+
+    def _check_outputs(self, *outputs: Any) -> None:
+        paths = list(self._input_paths)
+        for output in outputs:
+            dest = Path(output)
+            for other in paths:
+                if dest.resolve() == other.resolve() or (
+                    dest.exists() and other.exists() and dest.samefile(other)
+                ):
+                    raise ValueError("Use different paths for comparison outputs and input PDFs")
+            paths.append(dest)
 
     @property
     def identical(self) -> bool:
@@ -158,6 +172,7 @@ class Comparison:
         source_a, source_b, password_a, password_b = self._sources
         if source_a is None:
             raise ValueError("This comparison doesn't know the PDFs it compares")
+        self._check_outputs(output_a, output_b)
         marks_a: list[Any] = []
         marks_b: list[Any] = []
         for page in self.pages:
@@ -215,15 +230,28 @@ def compare(
         raise ValueError(f"threshold must be a whole number from 0 to 255, not {threshold!r}")
     # File objects are consumed by the first read. Keep their bytes for report
     # and highlight, including when the stream is closed after compare().
+    input_paths: list[Path] = []
+
     def reusable(source: Any) -> Any:
-        if hasattr(source, "read") and not hasattr(source, "__fspath__"):
+        if isinstance(source, (str, PathLike)):
+            path = Path(source).absolute()
+            input_paths.append(path)
+            return path
+        if isinstance(source, (bytearray, memoryview)):
+            return bytes(source)
+        if hasattr(source, "read"):
+            name = getattr(source, "name", None)
+            if isinstance(name, (str, PathLike)):
+                input_paths.append(Path(name).absolute())
             data = source.read()
             if not isinstance(data, bytes):
                 raise ValueError("The file must be opened in binary mode")
             return data
         return source
 
-    path_a, path_b = reusable(path_a), reusable(path_b)
+    shared = path_a is path_b
+    path_a = reusable(path_a)
+    path_b = path_a if shared else reusable(path_b)
     raw = native._compare(path_a, path_b, bool(visual), float(scale), threshold, password_a, password_b)
     pages = [
         PageComparison(
@@ -245,5 +273,6 @@ def compare(
         attachments_removed=list(raw["attachments"][0]),
         attachments_added=list(raw["attachments"][1]),
         fields=[FieldChange(*entry) for entry in raw["fields"]],
+        _input_paths=tuple(input_paths),
         _sources=(path_a, path_b, password_a, password_b),
     )

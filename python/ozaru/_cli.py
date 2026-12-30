@@ -554,10 +554,15 @@ def _compare(args: argparse.Namespace) -> None:
         raise SystemExit("compare needs two PDFs: the old one and the new one")
     old, new = (_source(file) for file in args.files)
     result = compare(old, new, visual=args.visual, password_a=args.password, password_b=args.password)
+    if args.highlight and args.report:
+        result._check_outputs(args.report, f"{args.highlight}-old.pdf", f"{args.highlight}-new.pdf")
     if args.json:
         import dataclasses
 
-        print(json.dumps(dataclasses.asdict(result, dict_factory=lambda items: {k: v for k, v in items if k != "_sources"}), ensure_ascii=False, indent=2))
+        data = dataclasses.asdict(
+            result, dict_factory=lambda items: {k: v for k, v in items if not k.startswith("_")}
+        )
+        print(json.dumps(data, ensure_ascii=False, indent=2))
     else:
         print(result.summary())
     if args.report:

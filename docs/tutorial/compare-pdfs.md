@@ -96,7 +96,15 @@ outside Windows-1252 and does not interpret values or currencies. Purely visual 
 removed pages have no text pairs to index. Use `changes.report("review.pdf", number_index=False)` or
 `--no-number-index` to leave it out.
 
-Keep the source paths unchanged until the report is written. Use bytes to compare a snapshot.
+Use separate paths for both highlighted copies and the report. OZARU checks the
+outputs of each call against each other and against the input paths, including
+named files opened in binary mode. The CLI checks all requested paths together.
+
+Keep files supplied by path unchanged until you finish writing the outputs.
+For a snapshot, pass bytes, a bytearray, a memoryview or an open binary stream.
+OZARU reads from the current stream position and keeps the bytes after the stream
+closes. Passing the same stream twice consumes it only once.
+
 **The report is unencrypted and shows both versions**, including content removed from the new PDF.
 Share it only with readers allowed to see both.
 
